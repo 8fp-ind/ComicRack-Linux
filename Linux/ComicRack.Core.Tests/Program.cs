@@ -405,6 +405,29 @@ try
     try{ScriptPlans.Preview(scriptInput,modified.Select(b=>b with{Path="different"}),new[]{recoveryBook});}catch(InvalidDataException){scriptPathBlocked=true;}
     Check(scriptPathBlocked,"Script preview rejects identity/path changes");
 
+    string incrementalRoot=Path.Combine(directory,"incremental");
+    Directory.CreateDirectory(incrementalRoot);
+    string incrementalFile=Path.Combine(incrementalRoot,"Batman 1.cbz");
+    File.Copy(first,incrementalFile);
+    var initialScan=await IncrementalScan.RunAsync(new[]{incrementalRoot},Array.Empty<LibraryBook>());
+    Check(initialScan.Progress.Inspected==1&&initialScan.Changed.Count==1,"Initial incremental scan inspects new files");
+    var incrementalLibrary=new LocalLibrary();
+    incrementalLibrary.Merge(initialScan.Changed);
+    var repeatScan=await IncrementalScan.RunAsync(new[]{incrementalRoot,incrementalRoot},incrementalLibrary.Books);
+    Check(repeatScan.Progress.Reused==1&&repeatScan.Changed.Count==0,"Skip unchanged files and overlapping scan roots");
+    File.SetLastWriteTimeUtc(incrementalFile,DateTime.UtcNow.AddMinutes(-10));
+    var changedScan=await IncrementalScan.RunAsync(new[]{incrementalRoot},incrementalLibrary.Books);
+    Check(changedScan.Progress.Inspected==1,"Changed fingerprint triggers inspection");
+    var fullScan=await IncrementalScan.RunAsync(new[]{incrementalRoot},incrementalLibrary.Books,force:true);
+    Check(fullScan.Progress.Inspected==1,"Forced rescan inspects all files");
+    incrementalLibrary.ScanRoots.Add(incrementalRoot);
+    incrementalLibrary.Save(libraryFile);
+    Check(LocalLibrary.Load(libraryFile).ScanRoots.Single()==incrementalRoot,"Persist scan folders");
+    var stored=incrementalLibrary.Books.Single();stored.Publisher="Preserve this";
+    incrementalLibrary.Merge(new[]{new LibraryBook{Path=incrementalFile,ScanError="first error"}});
+    incrementalLibrary.Merge(new[]{new LibraryBook{Path=incrementalFile,ScanError="second error"}});
+    Check(incrementalLibrary.Books.Single().Publisher=="Preserve this","Repeated scan failure retains metadata");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
