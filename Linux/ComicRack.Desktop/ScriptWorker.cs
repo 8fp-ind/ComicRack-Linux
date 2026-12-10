@@ -96,7 +96,7 @@ internal static class ScriptWorker
                 if(field=="CommunityRating")return decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating.ToString(CultureInfo.InvariantCulture):"0.0";
                 return Quote(value);
             }
-            var source=new System.Text.StringBuilder("class _CRBook(object):\n    pass\n_cr_books = []\n");
+            var source=new System.Text.StringBuilder("class _CRBook:\n    pass\n_cr_books = []\n");
             foreach(var book in request.Books)
             {
                 source.AppendLine("_cr_book = _CRBook()");
