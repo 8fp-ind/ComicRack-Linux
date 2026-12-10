@@ -63,7 +63,7 @@ public sealed class MainWindow : Window
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("New fileless book series…",CreateFilelessSeries),Item("Link fileless comic…",LinkFilelessComic),Item("Export comic list to CSV…",ExportCsv),Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
-        Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
@@ -1329,7 +1329,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(controls,Dock.Top);panel.Children.Add(controls);panel.Children.Add(preview);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();
-        var result=DataManager.CommitBatch(library,plans,Save);Refresh();
+        var result=DataManager.CommitBatch(library,plans,Persist);Refresh();
         status.Text=$"Renumbered {result.Updated} comics; {result.Skipped} skipped. Undo in Data Manager.";
     }
     private async Task Edit()
@@ -1389,6 +1389,47 @@ public sealed class MainWindow : Window
         }
         status.Text = $"{results.Count(x => x.Success)} saved; {results.Count(x => !x.Success)} failed. " +
             string.Join(" | ", results.Where(x => !x.Success).Take(3).Select(x => Path.GetFileName(x.Path) + ": " + x.Error));
+    }
+    private async Task EditCustomMetadata()
+    {
+        RequireWritable();
+        var books=Selected();if(books.Length==0)throw new InvalidOperationException("Select comics.");
+        var window=new Window{Title="Edit custom metadata",Width=680,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var panel=new StackPanel{Spacing=8};
+        panel.Children.Add(new TextBlock{Text="Custom values are case-insensitive library-only fields. Set or remove one named value across the selected comics. Other custom values are preserved.",TextWrapping=TextWrapping.Wrap});
+        var key=new TextBox{Watermark="Custom field name"};
+        var value=new TextBox{Watermark="Custom field value",AcceptsReturn=true};
+        var remove=new CheckBox{Content="Remove this custom field"};
+        panel.Children.Add(key);panel.Children.Add(value);panel.Children.Add(remove);
+        var review=new ListBox();
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        IReadOnlyList<DataPlan> plans=[];
+        var preview=new Button{Content="Preview changes"};
+        var apply=new Button{Content="Apply reviewed changes",IsEnabled=false};
+        void Invalidate(){plans=[];apply.IsEnabled=false;review.ItemsSource=null;}
+        key.TextChanged+=(_,_)=>Invalidate();value.TextChanged+=(_,_)=>Invalidate();remove.IsCheckedChanged+=(_,_)=>Invalidate();
+        preview.Click+=(_,_)=>{
+            try{
+                if(string.IsNullOrWhiteSpace(key.Text))throw new ArgumentException("Enter a custom field name.");
+                if(remove.IsChecked!=true&&string.IsNullOrEmpty(value.Text))throw new ArgumentException("Enter a value or select Remove.");
+                var changes=new List<DataPlan>();
+                var lines=new List<string>();
+                foreach(var book in books){
+                    string? before=book.Field(CustomMetadata.Field);
+                    string after=CustomMetadata.Set(before,key.Text,remove.IsChecked==true?null:value.Text);
+                    if((before??"")==after)continue;
+                    changes.Add(new(book.Id,book.Path,new[]{new FieldChange(CustomMetadata.Field,before,after,book.LocalOverrides.ContainsKey(CustomMetadata.Field),book.LocalOverrides.GetValueOrDefault(CustomMetadata.Field))}));
+                    lines.Add(book.Series+" #"+book.Number+" | "+(CustomMetadata.Get(before,key.Text)??"(unset)")+" → "+(CustomMetadata.Get(after,key.Text)??"(unset)"));
+                }
+                plans=changes;review.ItemsSource=lines;apply.IsEnabled=plans.Count>0;note.Text=$"{plans.Count:N0} records would change.";
+            }catch(Exception ex){Invalidate();note.Text=ex.Message;}
+        };
+        apply.Click+=(_,_)=>window.Close(true);panel.Children.Add(preview);panel.Children.Add(apply);panel.Children.Add(note);
+        DockPanel.SetDock(panel,Dock.Top);dock.Children.Add(panel);dock.Children.Add(review);window.Content=dock;
+        if(!await window.ShowDialog<bool>(this))return;
+        var result=DataManager.CommitBatch(library,plans,Persist);RebuildFacets();Refresh();
+        status.Text=$"Updated custom metadata for {result.Updated:N0} comics. Undo via Data Manager.";
     }
     private async Task Scrape()
     {
