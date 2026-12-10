@@ -1,0 +1,109 @@
+using System.Text.Json;
+using cYo.Projects.ComicRack.Engine;
+
+namespace ComicRack.Linux.Core;
+
+public sealed class LibraryBook
+{
+    public string Path { get; set; } = "";
+    public string Series { get; set; } = "";
+    public string Number { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Publisher { get; set; } = "";
+    public string Year { get; set; } = "";
+    public int LastPage { get; set; }
+    public bool Read { get; set; }
+    public string? ScanError { get; set; }
+    public override string ToString() => $"{Series}  #{Number}  {Title}  {Year}  {Publisher}" +
+        (Read ? "  [Read]" : "") + (ScanError == null ? "" : "  [Error]");
+}
+
+public sealed class LocalLibrary
+{
+    private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar" };
+    public List<LibraryBook> Books { get; set; } = new();
+
+    public static LocalLibrary Load(string path) =>
+        File.Exists(path) ? JsonSerializer.Deserialize<LocalLibrary>(File.ReadAllText(path))
+            ?? throw new InvalidDataException("Invalid library.") : new();
+
+    public void Save(string path)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+            {
+                JsonSerializer.Serialize(output, this);
+                output.Flush(true);
+            }
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    public static LibraryBook Inspect(string path, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var name = ComicNameInfo.FromFilePath(path);
+        var book = new LibraryBook { Path = path, Series = name.Series, Number = name.Number,
+            Title = name.Title, Year = name.Year > 0 ? name.Year.ToString() : "" };
+        try
+        {
+            var info = ComicArchive.ReadMetadata(path, token);
+            if (info != null)
+            {
+                book.Series = info.Get("Series") ?? book.Series;
+                book.Number = info.Get("Number") ?? book.Number;
+                book.Title = info.Get("Title") ?? book.Title;
+                book.Year = info.Get("Year") ?? book.Year;
+                book.Publisher = info.Get("Publisher") ?? "";
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { book.ScanError = ex.GetType().Name + ": " + ex.Message; }
+        return book;
+    }
+
+    public static Task<List<LibraryBook>> ScanAsync(string root, IProgress<int>? progress = null, CancellationToken token = default) =>
+        Task.Run(() =>
+        {
+            var result = new List<LibraryBook>();
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (string path in Directory.EnumerateFiles(root, "*", options))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Extensions.Contains(System.IO.Path.GetExtension(path))) continue;
+                result.Add(Inspect(path, token));
+                if (result.Count % 25 == 0) progress?.Report(result.Count);
+            }
+            progress?.Report(result.Count);
+            return result;
+        }, token);
+
+    public void Merge(IEnumerable<LibraryBook> books)
+    {
+        var index = Books.ToDictionary(b => b.Path, StringComparer.Ordinal);
+        foreach (var book in books)
+        {
+            if (index.TryGetValue(book.Path, out var old))
+            {
+                book.LastPage = old.LastPage;
+                book.Read = old.Read;
+            }
+            index[book.Path] = book;
+        }
+        Books = index.Values.ToList();
+    }
+    public IEnumerable<LibraryBook> Search(string query, string filter) =>
+        Books.Where(b => (filter == "All" || (filter == "Unread" && !b.Read) ||
+            (filter == "Read" && b.Read) || (filter == "Errors" && b.ScanError != null)) &&
+            (string.IsNullOrWhiteSpace(query) || new[] { b.Series, b.Title, b.Publisher, b.Number, b.Year, b.Path }
+                .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))))
+            .OrderBy(b => b.Series, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.Year)
+            .ThenBy(b => b.Number, NaturalNameComparer.Instance);
+}
