@@ -8,9 +8,11 @@ public sealed class MetadataAction
     public string Operation { get; set; } = "Set";
     public string Value { get; set; } = "";
     public string Replacement { get; set; } = "";
+    public string? LegacyModifier {get;set;}
     public static readonly string[] Operations = ["Set","Set if empty","Clear","Copy field","Replace text","Regex replace","Append","Remove list item","Trim","Concatenate","Legacy regex replace"];
     public void Validate()
     {
+        if(LegacyModifier!=null){LegacyDataOperations.ValidateAction(Field,LegacyModifier,Value);return;}
         if(!MetadataFields.All.Contains(Field)||!Operations.Contains(Operation))throw new ArgumentException("Unknown metadata field or operation.");
         if(Operation=="Copy field"&&!MetadataFields.All.Contains(Value))throw new ArgumentException("Copy field requires a valid source field name.");
         if(Operation=="Replace text"&&Value.Length==0)throw new ArgumentException("Replacement search cannot be empty.");
@@ -19,6 +21,7 @@ public sealed class MetadataAction
     }
     internal string? Evaluate(string? previous,Func<string,string?> get)
     {
+        if(LegacyModifier!=null)return LegacyDataOperations.Apply(Field,LegacyModifier,Value,previous,get);
         string old=previous??"";
         return Operation switch {
             "Set"=>Value,
