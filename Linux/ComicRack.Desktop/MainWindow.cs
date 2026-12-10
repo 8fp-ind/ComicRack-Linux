@@ -459,7 +459,11 @@ public sealed class MainWindow : Window
         var baseChoices=new[]{new SavedComicList{Id=Guid.Empty,Name="All library books"}}.Concat(library.Lists.Where(l=>l.Id!=existing?.Id&&l.UnsupportedReason==null)).ToArray();
         var baseList=new ComboBox{ItemsSource=baseChoices,SelectedItem=baseChoices.FirstOrDefault(l=>l.Id==(existing?.BaseListId??Guid.Empty))??baseChoices[0]};
         var inverse=new CheckBox{Content="Exclude books in base list",IsChecked=existing?.NotInBaseList==true};
-        var positional=new CheckBox{Content="Apply limit in base-list position order",IsChecked=existing?.LimitByPosition==true};
+        var limitUnit=new ComboBox{ItemsSource=new[]{"Count","MB","GB"},SelectedItem=existing?.LimitUnit??"Count"};
+        var limitOrder=new ComboBox{ItemsSource=new[]{"Series","Position","Random"},SelectedItem=existing?.LimitRandom==true?"Random":existing?.LimitByPosition==true?"Position":"Series"};
+        int seed=existing?.LimitSeed??0;
+        var shuffle=new Button{Content="Generate new random seed"};
+        shuffle.Click+=(_,_)=>{seed=Random.Shared.Next(1,int.MaxValue);shuffle.Content="New random seed selected";};
         var rootEditor=BuildGroup(existing?.Rules??new List<ComicRule>{new()},existing?.MatchAny==true,false,0,true);
         var message=new TextBlock{TextWrapping=TextWrapping.Wrap};
         var save=new Button{Content="Save smart list"};
@@ -470,14 +474,15 @@ public sealed class MainWindow : Window
                 if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a list name.");
                 if(!int.TryParse(limit.Text,out int max)||max<0)throw new ArgumentException("Maximum results must be a nonnegative integer.");
                 var group=rootEditor.Read();group.Validate();
-                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=group.MatchAny,Rules=group.Children!,MaxResults=max,OriginalXml=existing?.OriginalXml,BaseListId=(baseList.SelectedItem as SavedComicList)?.Id??Guid.Empty,NotInBaseList=inverse.IsChecked==true,LimitByPosition=positional.IsChecked==true,FilteredIds=existing?.FilteredIds.ToList()??[],ShowFiltered=existing?.ShowFiltered==true};
+                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=group.MatchAny,Rules=group.Children!,MaxResults=max,OriginalXml=existing?.OriginalXml,BaseListId=(baseList.SelectedItem as SavedComicList)?.Id??Guid.Empty,NotInBaseList=inverse.IsChecked==true,LimitByPosition=(string?)limitOrder.SelectedItem=="Position",LimitRandom=(string?)limitOrder.SelectedItem=="Random",LimitUnit=(string?)limitUnit.SelectedItem??"Count",LimitSeed=seed==0?Random.Shared.Next(1,int.MaxValue):seed,FilteredIds=existing?.FilteredIds.ToList()??[],ShowFiltered=existing?.ShowFiltered==true};
                 _=result.Resolve(library.Books,library.Lists.Where(l=>l.Id!=result.Id).Append(result)).ToArray();
                 dialog.Close(true);
             }catch(Exception ex){message.Text=ex.Message;}
         };
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=10};
         panel.Children.Add(name);panel.Children.Add(new TextBlock{Text="Maximum results (0 = unlimited)"});panel.Children.Add(limit);
-        panel.Children.Add(new TextBlock{Text="Base list"});panel.Children.Add(baseList);panel.Children.Add(inverse);panel.Children.Add(positional);
+        panel.Children.Add(new TextBlock{Text="Base list"});panel.Children.Add(baseList);panel.Children.Add(inverse);
+        panel.Children.Add(new TextBlock{Text="Limit unit and ordering"});panel.Children.Add(limitUnit);panel.Children.Add(limitOrder);panel.Children.Add(shuffle);
         panel.Children.Add(rootEditor.View);panel.Children.Add(message);panel.Children.Add(save);
         dialog.Content=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         if(!await dialog.ShowDialog<bool>(this)||result==null)return;
