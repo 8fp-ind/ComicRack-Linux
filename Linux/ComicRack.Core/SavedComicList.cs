@@ -73,21 +73,67 @@ public sealed class SavedComicList
     public bool Smart { get; set; }
     public bool MatchAny { get; set; }
     public int MaxResults { get; set; }
+    public bool LimitByPosition {get;set;}
+    public Guid BaseListId {get;set;}
+    public bool NotInBaseList {get;set;}
+    public List<Guid> FilteredIds {get;set;}=new();
+    public bool ShowFiltered {get;set;}
+    public string? FolderMode {get;set;}
+    public List<Guid> ChildListIds {get;set;}=new();
+    public bool IsLibraryAlias {get;set;}
+    public bool IsStatic=>!Smart&&FolderMode==null&&!IsLibraryAlias&&UnsupportedReason==null;
     public List<ComicRule> Rules { get; set; } = new();
     public List<Guid> BookIds { get; set; } = new();
     public string? UnsupportedReason { get; set; }
     public string? OriginalXml { get; set; }
-    public override string ToString() => Name + (UnsupportedReason != null ? " [unsupported]" : Smart ? " [smart]" : "");
-    public IEnumerable<LibraryBook> Resolve(IEnumerable<LibraryBook> books)
+    public override string ToString() => Name + (UnsupportedReason != null ? " [unsupported]" : FolderMode!=null?" [folder]":Smart ? " [smart]" : "");
+    public IEnumerable<LibraryBook> Resolve(IEnumerable<LibraryBook> books,IEnumerable<SavedComicList>? lists=null)
     {
-        if (UnsupportedReason != null) return [];
-        if (Smart)
+        var all=books.ToArray();
+        var index=(lists??[]).ToDictionary(l=>l.Id);
+        var visiting=new HashSet<Guid>();
+        var memo=new Dictionary<Guid,LibraryBook[]>();
+        LibraryBook[] ResolveOne(SavedComicList list)
         {
-            var matched=books.Where(b => MatchAny ? Rules.Any(r => r.Matches(b)) : Rules.All(r => r.Matches(b)))
-                .OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Volume,NaturalNameComparer.Instance).ThenBy(b=>b.Number,NaturalNameComparer.Instance);
-            return MaxResults>0?matched.Take(MaxResults):matched;
+            if(memo.TryGetValue(list.Id,out var cached))return cached;
+            if(!visiting.Add(list.Id)||visiting.Count>64)throw new InvalidOperationException("Circular or excessively deep smart-list dependency.");
+            try{
+                if(list.UnsupportedReason!=null)throw new InvalidOperationException(list.Name+": "+list.UnsupportedReason);
+                LibraryBook[] Dependency(Guid id)=>index.TryGetValue(id,out var dependency)?ResolveOne(dependency):throw new InvalidOperationException("Missing base or folder list: "+id);
+                IEnumerable<LibraryBook> result;
+                if(list.IsLibraryAlias)result=all;
+                else if(list.FolderMode!=null)
+                {
+                    if(list.FolderMode=="Empty"||list.ChildListIds.Count==0)result=[];
+                    else if(list.FolderMode is "And" or "Or"){
+                        var children=list.ChildListIds.Select(Dependency).ToArray();
+                        var ids=children[0].Select(b=>b.Id).ToHashSet();
+                        foreach(var child in children.Skip(1))
+                            if(list.FolderMode=="And")ids.IntersectWith(child.Select(b=>b.Id));else ids.UnionWith(child.Select(b=>b.Id));
+                        result=all.Where(b=>ids.Contains(b.Id));
+                    }else throw new InvalidOperationException("Unsupported folder combine mode.");
+                }
+                else if(list.Smart)
+                {
+                    IEnumerable<LibraryBook> candidates=all;
+                    if(list.BaseListId!=Guid.Empty){
+                        var dependency=Dependency(list.BaseListId);
+                        if(list.NotInBaseList){var ids=dependency.Select(b=>b.Id).ToHashSet();candidates=all.Where(b=>!ids.Contains(b.Id));}
+                        else candidates=dependency;
+                    }else if(list.NotInBaseList)candidates=[];
+                    result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b)):list.Rules.All(r=>r.Matches(b)));
+                    if(!list.LimitByPosition)result=result.OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Volume,NaturalNameComparer.Instance).ThenBy(b=>b.Number,NaturalNameComparer.Instance);
+                    if(list.MaxResults>0)result=result.Take(list.MaxResults);
+                    if(!list.ShowFiltered&&list.FilteredIds.Count>0){var excluded=list.FilteredIds.ToHashSet();result=result.Where(b=>!excluded.Contains(b.Id));}
+                }
+                else{
+                    var byId=all.GroupBy(b=>b.Id).ToDictionary(g=>g.Key,g=>g.First());
+                    result=list.BookIds.Where(byId.ContainsKey).Select(id=>byId[id]);
+                }
+                return memo[list.Id]=result.ToArray();
+            }finally{visiting.Remove(list.Id);}
         }
-        var index = books.GroupBy(b => b.Id).ToDictionary(g => g.Key, g => g.First());
-        return BookIds.Where(index.ContainsKey).Select(id => index[id]);
+        // An unsupported selected list still has an empty view, as in prior versions.
+        return UnsupportedReason!=null?[]:ResolveOne(this);
     }
 }
