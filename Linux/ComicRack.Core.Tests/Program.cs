@@ -226,6 +226,40 @@ try
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
 
+    var complex = new SavedComicList { Smart=true,MaxResults=1,Rules=new() {
+        new ComicRule { Field="Publisher",Operator="Equals",Value="DC" },
+        new ComicRule { Children=new() {
+            new ComicRule { Field="Number",Operator="Between",Value="1",Value2="2" },
+            new ComicRule { Field="Title",Operator="Contains",Value="Special" } },MatchAny=true } } };
+    foreach(var rule in complex.Rules)rule.Validate();
+    Check(complex.Resolve(imported.Books).Single().Id==b1,"Nested AND/OR rules and deterministic result limits");
+    Check(new ComicRule{Field="Series",Operator="Regex",Value="^batman$"}.Matches(imported.Books[0]),"Regex smart rule");
+    Check(new ComicRule{Field="Publisher",Operator="List contains",Value="DC"}.Matches(imported.Books[0]),"List membership smart rule");
+    bool invalidRange=false;
+    try{new ComicRule{Field="Year",Operator="Between",Value="2020",Value2="2010"}.Validate();}catch(ArgumentException){invalidRange=true;}
+    Check(invalidRange,"Reject reversed numeric range");
+    editable.Books[0].Bookmarks.Add(2);editable.Books[0].RightToLeft=true;
+    editable.Save(libraryFile);editable=LocalLibrary.Load(libraryFile);editable.Merge(new[]{LocalLibrary.Inspect(first)});
+    Check(editable.Books[0].Bookmarks.SequenceEqual(new[]{2})&&editable.Books[0].RightToLeft,"Reader preferences survive reload and rescan");
+    string converted=Path.Combine(directory,"converted.cbz");
+    byte[] tarOriginal=File.ReadAllBytes(tarPath);
+    ArchiveConverter.ConvertToCbz(tarPath,converted);
+    Check(ArchiveDetector.DetectFile(converted)==ArchiveFormat.Zip && ComicArchive.ListPages(converted).Count==1 &&
+        Encoding.UTF8.GetString(ComicArchive.ReadPage(converted,ComicArchive.ListPages(converted)[0]))=="sample page" &&
+        File.ReadAllBytes(tarPath).SequenceEqual(tarOriginal),"TAR to CBZ conversion preserves source and page bytes");
+    string convertedMeta=Path.Combine(directory,"metadata-converted.cbz");
+    ArchiveConverter.ConvertToCbz(first,convertedMeta);
+    Check(ComicArchive.ReadMetadata(convertedMeta)?.Get("Writer")==ComicArchive.ReadMetadata(first)?.Get("Writer"),"Conversion preserves embedded metadata");
+    bool collisionBlocked=false;
+    try{ArchiveConverter.ConvertToCbz(first,convertedMeta);}catch(IOException){collisionBlocked=true;}
+    Check(collisionBlocked,"Conversion refuses overwrite");
+    string unsafeZip=Path.Combine(directory,"unsafe.zip");
+    using(var archive=ZipFile.Open(unsafeZip,ZipArchiveMode.Create))
+    using(var writer=new StreamWriter(archive.CreateEntry("../escape.jpg").Open()))writer.Write("unsafe");
+    string blockedOutput=Path.Combine(directory,"blocked.cbz");bool unsafeBlocked=false;
+    try{ArchiveConverter.ConvertToCbz(unsafeZip,blockedOutput);}catch(InvalidDataException){unsafeBlocked=true;}
+    Check(unsafeBlocked&&!File.Exists(blockedOutput),"Conversion rejects traversal and cleans incomplete output");
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
