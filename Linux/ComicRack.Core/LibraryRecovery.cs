@@ -9,7 +9,12 @@ public static class LibraryRecovery
     {
         if(!File.Exists(path))throw new FileNotFoundException("Library snapshot not found.",path);
         using var input=File.OpenRead(path);
-        var library=JsonSerializer.Deserialize<LocalLibrary>(input)??throw new InvalidDataException("Empty library snapshot.");
+        using var json=JsonDocument.Parse(input);
+        if(json.RootElement.ValueKind!=JsonValueKind.Object||
+            !json.RootElement.TryGetProperty("Books",out var books)||books.ValueKind!=JsonValueKind.Array||
+            !json.RootElement.TryGetProperty("Lists",out var lists)||lists.ValueKind!=JsonValueKind.Array)
+            throw new InvalidDataException("This file is not a ComicRack Linux library snapshot.");
+        var library=json.RootElement.Deserialize<LocalLibrary>()??throw new InvalidDataException("Empty library snapshot.");
         Validate(library);
         return library;
     }
@@ -37,7 +42,11 @@ public static class LibraryRecovery
     }
     public static LocalLibrary Restore(string snapshot,string livePath,string backupDirectory)
     {
-        var restored=ReadValidated(snapshot);
+        return Restore(ReadValidated(snapshot),livePath,backupDirectory);
+    }
+    public static LocalLibrary Restore(LocalLibrary restored,string livePath,string backupDirectory)
+    {
+        Validate(restored);
         if(File.Exists(livePath))
         {
             // Preserve raw bytes even when the live file is corrupted; no existing backup is overwritten.
