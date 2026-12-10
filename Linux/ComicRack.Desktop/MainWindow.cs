@@ -220,7 +220,9 @@ public sealed class MainWindow : Window
                 var pages = ComicArchive.ListPages(book.Path,request.Token);
                 if (pages.Count == 0) return null;
                 if (ArchiveDetector.DetectFile(book.Path)==ArchiveFormat.Pdf) return PdfComic.Render(book.Path,0,request.Token,520);
-                return ComicArchive.ReadPage(book.Path,pages[0],request.Token);
+                int index=0;
+                try{index=ReaderLayout.CoverIndex(ComicArchive.ReadMetadata(book.Path,request.Token),pages.Count);}catch(Exception ex) when(ex is not OperationCanceledException){}
+                return ComicArchive.ReadPage(book.Path,pages[index],request.Token);
             },request.Token);
             if (request.IsCancellationRequested || bytes == null || !IsVisible) return;
             using var stream = new MemoryStream(bytes);
@@ -1066,9 +1068,14 @@ public sealed class MainWindow : Window
         var selected = Selected();
         if (selected.Length != 1) throw new InvalidOperationException("Select exactly one comic to read.");
         var book = selected[0];
-        var pages = await Task.Run(() => ComicArchive.ListPages(book.Path));
-        if (pages.Count == 0) throw new InvalidDataException("No image pages found.");
-        var reader = new ReaderWindow(book, pages);
+        var snapshot=await Task.Run(()=>{
+            var pages=ComicArchive.ListPages(book.Path);
+            IReadOnlyList<PageMetadata> annotations=[];
+            try{annotations=ComicArchive.ReadMetadata(book.Path)?.GetPages()??[];}catch(Exception){}
+            return(pages,annotations);
+        });
+        if(snapshot.pages.Count==0)throw new InvalidDataException("No image pages found.");
+        var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations);
         await reader.ShowDialog(this);
         Save(); Refresh();
     }
@@ -1078,6 +1085,7 @@ internal sealed class ReaderWindow : Window
 {
     private readonly LibraryBook book;
     private readonly IReadOnlyList<ComicPage> pages;
+    private readonly IReadOnlyDictionary<int,PageMetadata> annotations;
     private readonly Image image = new() { Stretch = Stretch.Uniform };
     private readonly Image second = new() { Stretch = Stretch.Uniform };
     private readonly Grid spread = new() { ColumnDefinitions = new ColumnDefinitions("*,*") };
@@ -1093,9 +1101,10 @@ internal sealed class ReaderWindow : Window
     private bool busy;
     private bool closed;
     private int renderedPage = -1;
-    public ReaderWindow(LibraryBook book, IReadOnlyList<ComicPage> pages)
+    public ReaderWindow(LibraryBook book, IReadOnlyList<ComicPage> pages,IEnumerable<PageMetadata>? metadata=null)
     {
         this.book = book; this.pages = pages;
+        annotations=(metadata??[]).ToDictionary(p=>p.Image);
         page = Math.Clamp(book.LastPage, 0, pages.Count - 1);
         Title = book.ToString(); Width = 1100; Height = 850;
         rtl.IsChecked=book.RightToLeft;
@@ -1107,7 +1116,7 @@ internal sealed class ReaderWindow : Window
             bar.Children.Add(button); return button;
         }
         Action("First",()=>Navigate(0));
-        Action("Previous",()=>Navigate(page-Step));
+        Action("Previous",()=>Navigate(PreviousPage));
         Action("Next",()=>Navigate(page+Step));
         Action("Last",()=>Navigate(pages.Count-1));
         bar.Children.Add(jump);
@@ -1129,7 +1138,7 @@ internal sealed class ReaderWindow : Window
             if(e.Key==Key.Right||e.Key==Key.Left||e.Key==Key.PageDown||e.Key==Key.PageUp){
                 int direction=e.Key is Key.Right or Key.PageDown?1:-1;
                 if(book.RightToLeft&&(e.Key is Key.Left or Key.Right))direction=-direction;
-                e.Handled=true;await Navigate(page+direction*Step);
+                e.Handled=true;await Navigate(direction>0?page+Step:PreviousPage);
             }else if(e.Key==Key.Escape&&WindowState==WindowState.FullScreen){WindowState=WindowState.Normal;e.Handled=true;}
         };
         scroll.SizeChanged+=(_,_)=>ApplyZoom();
@@ -1140,10 +1149,11 @@ internal sealed class ReaderWindow : Window
             if(!busy)lifetime.Dispose();
         };
     }
-    private int Step=>doublePage.IsChecked==true?2:1;
+    private int Step=>ReaderLayout.SpreadSize(page,pages.Count,doublePage.IsChecked==true,annotations);
+    private int PreviousPage=>ReaderLayout.Previous(page,pages.Count,doublePage.IsChecked==true,annotations);
     private void RefreshBookmarks()
     {
-        bookmarks.ItemsSource=book.Bookmarks.Where(x=>x>=0&&x<pages.Count).Distinct().Order().Select(x=>x+1).ToArray();
+        bookmarks.ItemsSource=book.Bookmarks.Concat(annotations.Values.Where(p=>!string.IsNullOrWhiteSpace(p.Bookmark)).Select(p=>p.Image)).Where(x=>x>=0&&x<pages.Count).Distinct().Order().Select(x=>x+1).ToArray();
         if(bookmarks.Items.Count>0)bookmarks.SelectedIndex=0;
     }
     private static void DisposeImage(Image target)
@@ -1181,7 +1191,7 @@ internal sealed class ReaderWindow : Window
         if(busy||closed)return;
         busy=true;Bitmap? a=null,b=null;
         try{
-            int current=page;bool two=doublePage.IsChecked==true&&current+1<pages.Count;
+            int current=page;bool two=Step==2;
             var bytes=await Task.Run(()=>{
                 var first=ComicArchive.ReadPage(book.Path,pages[current],lifetime.Token);
                 var next=two?ComicArchive.ReadPage(book.Path,pages[current+1],lifetime.Token):null;
@@ -1197,6 +1207,7 @@ internal sealed class ReaderWindow : Window
             if(current+(two?1:0)>=pages.Count-1)book.Read=true;
             jump.Text=(current+1).ToString();
             caption.Text=two?$"{current+1}–{current+2} / {pages.Count}":$"{current+1} / {pages.Count}";
+            if(annotations.TryGetValue(current,out var meta)&&!string.IsNullOrWhiteSpace(meta.Bookmark))caption.Text+=" — "+meta.Bookmark;
         }catch(OperationCanceledException){ }
         catch(Exception ex){caption.Text="Page error: "+ex.Message;}
         finally{a?.Dispose();b?.Dispose();busy=false;if(closed)lifetime.Dispose();}
