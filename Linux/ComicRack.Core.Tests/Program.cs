@@ -150,6 +150,22 @@ try
     loaded.Merge(await LocalLibrary.ScanAsync(directory));
     Check(loaded.Books.Count == 4 && loaded.Books.Single(b => b.Path == first).Read, "Rescan deduplicates and retains reading progress");
     Check(loaded.Search("Batman", "Unread").Count() == 2, "Filter unread comics");
+    var online = new[] { new OnlineIssue("1","First","2020-01-02","Summary","https://comicvine.gamespot.com/"), new OnlineIssue("2","Second","2020-02-03","","") };
+    Check(ComicVineClient.Match(online,"001")?.Title == "First" && ComicVineClient.Match(online,"2")?.Title == "Second", "Comic Vine matches different issues in a run");
+    Check(ComicVineClient.Match(online,"3") == null && ComicVineClient.Match(online.Append(online[0]),"1") == null, "Reject missing and ambiguous online matches");
+    Check(ComicVineClient.Patch(online[0])["Day"] == "2" && !ComicVineClient.Patch(online[1]).ContainsKey("Summary"), "Online metadata patch preserves fields when missing");
+    string keyFile = Path.Combine(directory, "api.key");
+    LocalApiKey.Save(keyFile,"test-key-not-a-real-credential");
+    Check(LocalApiKey.Load(keyFile) == "test-key-not-a-real-credential", "Persist API key");
+    if (!OperatingSystem.IsWindows())
+        Check(File.GetUnixFileMode(keyFile) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "API key file owner-only permissions");
+
+    var large = new LocalLibrary();
+    large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
+        Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
+    large.Save(libraryFile);
+    var largeLoaded = LocalLibrary.Load(libraryFile);
+    Check(largeLoaded.Books.Count == 50000 && largeLoaded.Search("Series 123", "Unread").Count() == 50, "50,000 synthetic records: persist and filter");
 
 }
 finally { Directory.Delete(directory, recursive: true); }
