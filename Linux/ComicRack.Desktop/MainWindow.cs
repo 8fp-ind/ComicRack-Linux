@@ -1051,7 +1051,7 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized","ComicInfoUI","QuickOpenUI","DrawThumbnailOverlay"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1079,7 +1079,8 @@ public sealed class MainWindow : Window
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
         if(command==null)return;
         if(command.Hook=="CreateBookList"){await GenerateScriptList(command,null);return;}
-        if(command.Hook is "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml"){await RunInfoPlugin(command,selected);return;}
+        if(command.Hook is "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml" or "ComicInfoUI" or "QuickOpenUI"){await RunInfoPlugin(command,selected);return;}
+        if(command.Hook=="DrawThumbnailOverlay"){await ShowPluginCovers(command,selected);return;}
         if(command.Hook is "Startup" or "Shutdown" or "ConfigScript"){
             RequireWritable();active=new CancellationTokenSource();
             try{var allow=await ScriptWorker.RunEventAsync(ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()),active.Token);status.Text=allow?"Plugin completed.":"Plugin returned false.";}finally{active.Dispose();active=null;}
@@ -1134,6 +1135,8 @@ public sealed class MainWindow : Window
                 choose.SelectionChanged+=(_,_)=>open.IsEnabled=choose.SelectedItem is ScriptSearchLink;
                 open.Click+=(_,_)=>{if(choose.SelectedItem is ScriptSearchLink link)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.Url){UseShellExecute=true});};
                 DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(choose);window.Content=dock;
+            }else if(command.Hook is "ComicInfoUI" or "QuickOpenUI"){
+                window.Content=PluginVisualRenderer.Panel(await ScriptWorker.RunPanelAsync(request,active.Token));
             }else{
                 string html=await ScriptWorker.RunHtmlAsync(request,active.Token);
                 var dock=new DockPanel{Margin=new Thickness(12)};
@@ -1146,6 +1149,17 @@ public sealed class MainWindow : Window
         }finally{active.Dispose();active=null;}
     }
 
+    private async Task ShowPluginCovers(ScriptCommand command,LibraryBook[] selected)
+    {
+        RequireWritable();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics to render overlays.");
+        var group=await new CoverBrowserWindow(selected,command).ShowDialog<BrowserGroup?>(this);
+        if(group!=null){
+            var ids=group.Books.Select(b=>b.Id).ToHashSet();
+            list.SelectedItems?.Clear();
+            foreach(var book in selected.Where(b=>ids.Contains(b.Id)))list.SelectedItems?.Add(book);
+        }
+    }
     private Task RefreshScriptList()
     {
         if(savedLists.SelectedItem is not SavedComicList {ScriptSource:not null} target)
