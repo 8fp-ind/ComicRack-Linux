@@ -1,6 +1,6 @@
 # ComicRack native Linux port — development only
 
-This directory is an incremental port of ComicRack Community Edition, not a replacement application or a complete Linux release. The Windows projects remain intact. Do not install this as a production comic manager.
+This directory is an incremental port of ComicRack Community Edition, not a replacement application or a complete Linux release. The Windows projects remain intact. Use only disposable copies of comic files; this is not a production comic manager.
 
 ## Build and smoke test
 From the repository root, with .NET 10 SDK installed:
@@ -9,6 +9,24 @@ dotnet build Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj -c Release
 dotnet run --project Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj -c Release --no-build
 ```
 The GitHub Actions workflow Linux native core is intended to run the same commands on Ubuntu 24.04. A successful workflow is necessary but not sufficient for release.
+
+## Desktop development preview (0.1.0)
+
+The native Avalonia desktop application is in `ComicRack.Desktop`. Launch with:
+```sh
+dotnet run --project Linux/ComicRack.Desktop/ComicRack.Desktop.csproj
+```
+The Linux native core workflow builds, opens the desktop in a virtual X11 display, and publishes an x64 self-contained .deb and tar.gz as development artifacts. The first desktop build and window startup passed in run 48563698844. The package is targeted at Ubuntu 24.04 / Linux Mint 22-class dependencies; installation on an actual Mint system has not been verified. Artifacts expire after seven days.
+
+Implemented preview capabilities:
+- Recursively scan local folders for comic archives, preserve per-file error messages, merge by path and persist a JSON library under XDG_DATA_HOME (default ~/.local/share).
+- Search and filter the library, multi-select comics, mark read/unread.
+- Edit selected scalar metadata fields with explicit per-field checkboxes and original-file backups, for ZIP-based files only.
+- Display archive image pages with navigation and saved reading position; no PDF rendering or advanced reader features yet.
+- Comic Vine lookup by explicit volume ID, paginated issue matching, per-issue preview, cancellable requests and optional owner-only local API key file (plaintext, not a keyring). Applies selected metadata to ZIP files; no live API-key integration test has been performed.
+- Library persistence, matching and synthetic 50,000-record tests are included; check the most recent CI run for results. This does not establish interactive performance with 50,000 real comics.
+
+The original ComicRack database, original visual layout, full plugin compatibility, advanced smart lists, Data Manager, Organizer, RAR writes and AppImage remain unfinished. No release tag or production distribution authorization is claimed.
 
 ## Initial code
 - Original ComicNameInfo, YesNo and MangaYesNo sources are compiled by reference; the filename parser has minimal native text and configuration adapters. Configurable parser settings and parity with upstream text utilities remain to be tested.
