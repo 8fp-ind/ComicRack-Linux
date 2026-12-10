@@ -20,6 +20,7 @@ internal sealed class CoverBrowserWindow : Window
     private CancellationTokenSource? current;
     private IReadOnlyList<BrowserGroup> groups=[];
     private int page;
+    private Task pending=Task.CompletedTask;
     private bool closed;
     public CoverBrowserWindow(IEnumerable<LibraryBook> source)
     {
@@ -60,6 +61,7 @@ internal sealed class CoverBrowserWindow : Window
         var visible=groups.Skip(page*PerPage).Take(PerPage).ToArray();
         caption.Text=groups.Count==0?"No matching comics":$"{page*PerPage+1}–{page*PerPage+visible.Length} of {groups.Count:N0}";
         scroll.Offset=new Vector(0,0);
+        var tasks=new List<Task>();
         foreach(var group in visible)
         {
             var image=new Image{Height=174,Width=120,Stretch=Stretch.Uniform};
@@ -70,8 +72,20 @@ internal sealed class CoverBrowserWindow : Window
             ToolTip.SetTip(button,group.Label+" — select "+group.Books.Count+" comic(s) in library");
             button.Click+=(_,_)=>Close(group);
             tiles.Children.Add(button);
-            _=LoadCover(group.Cover,image,token);
+            tasks.Add(LoadCover(group.Cover,image,token));
         }
+        pending=Task.WhenAll(tasks);
+    }
+    internal async Task SmokeCheck()
+    {
+        int CountLoaded()=>tiles.Children.OfType<Button>()
+            .SelectMany(b=>((StackPanel)b.Content!).Children.OfType<Image>()).Count(i=>i.Source!=null);
+        await pending;
+        if(tiles.Children.Count!=2||CountLoaded()!=2)throw new InvalidOperationException("Individual cover loading failed.");
+        mode.SelectedIndex=1;
+        await pending;
+        if(tiles.Children.Count!=1||CountLoaded()!=1)throw new InvalidOperationException("Series stack cover loading failed.");
+        Console.WriteLine("Cover grid and series stack thumbnails loaded successfully.");
     }
     private async Task LoadCover(LibraryBook book,Image image,CancellationToken token)
     {
