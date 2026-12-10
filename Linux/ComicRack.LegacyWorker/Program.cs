@@ -100,6 +100,10 @@ internal static class ScriptWorker
             }
             var source=new System.Text.StringBuilder("""
                 class _CRBook:
+                    def __setattr__(self, name, value):
+                        if self.__dict__.get('_cr_ready', False) and name not in _cr_fields:
+                            raise NotImplementedError('Unsupported or read-only comic property: ' + name)
+                        self.__dict__[name] = value
                     def __getattr__(self, name):
                         if name.startswith('Shadow') and name[6:] in self.__dict__:
                             return getattr(self, name[6:])
@@ -144,6 +148,7 @@ internal static class ScriptWorker
                 source.AppendLine("_cr_book.FileSize = "+(book.FileSize??-1).ToString(CultureInfo.InvariantCulture));
                 foreach(string field in MetadataFields.All)
                     source.AppendLine("_cr_book."+field+" = "+Literal(field,book.Fields.GetValueOrDefault(field)));
+                source.AppendLine("_cr_book._cr_ready = True");
                 source.AppendLine("_cr_books.append(_cr_book)");
             }
             engine.Execute(source.ToString(),scope);
