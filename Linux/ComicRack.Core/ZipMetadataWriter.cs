@@ -96,7 +96,7 @@ public static class ZipMetadataWriter
                 try { result = new(path, true, Edit(path, patch, keepBackup, cancellationToken), null); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
-                    or ArgumentException or InvalidOperationException or System.Xml.XmlException)
+                    or ArgumentException or InvalidOperationException or InvalidDataException or System.Xml.XmlException)
                 { result = new(path, false, null, ex.Message); }
                 results.Add(result);
                 progress?.Report(result);
