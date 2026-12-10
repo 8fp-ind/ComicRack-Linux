@@ -491,7 +491,7 @@ try
     Check(Encoding.UTF8.GetString(ComicArchive.ReadPage(pageArchive,ComicArchive.ListPages(pageArchive)[1]))=="original page two","Page metadata edit preserves image bytes");
     using(var archive=ZipFile.OpenRead(pageArchive))
     using(var reader=new StreamReader(archive.GetEntry("ComicInfo.xml")!.Open())){
-        string xml=reader.ReadToEnd();Check(xml.Contains("Custom=\"retain\"")&&xml.Contains("<Unknown>keep</Unknown>"),"Page edit preserves unknown XML");
+        string pageXml=reader.ReadToEnd();Check(pageXml.Contains("Custom=\"retain\"")&&pageXml.Contains("<Unknown>keep</Unknown>"),"Page edit preserves unknown XML");
     }
     bool badPageBlocked=false;var validPageBytes=File.ReadAllBytes(pageArchive);
     try{ZipMetadataWriter.EditPages(pageArchive,new[]{new PageMetadata(-1,"Story","",false)});}catch(ArgumentException){badPageBlocked=true;}
