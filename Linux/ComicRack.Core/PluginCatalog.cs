@@ -40,7 +40,9 @@ public static class ScriptPlans
     public static ScriptInput Snapshot(ScriptCommand command,IEnumerable<LibraryBook> books)
     {
         if(!command.Supported)throw new NotSupportedException("Only explicit Books, Library and Editor hooks are supported.");
-        return new(command.Path,command.Method,books.DistinctBy(b=>b.Id).Select(b=>new ScriptBook(b.Id,b.Path,
+        var targets=books.DistinctBy(b=>b.Id).ToArray();
+        if(targets.Length==0||command.Hook=="Editor"&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
+        return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
             MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize)).ToList(),command.Hook);
     }
     public static IReadOnlyList<DataPlan> Preview(ScriptInput input,IEnumerable<ScriptBook> result,IEnumerable<LibraryBook> books)
