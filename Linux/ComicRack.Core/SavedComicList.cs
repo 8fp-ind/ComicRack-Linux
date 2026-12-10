@@ -12,9 +12,11 @@ public sealed class ComicRule
     public bool Negate { get; set; }
     public bool IgnoreCase { get; set; } = true;
     public string? LegacyModifier {get;set;}
+    public string? CustomValueName {get;set;}
+    public bool MissingNumericAsMinusOne {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path"}).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue"}).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty"];
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
@@ -29,6 +31,7 @@ public sealed class ComicRule
         }
         if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);return;}
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
+        if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
         if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
         {
@@ -44,10 +47,22 @@ public sealed class ComicRule
             return Negate ? !grouped : grouped;
         }
         if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b);return Negate?!legacy:legacy;}
+        string path=b.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":b.Path;
         string actual = Field switch {
-            "Read" => b.Read ? "Yes" : "No", "Path" => b.Path,
+            "Read" => b.Read ? "Yes" : "No", "Path" => path,
+            "File"=>System.IO.Path.GetFileName(path.Replace('\\','/')),
+            "Directory"=>System.IO.Path.GetDirectoryName(path.Replace('\\','/'))??"",
+            "IsLinked"=>path.Length>0?"Yes":"No",
+            "IsMissing"=>path.Length>0&&!File.Exists(path)?"Yes":"No",
+            "HasCustomValues"=>CustomMetadata.Parse(b.Field(CustomMetadata.Field)).Count>0?"Yes":"No",
+            "CustomValue"=>CustomMetadata.Get(b.Field(CustomMetadata.Field),CustomValueName!)??"",
+            "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
+            "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
+            "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
+            "BlackAndWhite" or "Manga"=>b.Field(Field)??"Unknown",
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
         };
+        if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
         bool match = Operator switch {
