@@ -646,6 +646,37 @@ try
     var sourcePlugin=PluginPackages.Install(csharpPackage,Path.Combine(directory,"source-plugins"));
     Check(sourcePlugin.Commands.Single().Method=="Execute"&&sourcePlugin.Commands[0].Path.EndsWith(".csplugin"),"Discover C# plugin marker without compilation");
 
+    string relatedDb=Path.Combine(directory,"related-lists.xml");
+    Guid folderId=Guid.NewGuid(),baseId=Guid.NewGuid(),dependentId=Guid.NewGuid(),excludedId=Guid.NewGuid(),outsideId=Guid.NewGuid(),allId=Guid.NewGuid();
+    File.WriteAllText(relatedDb,$"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+        <Books><Book Id="{b1}" File="/fixture/a.cbz"><Series>Batman</Series><Number>1</Number></Book>
+        <Book Id="{b2}" File="/fixture/b.cbz"><Series>Batman</Series><Number>2</Number></Book>
+        <Book Id="{outsideId}" File="/fixture/c.cbz"><Series>Batman</Series><Number>3</Number></Book></Books>
+        <ComicLists>
+          <Item xsi:type="ComicLibraryListItem" Id="{allId}"><Name>Library</Name></Item>
+          <Item xsi:type="ComicListItemFolder" Id="{folderId}" CombineMode="Or"><Name>Group</Name><Items>
+            <Item xsi:type="ComicIdListItem" Id="{baseId}"><Name>Base</Name><BookIds><guid>{b2}</guid><guid>{b1}</guid></BookIds></Item>
+            <Item xsi:type="ComicSmartListItem" Id="{dependentId}"><Name>First in base</Name><BaseListId>{baseId}</BaseListId><Limit>true</Limit><LimitType>Count</LimitType><LimitSelectionType>Position</LimitSelectionType><LimitValue>1</LimitValue><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>Batman</MatchValue></ComicBookMatcher></Matchers></Item>
+          </Items></Item>
+          <Item xsi:type="ComicSmartListItem" Id="{excludedId}"><Name>Outside folder</Name><BaseListId>{folderId}</BaseListId><NotInBaseList>true</NotInBaseList><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>Batman</MatchValue></ComicBookMatcher></Matchers></Item>
+        </ComicLists></ComicDatabase>
+        """);
+    var related=ComicRackImport.ImportDatabase(relatedDb,"","");
+    SavedComicList Related(Guid id)=>related.Lists.Single(l=>l.Id==id);
+    Check(related.Warnings.Count==0&&Related(folderId).ChildListIds.SequenceEqual(new[]{baseId,dependentId}),"Preserve original folder relationships");
+    Check(Related(dependentId).Resolve(related.Books,related.Lists).Single().Id==b2,"Positional count limit follows base list order");
+    Check(Related(folderId).Resolve(related.Books,related.Lists).Select(b=>b.Id).ToHashSet().SetEquals(new[]{b1,b2}),"Folder union resolves children");
+    Check(Related(excludedId).Resolve(related.Books,related.Lists).Single().Id==outsideId,"Inverse base-list membership");
+    Check(Related(allId).Resolve(related.Books,related.Lists).Count()==3,"Original library list identity");
+    Related(dependentId).FilteredIds.Add(b2);
+    Check(!Related(dependentId).Resolve(related.Books,related.Lists).Any(),"Exclusions applied after count limit");
+    Related(dependentId).ShowFiltered=true;
+    Check(Related(dependentId).Resolve(related.Books,related.Lists).Single().Id==b2,"Show filtered items");
+    Related(dependentId).BaseListId=folderId;
+    bool cycleBlocked=false;try{Related(folderId).Resolve(related.Books,related.Lists).ToArray();}catch(InvalidOperationException){cycleBlocked=true;}
+    Check(cycleBlocked,"Reject circular folder and smart-list dependencies");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
