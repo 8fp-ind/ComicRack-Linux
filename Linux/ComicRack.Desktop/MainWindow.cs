@@ -47,6 +47,8 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("New reading list", () => NewList(false)));
         toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
+        toolbar.Children.Add(ActionButton("Organize copies", Organize));
+        toolbar.Children.Add(ActionButton("Find exact duplicates", Duplicates));
         toolbar.Children.Add(ActionButton("Read comic", Read));
         toolbar.Children.Add(ActionButton("Fetch Comic Vine metadata", Scrape));
         toolbar.Children.Add(ActionButton("Mark read", () => Mark(true)));
@@ -370,6 +372,52 @@ public sealed class MainWindow : Window
             library.Merge(books); Save();
         }
         finally { active.Dispose(); active = null; Refresh(); }
+    }
+
+    private async Task Organize()
+    {
+        RequireWritable();
+        var books = Selected();
+        if (books.Length == 0) throw new InvalidOperationException("Select comics to organize.");
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a destination for organized copies" });
+        if (folders.Count == 0) return;
+        string root = folders[0].TryGetLocalPath() ?? throw new IOException("Choose a local folder.");
+        var plan = LibraryOrganizer.Plan(books,root);
+        var preview = new Window { Title = "Preview organized copies", Width = 850, Height = 550, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var dock = new DockPanel { Margin = new Thickness(12) };
+        var header = new TextBlock { Text = "Copy only: originals will not be moved or deleted. Existing destinations will not be overwritten.", TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(header,Dock.Top); dock.Children.Add(header);
+        var go = new Button { Content = "Copy valid entries" }; go.Click += (_,_)=>preview.Close(true);
+        DockPanel.SetDock(go,Dock.Bottom); dock.Children.Add(go);
+        dock.Children.Add(new ListBox { ItemsSource = plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error == null ? "" : " ["+x.Error+"]")).ToArray() });
+        preview.Content = dock;
+        if (!await preview.ShowDialog<bool>(this)) return;
+        RequireWritable(); active = new CancellationTokenSource();
+        try
+        {
+            var result = await LibraryOrganizer.CopyAsync(plan,new Progress<OrganizeResult>(x=>status.Text=(x.Success?"Copied ":"Skipped ")+Path.GetFileName(x.Plan.Source)),active.Token);
+            status.Text = $"{result.Count(x=>x.Success)} copied; {result.Count(x=>!x.Success)} skipped. Originals retained.";
+        }
+        finally { active.Dispose(); active=null; }
+    }
+
+    private async Task Duplicates()
+    {
+        RequireWritable(); active = new CancellationTokenSource();
+        List<List<LibraryBook>> groups;
+        try
+        {
+            status.Text="Checking file sizes and SHA-256 hashes…";
+            groups = await LibraryOrganizer.FindExactDuplicatesAsync(library.Books,active.Token);
+        }
+        finally { active.Dispose(); active=null; }
+        var report = new Window { Title = "Exact duplicate candidates", Width = 850, Height = 560, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new DockPanel { Margin = new Thickness(12) };
+        var header = new TextBlock { Text = $"{groups.Count} groups of byte-identical files. Missing/unreadable files are skipped. No files were deleted.", TextWrapping=TextWrapping.Wrap };
+        DockPanel.SetDock(header,Dock.Top); panel.Children.Add(header);
+        panel.Children.Add(new ListBox { ItemsSource = groups.SelectMany((g,i)=>g.Select(b=>$"Group {i+1}: {b.Path}")).ToArray() });
+        report.Content=panel; await report.ShowDialog(this);
+        status.Text=$"{groups.Count} duplicate groups found.";
     }
 
     private async Task Edit()
