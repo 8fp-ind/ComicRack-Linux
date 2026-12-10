@@ -57,7 +57,7 @@ public static class ComicRackImport
             result.Books.Add(new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
                 Title = Value(e,"Title"), Publisher = Value(e,"Publisher"), Year = Value(e,"Year"), Volume = Value(e,"Volume"),
                 Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")),
-                Read = pages > 0 && (last + 1L) * 100 >= pages * 95L,
+                Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting) });
         }
@@ -78,7 +78,7 @@ public static class ComicRackImport
                 {
                     list.Smart = true;
                     if (Value(e,"BaseListId") is not ("" or "00000000-0000-0000-0000-000000000000") ||
-                        Value(e,"Limit") is not ("" or "0") || Value(e,"LimitEnabled") == "true")
+                        Value(e,"Limit") is not ("" or "false" or "0") || e.Element("FilteredIds")?.HasElements == true || Value(e,"NotInBaseList") == "true")
                         list.UnsupportedReason = "Base lists or limits need migration.";
                     else ParseRules(e,list);
                 }
