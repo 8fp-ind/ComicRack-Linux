@@ -78,9 +78,29 @@ public static class LegacyDataOperations
         if(!MetadataFields.All.Contains(field))throw new NotSupportedException("Unknown legacy field: "+field);
         ValidateTemplate(value);
         bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
-        if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric||multi,_=>true})
+        if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric||multi,"Calc"=>!numeric&&field is not ("Number" or "AlternateNumber"),"RegExVarReplace" or "RegExVarAppend"=>multi||numeric,_=>true})
             throw new NotSupportedException("Unsupported legacy action: "+field+"."+modifier);
         if(modifier is "RegexReplace" or "Replace"&&Params(value).Length!=2)throw new ArgumentException("Legacy replacement requires two parameters.");
+        if(modifier=="Calc"&&!Regex.IsMatch(Reference.Replace(value,"1"),@"^[0-9.()+*/%\s-]+$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))throw new NotSupportedException("Calc supports arithmetic only, not executable Python.");
+    }
+    internal static Dictionary<string,string?> Capture(string field,string modifier,string value,Func<string,string?> get,string? customName)
+    {
+        ValidateAction(field,modifier,value);
+        var regex=new Regex(Expand(value,get),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+        var names=regex.GetGroupNames().Where(n=>!int.TryParse(n,out _)).ToArray();
+        if(names.Length==0||names.Any(n=>!MetadataFields.IsArchiveField(n)))throw new NotSupportedException("Named captures must target supported scalar metadata fields.");
+        var match=regex.Match((customName==null?get(field):CustomMetadata.Get(get(CustomMetadata.Field),customName))??"");
+        var result=new Dictionary<string,string?>();
+        if(!match.Success)return result;
+        foreach(var name in names){
+            string captured=match.Groups[name].Value;
+            if(modifier=="RegExVarAppend"){
+                string before=get(name)??"";
+                captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured).Where(s=>s.Length>0).Distinct(StringComparer.OrdinalIgnoreCase)):before+captured;
+            }
+            result[name]=captured;
+        }
+        return MetadataFields.Validate(result);
     }
     internal static string? Apply(string field,string modifier,string value,string? previous,Func<string,string?> get)
     {
@@ -89,6 +109,7 @@ public static class LegacyDataOperations
         bool multi=Multi.Contains(field);
         // Use the native unsorted list policy. Original per-installation SortLists setting is not imported.
         return modifier switch{
+            "Calc"=>LegacyArithmetic.Evaluate(expanded).ToString("G29",CultureInfo.InvariantCulture),
             "SetValue"=>multi?string.Join(", ",Items(expanded)):expanded,
             "Add"=>multi?string.Join(", ",Items(old).Concat(parts).Distinct(StringComparer.OrdinalIgnoreCase)):old+string.Concat(parts),
             "Remove" when multi=>string.Join(", ",Items(old).Where(x=>!parts.Any(p=>x.Equals(p,Compare)))),
