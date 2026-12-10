@@ -13,6 +13,32 @@ public sealed record OnlineVolume(int Id,string Name,string Year,string Publishe
 {
     public override string ToString()=>$"{Name} ({Year}) — {Publisher} — {Count} issues [ID {Id}]";
 }
+public sealed record OnlineRun(string Series,string Volume,IReadOnlyList<LibraryBook> Books)
+{
+    public override string ToString()=>Series+(string.IsNullOrEmpty(Volume)?"":" (volume "+Volume+")")+" — "+Books.Count+" comics";
+}
+public static class ComicVineBatch
+{
+    public static IReadOnlyList<OnlineRun> Group(IEnumerable<LibraryBook> books)=>books.DistinctBy(b=>b.Id)
+        .GroupBy(b=>(b.Series.Trim().ToUpperInvariant(),b.Volume.Trim().ToUpperInvariant()))
+        .Select(g=>new OnlineRun(g.First().Series.Trim(),g.First().Volume.Trim(),g.ToArray()))
+        .OrderBy(g=>g.Series,StringComparer.OrdinalIgnoreCase).ThenBy(g=>g.Volume,NaturalNameComparer.Instance).ToArray();
+
+    public static Dictionary<string,OnlineIssue> UniqueIndex(IEnumerable<OnlineIssue> issues)=>issues
+        .Where(i=>!string.IsNullOrWhiteSpace(i.Number)).GroupBy(i=>ComicVineClient.NormalizeIssue(i.Number))
+        .Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.Single(),StringComparer.Ordinal);
+
+    public static Dictionary<string,string?> Changes(LibraryBook book,OnlineIssue issue,OnlineVolume? volume,bool onlyEmpty)
+    {
+        var patch=ComicVineClient.Patch(issue);
+        patch.Remove("Series");
+        if(volume!=null&&!string.IsNullOrWhiteSpace(volume.Publisher))patch["Publisher"]=volume.Publisher;
+        if(onlyEmpty)foreach(var key in patch.Keys.Where(k=>!string.IsNullOrWhiteSpace(book.Field(k))&&book.Field(k)!="-1").ToArray())patch.Remove(key);
+        patch=MetadataFields.Validate(patch);
+        foreach(var key in patch.Keys.Where(k=>book.Field(k)==patch[k]).ToArray())patch.Remove(key);
+        return patch;
+    }
+}
 public sealed class ComicVineClient
 {
     private static readonly HttpClient DefaultHttp=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(30)};
