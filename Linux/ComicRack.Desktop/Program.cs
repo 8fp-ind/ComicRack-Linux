@@ -44,7 +44,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath, IReaderResized {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
@@ -58,6 +58,7 @@ internal static class Program
                     string IComicInfoHtml.Execute(ComicBook[] books) => "<p>"+books[0].Series+"</p>";
                     string IQuickOpenHtml.Execute(ComicBook[] books) => "<b>"+books[0].Number+"</b>";
                     void IParseComicPath.Execute(string path,ComicNameInfo proposed) { proposed.Series="Parsed fixture"; proposed.Number="8"; }
+                    void IReaderResized.Execute(int width,int height) { ComicRack.ComicDisplay.TwoPageDisplay=width>height; }
                     public int PCount {get;set;}=2;
                     System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
@@ -111,6 +112,9 @@ internal static class Program
             var parsePlan=ScriptPlans.Preview(parseRequest,await ScriptWorker.RunAsync(parseRequest),new[]{parsedBook});
             DataManager.ApplyLocal(parsedBook,parsePlan.Single());
             if(parsedBook.Series!="Parsed fixture"||parsedBook.Number!="8")throw new InvalidOperationException("C# original filename parser failed.");
+            var resizeRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","ReaderResized",""),Array.Empty<LibraryBook>()) with{ReaderWidth=1200,ReaderHeight=800};
+            if(!await ScriptWorker.RunEventAsync(resizeRequest)||await ScriptWorker.RunEventAsync(resizeRequest with{ReaderWidth=800,ReaderHeight=1200,TwoPageDisplay=true}))
+                throw new InvalidOperationException("C# reader resize hook failed.");
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -276,7 +280,11 @@ internal static class Program
             var parsePlans=ScriptPlans.Preview(parseRequest,await ScriptWorker.RunAsync(parseRequest),new[]{parsedBook});
             DataManager.ApplyLocal(parsedBook,parsePlans.Single());
             if(parsedBook.Series!="Parsed fixture"||parsedBook.Number!="8")throw new InvalidOperationException("Python original filename parser failed.");
-            Console.WriteLine("Python metadata, list, lifecycle, config, search, HTML and filename parser hooks passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook ReaderResized\ndef resize(width,height):\n    ComicRack.ComicDisplay.TwoPageDisplay = width > height\n");
+            var resizeRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),Array.Empty<LibraryBook>()) with{ReaderWidth=1200,ReaderHeight=800};
+            if(!await ScriptWorker.RunEventAsync(resizeRequest)||await ScriptWorker.RunEventAsync(resizeRequest with{ReaderWidth=800,ReaderHeight=1200,TwoPageDisplay=true}))
+                throw new InvalidOperationException("Python reader resize hook failed.");
+            Console.WriteLine("Python metadata, list, lifecycle, config, search, HTML, parser and resize hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
