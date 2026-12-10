@@ -49,6 +49,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
         toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
+        toolbar.Children.Add(ActionButton("Data Manager", ManageData));
         toolbar.Children.Add(ActionButton("Browse covers / stacks", BrowseCovers));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
         toolbar.Children.Add(ActionButton("Convert to CBZ", ConvertArchives));
@@ -523,6 +524,15 @@ public sealed class MainWindow : Window
         panel.Children.Add(new ListBox { ItemsSource = groups.SelectMany((g,i)=>g.Select(b=>$"Group {i+1}: {b.Path}")).ToArray() });
         report.Content=panel; await report.ShowDialog(this);
         status.Text=$"{groups.Count} duplicate groups found.";
+    }
+
+    private async Task ManageData()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics for Data Manager processing.");
+        await new DataManagerWindow(library,selected,Save).ShowDialog(this);
+        Refresh();
     }
 
     private async Task Edit()
