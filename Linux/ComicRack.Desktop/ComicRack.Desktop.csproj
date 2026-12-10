@@ -7,13 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ComicRack.Core/ComicRack.Core.csproj" />
-    <PackageReference Include="IronPython" Version="2.7.12" />
-    <PackageReference Include="IronPython.StdLib" Version="2.7.12" GeneratePathProperty="true" />
-    <PackageReference Include="System.CodeDom" Version="10.0.0" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.21" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.21" />
-  </ItemGroup>
-  <ItemGroup>
-    <Content Include="$(PkgIronPython_StdLib)/contentFiles/any/any/Lib/**/*" Link="Lib/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(PkgIronPython_StdLib)/contentFiles/any/any/Lib')" />
   </ItemGroup>
 </Project>
