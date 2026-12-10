@@ -155,6 +155,21 @@ public static class ComicRackImport
         return result;
     }
 
+    // Export the resolved ordered issue list, not a translation of native-only rule operators.
+    public static void ExportReadingList(string path,SavedComicList list,IEnumerable<LibraryBook> books)
+    {
+        if(list.UnsupportedReason!=null)throw new NotSupportedException("Unsupported smart list cannot be resolved.");
+        var entries=list.Resolve(books).Select(book=>new XElement("Book",
+            new XAttribute("Series",book.Series),new XAttribute("Number",book.Number),
+            new XAttribute("Volume",int.TryParse(book.Volume,out int volume)?volume:-1),
+            new XAttribute("Year",int.TryParse(book.Year,out int year)?year:-1),
+            new XAttribute("Format",book.Format),new XElement("Id",book.Id),
+            new XElement("FileName",Path.GetFileName(book.Path)))).ToArray();
+        var document=new XDocument(new XElement("ReadingList",new XElement("Name",list.Name),new XElement("Books",entries)));
+        using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        document.Save(output);
+    }
+
     public static (SavedComicList List, List<string> Warnings) ImportReadingList(string path, IEnumerable<LibraryBook> books)
     {
         var root = Read(path).Root ?? throw new InvalidDataException("Empty reading list.");
