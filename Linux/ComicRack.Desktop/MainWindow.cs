@@ -185,7 +185,7 @@ public sealed class MainWindow : Window
     private LibraryBook[] Selected() => list.SelectedItems?.OfType<LibraryBook>().ToArray() ?? [];
     private void Refresh()
     {
-        try{RefreshCore();}catch(System.Text.RegularExpressions.RegexMatchTimeoutException){status.Text="Smart-list regular expression timed out. Edit the rule to simplify it.";}
+        try{RefreshCore();}catch(System.Text.RegularExpressions.RegexMatchTimeoutException){list.ItemsSource=null;status.Text="Smart-list regular expression timed out. Edit the rule to simplify it.";}catch(InvalidOperationException ex){list.ItemsSource=null;status.Text=ex.Message;}
     }
     private void RefreshCore()
     {
@@ -193,13 +193,13 @@ public sealed class MainWindow : Window
         if (savedLists.SelectedItem is SavedComicList selected)
         {
             var allowed = items.Select(x => x.Id).ToHashSet();
-            items = selected.Resolve(library.Books).Where(x => allowed.Contains(x.Id));
+            items = selected.Resolve(library.Books,library.Lists).Where(x => allowed.Contains(x.Id));
         }
         if (seriesFilter.SelectedIndex > 0 && seriesFilter.SelectedItem is string series)
             items = items.Where(x=>x.Series.Equals(series,StringComparison.OrdinalIgnoreCase));
         if (publisherFilter.SelectedIndex > 0 && publisherFilter.SelectedItem is string publisher)
             items = items.Where(x=>x.Publisher.Equals(publisher,StringComparison.OrdinalIgnoreCase));
-        if (savedLists.SelectedItem is not SavedComicList { Smart: false })
+        if (savedLists.SelectedItem is not SavedComicList { IsStatic: true })
             items = sort.SelectedIndex switch {
                 1 => items.OrderBy(x=>x.Publisher,StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 2 => items.OrderBy(x=>x.Year).ThenBy(x=>x.Series),
@@ -344,6 +344,7 @@ public sealed class MainWindow : Window
             foreach (var item in imported.Lists)
             {
                 item.BookIds = item.BookIds.Select(id => remap.GetValueOrDefault(id,id)).ToList();
+                item.FilteredIds=item.FilteredIds.Select(id=>remap.GetValueOrDefault(id,id)).Distinct().ToList();
                 if (!library.Lists.Any(x => x.Id == item.Id)) library.Lists.Add(item);
             }
             Save(); ReloadLists(); Refresh();
@@ -359,7 +360,7 @@ public sealed class MainWindow : Window
         var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="Export resolved ComicRack reading list",SuggestedFileName="reading-list.cbl",DefaultExtension="cbl",FileTypeChoices=new[]{new FilePickerFileType("ComicRack reading list"){Patterns=new[]{"*.cbl"}}}});
         if(file==null)return;
         string path=file.TryGetLocalPath()??throw new IOException("Choose a local file.");
-        ComicRackImport.ExportReadingList(path,selected,library.Books);
+        ComicRackImport.ExportReadingList(path,selected,library.Books,library.Lists);
         status.Text="Exported reading list snapshot: "+path;
     }
 
@@ -379,7 +380,7 @@ public sealed class MainWindow : Window
         RequireWritable();
         var selected = Selected();
         if (selected.Length == 0) throw new InvalidOperationException("Select comics first.");
-        var lists = library.Lists.Where(l => !l.Smart && l.UnsupportedReason == null).ToArray();
+        var lists = library.Lists.Where(l => l.IsStatic).ToArray();
         if (lists.Length == 0) throw new InvalidOperationException("Create a reading list first.");
         var choice = new ComboBox { ItemsSource = lists, SelectedIndex = 0 };
         var button = new Button { Content = "Add comics" };
@@ -392,7 +393,7 @@ public sealed class MainWindow : Window
         Save(); Refresh();
     }
     private SavedComicList RequireStaticList() =>
-        savedLists.SelectedItem is SavedComicList { Smart: false, UnsupportedReason: null } target ?
+        savedLists.SelectedItem is SavedComicList { IsStatic: true } target ?
             target : throw new InvalidOperationException("Select a regular reading list first.");
     private Task RemoveFromList()
     {
@@ -426,6 +427,8 @@ public sealed class MainWindow : Window
         var button = new Button { Content = "Delete list only" };
         button.Click += (_, _) => confirm.Close(true); panel.Children.Add(button); confirm.Content = panel;
         if (!await confirm.ShowDialog<bool>(this)) return;
+        if(library.Lists.Any(l=>l.Id!=target.Id&&(l.BaseListId==target.Id||l.ChildListIds.Contains(target.Id))))
+            throw new InvalidOperationException("This list is referenced by a folder or smart list. Remove the dependency first.");
         library.Lists.Remove(target); Save(); ReloadLists(); Refresh();
     }
 
@@ -453,6 +456,10 @@ public sealed class MainWindow : Window
             throw new InvalidOperationException("Choose a supported smart list.");
         var name=new TextBox{Text=existing?.Name??"",Watermark="List name"};
         var limit=new TextBox{Text=(existing?.MaxResults??0).ToString(),Watermark="Maximum results (0 = unlimited)"};
+        var baseChoices=new[]{new SavedComicList{Id=Guid.Empty,Name="All library books"}}.Concat(library.Lists.Where(l=>l.Id!=existing?.Id&&l.UnsupportedReason==null)).ToArray();
+        var baseList=new ComboBox{ItemsSource=baseChoices,SelectedItem=baseChoices.FirstOrDefault(l=>l.Id==(existing?.BaseListId??Guid.Empty))??baseChoices[0]};
+        var inverse=new CheckBox{Content="Exclude books in base list",IsChecked=existing?.NotInBaseList==true};
+        var positional=new CheckBox{Content="Apply limit in base-list position order",IsChecked=existing?.LimitByPosition==true};
         var rootEditor=BuildGroup(existing?.Rules??new List<ComicRule>{new()},existing?.MatchAny==true,false,0,true);
         var message=new TextBlock{TextWrapping=TextWrapping.Wrap};
         var save=new Button{Content="Save smart list"};
@@ -463,12 +470,14 @@ public sealed class MainWindow : Window
                 if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a list name.");
                 if(!int.TryParse(limit.Text,out int max)||max<0)throw new ArgumentException("Maximum results must be a nonnegative integer.");
                 var group=rootEditor.Read();group.Validate();
-                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=group.MatchAny,Rules=group.Children!,MaxResults=max,OriginalXml=existing?.OriginalXml};
+                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=group.MatchAny,Rules=group.Children!,MaxResults=max,OriginalXml=existing?.OriginalXml,BaseListId=(baseList.SelectedItem as SavedComicList)?.Id??Guid.Empty,NotInBaseList=inverse.IsChecked==true,LimitByPosition=positional.IsChecked==true,FilteredIds=existing?.FilteredIds.ToList()??[],ShowFiltered=existing?.ShowFiltered==true};
+                _=result.Resolve(library.Books,library.Lists.Where(l=>l.Id!=result.Id).Append(result)).ToArray();
                 dialog.Close(true);
             }catch(Exception ex){message.Text=ex.Message;}
         };
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=10};
         panel.Children.Add(name);panel.Children.Add(new TextBlock{Text="Maximum results (0 = unlimited)"});panel.Children.Add(limit);
+        panel.Children.Add(new TextBlock{Text="Base list"});panel.Children.Add(baseList);panel.Children.Add(inverse);panel.Children.Add(positional);
         panel.Children.Add(rootEditor.View);panel.Children.Add(message);panel.Children.Add(save);
         dialog.Content=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         if(!await dialog.ShowDialog<bool>(this)||result==null)return;
