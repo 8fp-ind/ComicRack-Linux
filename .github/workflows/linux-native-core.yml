@@ -50,6 +50,8 @@ jobs:
         run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-covers
       - name: Exercise Data Manager metadata preview and undo
         run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-data-manager
+      - name: Exercise reader page rendering and navigation
+        run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-reader
       - name: Exercise legacy Python script worker
         run: timeout 150s /tmp/comicrack-publish/ComicRack.Linux --smoke-scripts
       - name: Build development Debian package
