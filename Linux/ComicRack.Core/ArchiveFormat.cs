@@ -1,6 +1,6 @@
 namespace ComicRack.Linux.Core;
 
-public enum ArchiveFormat { Unknown, Zip, Rar4, Rar5, SevenZip, Pdf }
+public enum ArchiveFormat { Unknown, Zip, Rar4, Rar5, SevenZip, Pdf, Tar }
 
 public static class ArchiveDetector
 {
@@ -17,13 +17,14 @@ public static class ArchiveDetector
         if (bytes.StartsWith(new byte[] { 0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C }))
             return ArchiveFormat.SevenZip;
         if (bytes.StartsWith("%PDF-"u8)) return ArchiveFormat.Pdf;
+        if(bytes.Length>=262&&bytes.Slice(257,5).SequenceEqual("ustar"u8))return ArchiveFormat.Tar;
         return ArchiveFormat.Unknown;
     }
 
     public static ArchiveFormat DetectFile(string path)
     {
         using var stream = File.OpenRead(path);
-        Span<byte> header = stackalloc byte[8];
+        Span<byte> header = stackalloc byte[512];
         int count = stream.ReadAtLeast(header, header.Length, false);
         return Detect(header[..count]);
     }
