@@ -28,6 +28,8 @@ public sealed class MainWindow : Window
     private LocalLibrary library = new();
     private CancellationTokenSource? active;
     private bool loadFailed;
+    private LibrarySession? session;
+    private bool lockFailed;
 
     public MainWindow(bool smoke = false)
     {
@@ -38,6 +40,8 @@ public sealed class MainWindow : Window
         libraryPath = Path.Combine(config, "comicrack-linux", "library.json");
         if (!smoke)
         {
+            try{session=LibrarySession.Open(libraryPath);}
+            catch(Exception ex){lockFailed=true;status.Text=ex.Message;}
             try { library = File.Exists(libraryPath) ? LibraryRecovery.ReadValidated(libraryPath) : new LocalLibrary(); }
             catch (Exception ex) { loadFailed = true; status.Text = "Library load failed; writes disabled: " + ex.Message; }
         }
@@ -104,7 +108,8 @@ public sealed class MainWindow : Window
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => Refresh();
-        Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); };
+        Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();status.Text="Cancelling current operation; close again when it finishes.";}};
+        Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); session?.Dispose(); };
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
         DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
@@ -188,7 +193,8 @@ public sealed class MainWindow : Window
         list.ItemsSource = displayed;
         if (selectedIds.Count > 0 && list.SelectedItems != null)
             foreach (var item in displayed.Where(x=>selectedIds.Contains(x.Id))) list.SelectedItems.Add(item);
-        if (!loadFailed && active == null) status.Text = $"{library.Books.Count:N0} comics in library";
+        if(lockFailed)status.Text="Library is read-only: another session or lock error. Close other instances and restart.";
+        else if (!loadFailed && active == null) status.Text = $"{library.Books.Count:N0} comics in library";
         ShowDetails();
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
             status.Text = unsupported.UnsupportedReason;
@@ -234,10 +240,16 @@ public sealed class MainWindow : Window
 
     private void RequireWritable()
     {
+        if(lockFailed)throw new InvalidOperationException("Library is locked; restart after closing the other instance.");
         if (loadFailed) throw new InvalidOperationException("Library could not be loaded; refusing to overwrite it.");
         if (active != null) throw new InvalidOperationException("Another library operation is running.");
     }
-    private void Save() { library.Save(libraryPath); RebuildFacets(); }
+    private void Save()
+    {
+        if(lockFailed||loadFailed)throw new InvalidOperationException("Library writes are disabled.");
+        LibraryRecovery.CreateDailyBackup(libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"automatic-backups"));
+        library.Save(libraryPath);RebuildFacets();
+    }
     private async Task BackupLibrary()
     {
         RequireWritable();
@@ -252,6 +264,7 @@ public sealed class MainWindow : Window
     }
     private async Task RestoreLibrary()
     {
+        if(lockFailed)throw new InvalidOperationException("Close the other application instance before restoring.");
         if(active!=null)throw new InvalidOperationException("Another operation is running.");
         string? path=await PickXml("Select library backup",new[]{"*.json"});
         if(path==null)return;
