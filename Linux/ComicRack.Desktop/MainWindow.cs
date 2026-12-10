@@ -575,11 +575,11 @@ public sealed class MainWindow : Window
         try{
             foreach(var book in selected){
                 active.Token.ThrowIfCancellationRequested();
-                var patch=MetadataFields.Validate(book.LocalOverrides);
                 try{
-                    await Task.Run(()=>ZipMetadataWriter.Edit(book.Path,patch,true,active.Token),active.Token);
-                    foreach(string field in patch.Keys)book.LocalOverrides.Remove(field);
-                    book.ApplyFields(patch,local:false);saved++;
+                    var original=new Dictionary<string,string?>(book.LocalOverrides);
+                    var patch=MetadataSync.Prepare(book);
+                    await Task.Run(()=>MetadataSync.Write(book.Path,patch,active.Token),active.Token);
+                    MetadataSync.Complete(book,original,patch);saved++;
                 }catch(OperationCanceledException){throw;}
                 catch(Exception ex){errors.Add(Path.GetFileName(book.Path)+": "+ex.Message);}
                 status.Text=$"Synced {saved}; failed {errors.Count}.";
