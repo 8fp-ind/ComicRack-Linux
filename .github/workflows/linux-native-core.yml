@@ -46,6 +46,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1 poppler-utils
       - name: Launch desktop window
         run: timeout 45s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-ui
+      - name: Exercise cover grid and series stack thumbnails
+        run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-covers
       - name: Build development Debian package
         run: |
           set -eu
