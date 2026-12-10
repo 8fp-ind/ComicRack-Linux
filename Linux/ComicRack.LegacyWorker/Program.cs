@@ -70,7 +70,7 @@ internal static class ScriptWorker
     {
         try{
             var request=JsonSerializer.Deserialize<ScriptInput>(File.ReadAllText(inputPath))??throw new InvalidDataException("Missing request.");
-            var command=PluginCatalog.Discover(request.ScriptPath).SingleOrDefault(c=>c.Method==request.Method&&c.Hook==request.Hook&&c.Supported)
+            var command=PluginCatalog.Discover(request.DefinitionPath??request.ScriptPath).SingleOrDefault(c=>c.Path==request.ScriptPath&&c.Method==request.Method&&c.Hook==request.Hook&&c.Supported)
                 ??throw new InvalidDataException("Supported script hook not found.");
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             System.Text.Encoding.RegisterProvider(new LegacyDefaultEncoding());
