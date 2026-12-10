@@ -382,7 +382,14 @@ internal static class Program
             var overlays=await ScriptWorker.RunOverlayAsync(overlayRequest);
             using(var bitmap=SkiaSharp.SKBitmap.Decode(PluginVisualRenderer.Overlay(null,overlays.Single().Marks,160,240)))
                 if(bitmap.GetPixel(5,5)!=SkiaSharp.SKColors.Red)throw new InvalidOperationException("Python overlay pixel rendering failed.");
-            Console.WriteLine("Python metadata, lists, events, providers, parser, resize, native panels and overlay hooks passed.");return 0;
+            string xmlDefinition=Path.Combine(directory,"legacy-commands.xml");
+            File.WriteAllText(scopes,"def update(books):\n    books[0].Title='XML command'\n");
+            File.WriteAllText(xmlDefinition,"""<ArrayOfCommand xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Command xsi:type="PythonCommand" Hook="Books"><Method>update</Method><ScriptFile>scopes.py</ScriptFile></Command></ArrayOfCommand>""");
+            var xmlCommand=PluginCatalog.DiscoverXml(xmlDefinition).Single();
+            var xmlRequest=ScriptPlans.Snapshot(xmlCommand,new[]{book});
+            var xmlPlans=ScriptPlans.Preview(xmlRequest,await ScriptWorker.RunAsync(xmlRequest),new[]{book});
+            if(xmlPlans.Single().Changes.Single().After!="XML command")throw new InvalidOperationException("Original XML-defined Python command failed.");
+            Console.WriteLine("Python metadata, lists, events, providers, parser, resize, native panels, overlay and XML hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
