@@ -1015,7 +1015,7 @@ public sealed class MainWindow : Window
         var prior=PluginEventTrust.Load(EventTrustPath);
         var window=new Window{Title="Authorize automatic plugin events",Width=900,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
-        var note=new TextBlock{Text="Unchecked by default. Approved installed packages may execute at startup, shutdown or book opening with all your user permissions. This is not a sandbox. Changes to package contents invalidate approval. Original disabled annotations remain opt-in. Select only scripts you trust.",TextWrapping=TextWrapping.Wrap};
+        var note=new TextBlock{Text="Unchecked by default. Approved installed packages may execute at startup, shutdown, book opening or reader resizing with all your user permissions. This is not a sandbox. Changes to package contents invalidate approval. Original disabled annotations remain opt-in. Select only scripts you trust.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(note,Dock.Top);dock.Children.Add(note);
         var panel=new StackPanel{Spacing=6};
         var rows=choices.Select(x=>{
@@ -1051,7 +1051,7 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1073,7 +1073,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript" or "NetSearch"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&candidate.Hook!="ReaderResized"&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript" or "NetSearch"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
@@ -1499,6 +1499,17 @@ public sealed class MainWindow : Window
         }finally{active.Dispose();active=null;}
     }
 
+    private async Task<bool> RunReaderResizeEvents(int width,int height,bool twoPage,CancellationToken token)
+    {
+        if(!File.Exists(EventTrustPath)||loadFailed||lockFailed)return twoPage;
+        var commands=await Task.Run(()=>PluginEventTrust.Authorized(PluginRoot,EventTrustPath,"ReaderResized"),token);
+        foreach(var command in commands){
+            token.ThrowIfCancellationRequested();
+            var request=ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()) with{ReaderWidth=width,ReaderHeight=height,TwoPageDisplay=twoPage};
+            twoPage=await ScriptWorker.RunEventAsync(request,token);
+        }
+        return twoPage;
+    }
     private async Task Read()
     {
         RequireWritable();
@@ -1513,7 +1524,7 @@ public sealed class MainWindow : Window
         });
         if(snapshot.pages.Count==0)throw new InvalidDataException("No image pages found.");
         await RunPluginEvents("BookOpened",book);
-        var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations);
+        var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations,RunReaderResizeEvents);
         await reader.ShowDialog(this);
         Save(); Refresh();
     }
@@ -1539,7 +1550,10 @@ internal sealed class ReaderWindow : Window
     private bool busy;
     private bool closed;
     private int renderedPage = -1;
-    public ReaderWindow(LibraryBook book, IReadOnlyList<ComicPage> pages,IEnumerable<PageMetadata>? metadata=null)
+    private readonly DispatcherTimer resizeDelay=new(){Interval=TimeSpan.FromMilliseconds(650)};
+    private readonly CancellationTokenSource resizeLifetime=new();
+    private bool resizeRunning;
+    public ReaderWindow(LibraryBook book, IReadOnlyList<ComicPage> pages,IEnumerable<PageMetadata>? metadata=null,Func<int,int,bool,CancellationToken,Task<bool>>? onResize=null)
     {
         this.book = book; this.pages = pages;
         annotations=(metadata??[]).ToDictionary(p=>p.Image);
@@ -1580,10 +1594,24 @@ internal sealed class ReaderWindow : Window
             }else if(e.Key==Key.Escape&&WindowState==WindowState.FullScreen){WindowState=WindowState.Normal;e.Handled=true;}
         };
         scroll.SizeChanged+=(_,_)=>ApplyZoom();
+        if(onResize!=null){
+            SizeChanged+=(_,_)=>{resizeDelay.Stop();resizeDelay.Start();};
+            resizeDelay.Tick+=async(_,_)=>{
+                resizeDelay.Stop();if(closed)return;
+                if(resizeRunning||busy){resizeDelay.Start();return;}
+                resizeRunning=true;
+                try{
+                    var next=await onResize(Math.Max(1,(int)scroll.Bounds.Width),Math.Max(1,(int)scroll.Bounds.Height),doublePage.IsChecked==true,resizeLifetime.Token);
+                    if(!closed&&doublePage.IsChecked!=next){if(busy){resizeDelay.Start();return;}doublePage.IsChecked=next;}
+                }catch(OperationCanceledException){}catch(Exception ex){if(!closed)caption.Text="Reader plugin: "+ex.Message;}
+                finally{resizeRunning=false;if(closed)resizeLifetime.Dispose();}
+            };
+            Opened+=(_,_)=>resizeDelay.Start();
+        }
         RefreshBookmarks();
         Opened+=async(_,_)=>await Render();
         Closed+=(_,_)=>{
-            closed=true;lifetime.Cancel();DisposeImage(image);DisposeImage(second);
+            closed=true;resizeDelay.Stop();resizeLifetime.Cancel();if(!resizeRunning)resizeLifetime.Dispose();lifetime.Cancel();DisposeImage(image);DisposeImage(second);
             if(!busy)lifetime.Dispose();
         };
     }
