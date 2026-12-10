@@ -4,8 +4,8 @@ namespace ComicRack.Linux.Core;
 
 public sealed record ScriptCommand(string Path,string Method,string Name,string Hook,string Description)
 {
-    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList" or "NewBooks" or "Startup" or "Shutdown" or "ConfigScript" or "BookOpened" or "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml" or "ParseComicPath";
-    public bool IsEvent=>Hook is "Startup" or "Shutdown" or "BookOpened";
+    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList" or "NewBooks" or "Startup" or "Shutdown" or "ConfigScript" or "BookOpened" or "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml" or "ParseComicPath" or "ReaderResized";
+    public bool IsEvent=>Hook is "Startup" or "Shutdown" or "BookOpened" or "ReaderResized";
     public bool DefaultEnabled {get;init;}=true;
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
 }
@@ -36,7 +36,7 @@ public static class PluginCatalog
     }
 }
 public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25);
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false);
 public sealed record ScriptSearchLink(string Name,string Url);
 public static class ScriptPlans
 {
@@ -44,7 +44,7 @@ public static class ScriptPlans
     {
         if(!command.Supported)throw new NotSupportedException("Unsupported plugin hook.");
         var targets=books.DistinctBy(b=>b.Id).ToArray();
-        if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
+        if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "ReaderResized"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
             MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook);
     }
