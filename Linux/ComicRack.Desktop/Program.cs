@@ -14,11 +14,37 @@ internal static class Program
     public static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--csharp-worker")return CSharpScriptWorker.Execute(args[1],args[2]);
+        if(args.Contains("--smoke-community-plugins"))return SmokeCommunityPlugins().GetAwaiter().GetResult();
         if(args.Contains("--smoke-csharp"))return SmokeCSharp().GetAwaiter().GetResult();
         if(args.Contains("--smoke-cache"))return SmokeCache();
         if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    private static async Task<int> SmokeCommunityPlugins()
+    {
+        string directory=Directory.CreateTempSubdirectory("comicrack-community-plugin-").FullName;
+        try{
+            string fixtures=Environment.GetEnvironmentVariable("COMICRACK_COMMUNITY_FIXTURES")??throw new InvalidOperationException("Pinned community plugin fixtures unavailable.");
+            string existing=Path.Combine(directory,"exists.cbz");File.WriteAllBytes(existing,new byte[]{1});
+            var present=new LibraryBook{Path=existing,Series="Fixture",Volume="1",Number="1",Read=true};
+            var missing=new LibraryBook{Path=Path.Combine(directory,"missing.cbz"),Series="Fixture",Volume="1",Number="2"};
+            var fileless=new LibraryBook{Series="Other",Volume="1",Number="1"};fileless.Path="unlinked:"+fileless.Id;
+            var books=new[]{present,missing,fileless};
+            var commands=PluginCatalog.Discover(Path.Combine(fixtures,"FilesNotFound","FilesNotFound.py"));
+            foreach(var method in new[]{"FilesFound","FilesNotFound"}){
+                var command=commands.Single(c=>c.Method==method);
+                var request=ScriptPlans.Snapshot(command,books);
+                var ids=ScriptPlans.ValidateList(request,await ScriptWorker.RunListAsync(request),books);
+                if(ids.Single()!=(method=="FilesFound"?present.Id:missing.Id))throw new InvalidOperationException("Unmodified FilesNotFound plugin failed: "+method);
+            }
+            var next=PluginCatalog.Discover(Path.Combine(fixtures,"NextIssuesToRead","NextIssuesToRead.py")).Single(c=>c.Method=="NextIssuesToRead");
+            var nextRequest=ScriptPlans.Snapshot(next,books);
+            var nextIds=ScriptPlans.ValidateList(nextRequest,await ScriptWorker.RunListAsync(nextRequest),books);
+            if(nextIds.Single()!=missing.Id)throw new InvalidOperationException("Unmodified NextIssuesToRead plugin failed.");
+            Console.WriteLine("Unmodified Ricardo Pescuma Domenecci community plugins FilesNotFound and NextIssuesToRead passed.");return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        finally{Directory.Delete(directory,true);}
     }
     private static async Task<int> SmokeCSharp()
     {
