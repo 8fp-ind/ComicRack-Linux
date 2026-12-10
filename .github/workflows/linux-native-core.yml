@@ -48,11 +48,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            8.0.x
       - name: Build desktop preview
         run: dotnet build Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release
       - name: Publish native Linux x64 preview
         run: dotnet publish Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release -r linux-x64 --self-contained true -o /tmp/comicrack-publish
+      - name: Publish isolated .NET 8 legacy script worker
+        run: dotnet publish Linux/ComicRack.LegacyWorker/ComicRack.LegacyWorker.csproj -c Release -r linux-x64 --self-contained true -o /tmp/comicrack-publish/legacy-worker
       - name: Install GUI smoke test dependencies
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1 poppler-utils
       - name: Launch desktop window
