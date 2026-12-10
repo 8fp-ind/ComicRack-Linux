@@ -72,6 +72,7 @@ internal static class ScriptWorker
             var command=PluginCatalog.Discover(request.ScriptPath).SingleOrDefault(c=>c.Method==request.Method&&c.Supported)
                 ??throw new InvalidDataException("Supported script hook not found.");
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            System.Text.Encoding.RegisterProvider(new LegacyDefaultEncoding());
             var engine=Python.CreateEngine();
             var dir=Path.GetDirectoryName(command.Path)!;
             engine.SetSearchPaths(engine.GetSearchPaths().Append(dir).Distinct().ToArray());
@@ -85,7 +86,7 @@ internal static class ScriptWorker
             engine.Operations.Invoke(function,(object)books);
             File.WriteAllText(outputPath,JsonSerializer.Serialize(request.Books));
             return 0;
-        }catch(Exception ex){Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);return 1;}
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
     }
 
     private static async Task<string> Drain(StreamReader reader)
@@ -124,4 +125,11 @@ internal static class ScriptWorker
             return JsonSerializer.Deserialize<List<ScriptBook>>(await File.ReadAllTextAsync(output,token))??throw new InvalidDataException("Empty result.");
         }finally{Directory.Delete(dir,true);}
     }
+}
+
+// IronPython 2 requests Windows' ANSI code page by number 0. Linux uses UTF-8.
+internal sealed class LegacyDefaultEncoding : System.Text.EncodingProvider
+{
+    public override System.Text.Encoding? GetEncoding(int codepage)=>codepage==0?System.Text.Encoding.UTF8:null;
+    public override System.Text.Encoding? GetEncoding(string name)=>name=="0"?System.Text.Encoding.UTF8:null;
 }
