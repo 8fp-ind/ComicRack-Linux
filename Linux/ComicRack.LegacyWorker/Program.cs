@@ -70,7 +70,7 @@ internal static class ScriptWorker
     {
         try{
             var request=JsonSerializer.Deserialize<ScriptInput>(File.ReadAllText(inputPath))??throw new InvalidDataException("Missing request.");
-            var command=PluginCatalog.Discover(request.ScriptPath).SingleOrDefault(c=>c.Method==request.Method&&c.Supported)
+            var command=PluginCatalog.Discover(request.ScriptPath).SingleOrDefault(c=>c.Method==request.Method&&c.Hook==request.Hook&&c.Supported)
                 ??throw new InvalidDataException("Supported script hook not found.");
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             System.Text.Encoding.RegisterProvider(new LegacyDefaultEncoding());
@@ -88,7 +88,7 @@ internal static class ScriptWorker
             var scope=engine.CreateScope();
             scope.SetVariable("ScriptPath",dir);
             scope.SetVariable("__file__",command.Path);
-            engine.ExecuteFile(command.Path,scope);
+
             // Python-native objects avoid the DLR's Windows COM binder for CLR members.
             var numbers=new HashSet<string>(StringComparer.Ordinal){"Count","Volume","AlternateCount","Year","Month","Day","PageCount","PreferredFrontCover"};
             string Quote(string? s)=>"u"+JsonSerializer.Serialize(s??"");
@@ -98,7 +98,39 @@ internal static class ScriptWorker
                 if(field=="CommunityRating")return decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating.ToString(CultureInfo.InvariantCulture):"0.0";
                 return Quote(value);
             }
-            var source=new System.Text.StringBuilder("class _CRBook:\n    pass\n_cr_books = []\n");
+            var source=new System.Text.StringBuilder("""
+                class _CRBook:
+                    def __getattr__(self, name):
+                        if name.startswith('Shadow') and name[6:] in self.__dict__:
+                            return getattr(self, name[6:])
+                        if name == 'Caption' or name == 'CaptionWithoutTitle':
+                            return self.Series + ' #' + self.Number + ((' - ' + self.Title) if name == 'Caption' and self.Title else '')
+                        if name == 'ReadPercentage':
+                            return 100 if self.HasBeenRead else min(99, 100 * (self.LastPageRead + 1) // self.PageCount) if self.HasBeenOpened and self.PageCount > 0 else 0
+                        raise AttributeError(name)
+                class _CRApplication:
+                    def GetLibraryBooks(self):
+                        if _cr_hook != 'Library':
+                            raise NotImplementedError('Full library snapshot available only in Library hook')
+                        return list(_cr_books)
+                    def GetBook(self, path):
+                        for book in _cr_books:
+                            if book.FilePath == path:
+                                return book
+                        return None
+                    def GetComicFields(self):
+                        return dict((field, field) for field in _cr_fields)
+                    ProductVersion = '0.1.0-linux-preview'
+                class _CRHost:
+                    App = _CRApplication()
+                    def Localize(self, resourceKey, elementKey, text):
+                        return text
+                ComicRack = _CRHost()
+                _cr_books = []
+                """);
+            source.AppendLine();
+            source.AppendLine("_cr_hook = "+Quote(request.Hook));
+            source.AppendLine("_cr_fields = ["+string.Join(",",MetadataFields.All.Select(Quote))+"]");
             foreach(var book in request.Books)
             {
                 source.AppendLine("_cr_book = _CRBook()");
@@ -106,10 +138,17 @@ internal static class ScriptWorker
                 source.AppendLine("_cr_book.FilePath = "+Quote(book.Path));
                 source.AppendLine("_cr_book.FileName = "+Quote(Path.GetFileName(book.Path)));
                 source.AppendLine("_cr_book.FileDirectory = "+Quote(Path.GetDirectoryName(book.Path)));
+                source.AppendLine("_cr_book.HasBeenRead = "+(book.Read?"True":"False"));
+                source.AppendLine("_cr_book.HasBeenOpened = "+(book.Read||book.LastPage>0?"True":"False"));
+                source.AppendLine("_cr_book.LastPageRead = "+book.LastPage.ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.FileSize = "+(book.FileSize??-1).ToString(CultureInfo.InvariantCulture));
                 foreach(string field in MetadataFields.All)
                     source.AppendLine("_cr_book."+field+" = "+Literal(field,book.Fields.GetValueOrDefault(field)));
                 source.AppendLine("_cr_books.append(_cr_book)");
             }
+            engine.Execute(source.ToString(),scope);
+            engine.ExecuteFile(command.Path,scope);
+            source.Clear();
             source.AppendLine(command.Method+"(_cr_books)");
             // Read fields in Python, then return ordinary Python tuples to the host.
             source.AppendLine("_cr_result = [(b.Id, b.FilePath, [getattr(b, f) for f in ["+
