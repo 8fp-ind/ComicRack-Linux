@@ -341,6 +341,20 @@ try
     var invalidSet=new DataRuleSet{Name="Bad transform",Actions=new(){new MetadataAction{Field="Year",Operation="Copy field",Value="Series"}}};
     Check(DataManager.Preview(new[]{managed},invalidSet).Single().Error!=null,"Invalid transformed values reported without edits");
 
+    var mock=new FixtureComicVineHandler();
+    using(var http=new HttpClient(mock))
+    {
+        var cv=new ComicVineClient(http,TimeSpan.Zero);
+        var volumes=await cv.SearchVolumesAsync("fixture-key","Batman & Robin");
+        Check(volumes.Count==1&&volumes[0].Id==123&&volumes[0].Publisher=="DC"&&volumes[0].Year=="2020","Search volumes and parse publisher/year");
+        var issues=await cv.GetVolumeIssuesAsync("fixture-key",123);
+        Check(issues.Count==2&&ComicVineClient.Match(issues,"002")?.Id==202,"Paginate volume issues and match normalized number");
+        var detailed=await cv.GetIssueDetailsAsync("fixture-key",202);
+        var patch=ComicVineClient.Patch(detailed);
+        Check(patch["Writer"]=="Writer A"&&patch["Penciller"]=="Artist B"&&patch["Characters"]=="Batman"&&patch["StoryArc"]=="Arc A","Map detailed Comic Vine credits to metadata");
+        Check(mock.Requests.Count==4&&mock.Requests[0].Contains("Batman%20%26%20Robin")&&mock.Requests[2].Contains("offset=1"),"Encode search and request next page");
+    }
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
@@ -351,3 +365,22 @@ try
 }
 finally { Directory.Delete(directory, recursive: true); }
 Console.WriteLine("Native core smoke and archive integration tests passed.");
+
+sealed class FixtureComicVineHandler : HttpMessageHandler
+{
+    public List<string> Requests {get;}=new();
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string url=request.RequestUri!.AbsoluteUri;Requests.Add(url);
+        string body=request.RequestUri.AbsolutePath switch
+        {
+            "/api/search/"=>"""{"status_code":1,"results":[{"id":123,"name":"Batman & Robin","start_year":2020,"publisher":{"name":"DC"},"count_of_issues":2}]}""",
+            "/api/issues/" when url.Contains("offset=0")=>"""{"status_code":1,"number_of_total_results":2,"results":[{"id":201,"issue_number":"1","name":"One"}]}""",
+            "/api/issues/"=>"""{"status_code":1,"number_of_total_results":2,"results":[{"id":202,"issue_number":"2","name":"Two"}]}""",
+            "/api/issue/4000-202/"=>"""{"status_code":1,"results":{"id":202,"issue_number":"2","name":"Two","person_credits":[{"name":"Writer A","role":"writer"},{"name":"Artist B","role":"penciler, cover"}],"character_credits":[{"name":"Batman"}],"story_arc_credits":[{"name":"Arc A"}],"volume":{"name":"Batman & Robin"}}}""",
+            _=>throw new InvalidOperationException("Unexpected fixture endpoint")
+        };
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(body,Encoding.UTF8,"application/json")});
+    }
+}
