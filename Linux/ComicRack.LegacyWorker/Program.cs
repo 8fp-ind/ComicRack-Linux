@@ -180,12 +180,15 @@ internal static class ScriptWorker
             {
                 source.AppendLine("_cr_book = _CRBook()");
                 source.AppendLine("_cr_book.Id = "+Quote(book.Id.ToString()));
-                source.AppendLine("_cr_book.FilePath = "+Quote(book.Path));
-                source.AppendLine("_cr_book.FileName = "+Quote(Path.GetFileName(book.Path)));
-                source.AppendLine("_cr_book.FileDirectory = "+Quote(Path.GetDirectoryName(book.Path)));
+                string filePath=book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path;
+                source.AppendLine("_cr_book.FilePath = "+Quote(filePath));
+                source.AppendLine("_cr_book.FileName = "+Quote(Path.GetFileName(filePath)));
+                source.AppendLine("_cr_book.FileDirectory = "+Quote(Path.GetDirectoryName(filePath)));
                 source.AppendLine("_cr_book.HasBeenRead = "+(book.Read?"True":"False"));
                 source.AppendLine("_cr_book.HasBeenOpened = "+(book.Read||book.LastPage>0?"True":"False"));
                 source.AppendLine("_cr_book.LastPageRead = "+book.LastPage.ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.OpenedCount = "+(book.Read||book.LastPage>0?"1":"0"));
+                source.AppendLine("_cr_book.FrontCoverPageIndex = "+(int.TryParse(book.Fields.GetValueOrDefault("PreferredFrontCover"),out var coverIndex)&&coverIndex>=0?coverIndex:0).ToString(CultureInfo.InvariantCulture));
                 source.AppendLine("_cr_book.FileSize = "+(book.FileSize??-1).ToString(CultureInfo.InvariantCulture));
                 foreach(string field in MetadataFields.All)
                     source.AppendLine("_cr_book."+field+" = "+Literal(field,book.Fields.GetValueOrDefault(field)));
@@ -279,7 +282,7 @@ internal static class ScriptWorker
                 var row=((System.Collections.IEnumerable)value!).Cast<object?>().ToArray();
                 if(index>=request.Books.Count||row.Length!=3)throw new InvalidDataException("Unexpected script records.");
                 var book=request.Books[index++];
-                if(Convert.ToString(row[0],CultureInfo.InvariantCulture)!=book.Id.ToString()||Convert.ToString(row[1],CultureInfo.InvariantCulture)!=book.Path)
+                if(Convert.ToString(row[0],CultureInfo.InvariantCulture)!=book.Id.ToString()||Convert.ToString(row[1],CultureInfo.InvariantCulture)!=(book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path))
                     throw new InvalidDataException("Script changed identity or path.");
                 var fields=((System.Collections.IEnumerable)row[2]!).Cast<object?>().ToArray();
                 if(fields.Length!=MetadataFields.All.Length)throw new InvalidDataException("Unexpected script metadata fields.");
