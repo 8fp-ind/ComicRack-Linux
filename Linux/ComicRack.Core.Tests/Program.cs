@@ -677,6 +677,27 @@ try
     bool cycleBlocked=false;try{Related(folderId).Resolve(related.Books,related.Lists).ToArray();}catch(InvalidOperationException){cycleBlocked=true;}
     Check(cycleBlocked,"Reject circular folder and smart-list dependencies");
 
+    var sizedBooks=new[]{new LibraryBook{Id=Guid.Parse("00000000-0000-0000-0000-000000000001"),Path="/missing/a.cbz",Series="Sized",Number="1",ImportedFileSize=300000},new LibraryBook{Id=Guid.Parse("00000000-0000-0000-0000-000000000002"),Path="/missing/b.cbz",Series="Sized",Number="2",ImportedFileSize=748576},new LibraryBook{Id=Guid.Parse("00000000-0000-0000-0000-000000000003"),Path="/missing/c.cbz",Series="Sized",Number="3",ImportedFileSize=10}};
+    var sizedList=new SavedComicList{Smart=true,MaxResults=1,LimitUnit="MB",LimitByPosition=true,Rules=new(){new ComicRule{Field="Series",Operator="Equals",Value="Sized"}}};
+    Check(sizedList.Resolve(sizedBooks).Single().Id==sizedBooks[0].Id,"Size limit uses strict original cutoff and stops at first oversized item");
+    sizedList.LimitUnit="GB";Check(sizedList.Resolve(sizedBooks).Count()==3,"GB limit");
+    sizedList.LimitUnit="Count";sizedList.MaxResults=2;sizedList.LimitRandom=true;sizedList.LimitSeed=12345;
+    var randomResult=sizedList.Resolve(sizedBooks).Select(x=>x.Id).ToArray();
+    Check(randomResult.Length==2&&randomResult.SequenceEqual(sizedList.Resolve(sizedBooks.Reverse()).Select(x=>x.Id)),"Seeded random limits stable across input order");
+    Check(sizedList.Resolve(sizedBooks.Take(1)).Count()==1&&sizedList.Resolve(Array.Empty<LibraryBook>()).Count()==0,"Random limits handle empty and single records");
+    sizedList.LimitRandom=false;sizedList.LimitUnit="MB";sizedList.MaxResults=1;sizedBooks[0].ImportedFileSize=null;
+    bool unknownSizeBlocked=false;try{sizedList.Resolve(sizedBooks).ToArray();}catch(InvalidOperationException){unknownSizeBlocked=true;}
+    Check(unknownSizeBlocked,"Unknown archive size is reported rather than silently counted as zero");
+    string sizeDb=Path.Combine(directory,"size-limits.xml");
+    File.WriteAllText(sizeDb,$"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+        <Books><Book Id="{b1}" File="/fixture/size.cbz"><Series>Sized</Series><FileSize>1024</FileSize></Book></Books>
+        <ComicLists><Item xsi:type="ComicSmartListItem"><Name>Random MB</Name><Limit>true</Limit><LimitType>MB</LimitType><LimitSelectionType>Random</LimitSelectionType><LimitRandomSeed>777</LimitRandomSeed><LimitValue>1</LimitValue><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>Sized</MatchValue></ComicBookMatcher></Matchers></Item></ComicLists>
+        </ComicDatabase>
+        """);
+    var importedSize=ComicRackImport.ImportDatabase(sizeDb,"","");
+    Check(importedSize.Warnings.Count==0&&importedSize.Books.Single().ImportedFileSize==1024&&importedSize.Lists.Single().LimitSeed==777&&importedSize.Lists.Single().LimitRandom&&importedSize.Lists.Single().Resolve(importedSize.Books).Count()==1,"Import original random MB limit and stored file size");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
