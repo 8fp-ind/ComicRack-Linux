@@ -616,6 +616,11 @@ try
     Check(failedUndo&&batchBook.Publisher=="Updated"&&batchLibrary.LastDataEdits.Count==1,"Failed undo save restores applied state");
     Check(DataManager.UndoBatch(batchLibrary,()=>{}).Updated==1&&batchBook.Publisher=="Original","Successful transactional undo");
 
+    var searchBook=new LibraryBook{Path="/fixture/search.cbz",Series="Search fixture"};
+    searchBook.ApplyFields(new Dictionary<string,string?>{{"Writer","Specific Writer"},{"Characters","Specific Character"},{"Tags","Specific Tag"}},true);
+    var searchLibrary=new LocalLibrary{Books=new(){searchBook}};
+    Check(searchLibrary.Search("specific writer","All").Single().Id==searchBook.Id&&searchLibrary.Search("specific character","All").Count()==1&&searchLibrary.Search("specific tag","All").Count()==1,"Quick search includes creators, characters and tags");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
