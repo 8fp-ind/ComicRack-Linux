@@ -27,8 +27,8 @@ internal static class CompiledPluginBridge
         path=Path.GetFullPath(path);
         if(!ComicRack.Linux.Core.PluginCatalog.IsCompiledCandidate(path))throw new InvalidDataException("Not a recognized managed ComicRack plugin candidate.");
         var references=runtime.Values.Select(p=>MetadataReference.CreateFromFile(p)).ToArray();
-        var engine=Forward("ComicRack.Engine",new[]{typeof(ComicBook),typeof(ComicNameInfo),typeof(YesNo),typeof(MangaYesNo)},references);
-        var plugins=Forward("ComicRack.Plugins",new[]{typeof(DotNetPlugin),typeof(IDotNetCommand),typeof(IBooks),typeof(ILibrary),typeof(IEditor),typeof(INewBooks),typeof(IBookOpened),typeof(ICreateBookList),typeof(IParseComicPath),typeof(IStartup),typeof(IShutdown),typeof(IConfig),typeof(ISearch),typeof(IComicInfoHtml),typeof(IQuickOpenHtml),typeof(IReaderResized),typeof(IPluginEnvironment)},references);
+        var engine=Forward("ComicRack.Engine",new[]{typeof(ComicBook),typeof(ComicNameInfo),typeof(YesNo),typeof(MangaYesNo),typeof(cYo.Projects.ComicRack.Engine.Display.IComicDisplay)},references);
+        var plugins=Forward("ComicRack.Plugins",new[]{typeof(DotNetPlugin),typeof(IDotNetCommand),typeof(IBooks),typeof(ILibrary),typeof(IEditor),typeof(INewBooks),typeof(IBookOpened),typeof(ICreateBookList),typeof(IParseComicPath),typeof(IStartup),typeof(IShutdown),typeof(IConfig),typeof(ISearch),typeof(IComicInfoHtml),typeof(IQuickOpenHtml),typeof(IReaderResized),typeof(IPluginEnvironment),typeof(IPluginConfig),typeof(cYo.Projects.ComicRack.Plugins.Automation.IApplication)},references);
         string folder=Path.GetDirectoryName(path)!;
         var files=Directory.EnumerateFiles(folder,"*.dll").Where(f=>!string.Equals(Path.GetFullPath(f),path,StringComparison.Ordinal)).Take(33).ToArray();
         if(files.Length>32||files.Sum(f=>new FileInfo(f).Length)>256L*1024*1024)throw new InvalidDataException("Too many or oversized managed dependencies.");
