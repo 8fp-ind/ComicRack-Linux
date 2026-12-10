@@ -53,6 +53,8 @@ public static class ScriptPlans
         foreach(var changed in output){
             if(!original.TryGetValue(changed.Id,out var before)||!current.TryGetValue(changed.Id,out var book)||changed.Path!=before.Path||book.Path!=before.Path)
                 throw new InvalidDataException("Script changed record identity or path.");
+            if(changed.Read!=before.Read||changed.LastPage!=before.LastPage||changed.FileSize!=before.FileSize||!changed.Fields.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(before.Fields.Keys))
+                throw new InvalidDataException("Script altered unsupported reading state or metadata schema.");
             var updates=MetadataFields.Validate(changed.Fields.Where(x=>!before.Fields.TryGetValue(x.Key,out var old)||x.Value!=old).ToDictionary(x=>x.Key,x=>x.Value));
             var changes=new List<FieldChange>();
             foreach(var pair in updates){
