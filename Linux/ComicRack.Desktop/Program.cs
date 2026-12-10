@@ -94,7 +94,8 @@ internal static class Program
         string directory=Directory.CreateTempSubdirectory("comicrack-script-test-").FullName;
         try{
             string script=Path.Combine(directory,"fixture.py");
-            File.WriteAllText(script,"#@Name Legacy metadata script\n#@Hook Books\ndef update(books):\n    for book in books:\n        print book.Series\n        book.Publisher = 'Test Publisher'\n        book.Year = 2020\n#@Name Unsupported\n#@Hook ComicInfoUI\ndef other():\n    pass\n");
+            File.WriteAllText(Path.Combine(directory,"helper.py"),"def publisher():\n    return \"Test Publisher\"\n");
+            File.WriteAllText(script,"import re\nimport json\nimport helper\n#@Name Legacy metadata script\n#@Hook Books\ndef update(books):\n    for book in books:\n        print book.Series\n        book.Publisher = re.sub(' +', ' ', helper.publisher())\n        book.Year = json.loads('2020')\n#@Name Unsupported\n#@Hook ComicInfoUI\ndef other():\n    pass\n");
             var commands=PluginCatalog.Discover(script);
             if(commands.Count!=2||!commands[0].Supported||commands[1].Supported)throw new InvalidOperationException("Script discovery failed.");
             var book=new LibraryBook{Series="Fixture",Publisher="Original",Year="2000"};
