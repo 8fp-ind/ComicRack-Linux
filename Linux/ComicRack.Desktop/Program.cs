@@ -79,7 +79,7 @@ internal static class Program
                     bool IShutdown.Execute(bool user_is_closing) => !user_is_closing;
                     void IConfig.Execute() { System.IO.File.WriteAllText(System.IO.Path.Combine(ScriptPath,"configured.txt"),"configured"); }
                     void IBookOpened.Execute(ComicBook book) { book.Title="Opened"; }
-                    void INewBooks.Execute(ComicBook[] books) { foreach(var b in books) b.Title="NewBooks"; }
+                    void INewBooks.Execute(ComicBook[] books) { foreach(var b in books) b.Title="NewBooks"; if(books.Length==0){var b=ComicRack.App.AddNewBook(false); b.Series="New fixture"; b.Number="1";} }
                     System.Collections.Generic.Dictionary<string,string> ISearch.Execute(string hint,string text,int limit) => new() {{hint, "https://example.com/"+text}};
                     string IComicInfoHtml.Execute(ComicBook[] books) => "<p>"+books[0].Series+"</p>";
                     string IQuickOpenHtml.Execute(ComicBook[] books) => "<b>"+books[0].Number+"</b>";
@@ -161,6 +161,10 @@ internal static class Program
             var overlayBytes=PluginVisualRenderer.Overlay(null,overlayRows.Single().Marks,160,240);
             using(var bitmap=SkiaSharp.SKBitmap.Decode(overlayBytes))
                 if(bitmap.GetPixel(5,5)!=SkiaSharp.SKColors.Red||bitmap.Width!=160||bitmap.Height!=240)throw new InvalidOperationException("C# overlay pixel rendering failed.");
+            var newRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","NewBooks",""),Array.Empty<LibraryBook>());
+            var newResults=await ScriptWorker.RunAsync(newRequest);
+            var newRecords=ScriptPlans.PreviewNewBooks(newRequest,newResults,Array.Empty<LibraryBook>());
+            if(newRecords.Single().Series!="New fixture"||newRecords.Single().Number!="1")throw new InvalidOperationException("C# AddNewBook failed.");
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -389,7 +393,12 @@ internal static class Program
             var xmlRequest=ScriptPlans.Snapshot(xmlCommand,new[]{book});
             var xmlPlans=ScriptPlans.Preview(xmlRequest,await ScriptWorker.RunAsync(xmlRequest),new[]{book});
             if(xmlPlans.Single().Changes.Single().After!="XML command")throw new InvalidOperationException("Original XML-defined Python command failed.");
-            Console.WriteLine("Python metadata, lists, events, providers, parser, resize, native panels, overlay and XML hooks passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook NewBooks\ndef create(books):\n    b = ComicRack.App.AddNewBook(False)\n    b.Series='New fixture'\n    b.Number='1'\n");
+            var newRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),Array.Empty<LibraryBook>());
+            var newResults=await ScriptWorker.RunAsync(newRequest);
+            var newRecords=ScriptPlans.PreviewNewBooks(newRequest,newResults,Array.Empty<LibraryBook>());
+            if(newRecords.Single().Series!="New fixture"||newRecords.Single().Number!="1")throw new InvalidOperationException("Python AddNewBook failed.");
+            Console.WriteLine("Python metadata, lists, events, providers, native panels, overlay, XML and new book creation hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
