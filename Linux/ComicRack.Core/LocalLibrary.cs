@@ -60,6 +60,8 @@ public sealed class LocalLibrary
     public List<DataRuleSet> DataRules { get; set; } = new();
     public List<string> ScanRoots { get; set; } = new();
     public List<DataPlan> LastDataEdits { get; set; } = new();
+    public string? OrganizerTemplate { get; set; }
+    public bool OrganizerNumberCollisions { get; set; }
 
     public static LocalLibrary Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<LocalLibrary>(File.ReadAllText(path))

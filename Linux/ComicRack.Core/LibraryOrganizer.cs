@@ -83,7 +83,7 @@ public static class LibraryOrganizer
         }
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate)
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false)
     {
         if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
         root=Path.GetFullPath(root);
@@ -93,8 +93,21 @@ public static class LibraryOrganizer
             string? error=null;
             if(!File.Exists(book.Path))error="Source missing";
             else if(Path.GetFullPath(book.Path)==destination)error="Already organized";
-            else if(File.Exists(destination)||Directory.Exists(destination)||new FileInfo(destination).LinkTarget!=null||!reserved.Add(destination))error="Destination collision";
-            else try{RejectLinkedParents(destination);}catch(IOException ex){error=ex.Message;}
+            else try{
+                RejectLinkedParents(destination);
+                bool Occupied(string path)=>File.Exists(path)||Directory.Exists(path)||new FileInfo(path).LinkTarget!=null||reserved.Contains(path);
+                if(Occupied(destination)&&numberCollisions){
+                    string folder=Path.GetDirectoryName(destination)!;
+                    string stem=Path.GetFileNameWithoutExtension(destination),extension=Path.GetExtension(destination);
+                    string original=destination;
+                    for(int suffix=2;suffix<=1000;suffix++){
+                        string candidate=Path.Combine(folder,stem+" ("+suffix.ToString(CultureInfo.InvariantCulture)+")"+extension);
+                        if(!Occupied(candidate)){destination=candidate;break;}
+                    }
+                    if(destination==original)error="No available numbered destination.";
+                }
+                if(error==null&&(Occupied(destination)||!reserved.Add(destination)))error="Destination collision";
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){error=ex.Message;}
             if(error!=null)return new OrganizePlan(book.Path,destination,error);
             try{
                 var source=new FileInfo(book.Path);

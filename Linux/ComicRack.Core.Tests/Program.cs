@@ -235,6 +235,15 @@ try
     Check(!noOverwrite.Single().Success && File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Organizer refuses existing destination");
     var collision=LibraryOrganizer.Plan(new[] {editable.Books[0],editable.Books[0]},Path.Combine(directory,"collision"));
     Check(collision[1].Error!=null,"Organizer detects planned collision");
+    var numbered=LibraryOrganizer.Plan(new[]{editable.Books[0],editable.Books[0]},organizedRoot,numberCollisions:true);
+    Check(numbered.All(p=>p.Error==null)&&numbered[0].Destination.EndsWith(" (2).cbr")&&numbered[1].Destination.EndsWith(" (3).cbr"),"Organizer numbers existing and in-batch collisions");
+    var numberedCopies=await LibraryOrganizer.CopyAsync(numbered);
+    Check(numberedCopies.All(p=>p.Success)&&File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Numbered copies never overwrite existing comics");
+    var savedOrganizer=new LocalLibrary{OrganizerTemplate="{Series}/{Number:000}",OrganizerNumberCollisions=true};
+    string organizerSettingsPath=Path.Combine(directory,"organizer-settings.json");
+    savedOrganizer.Save(organizerSettingsPath);
+    var loadedOrganizer=LibraryRecovery.ReadValidated(organizerSettingsPath);
+    Check(loadedOrganizer.OrganizerTemplate=="{Series}/{Number:000}"&&loadedOrganizer.OrganizerNumberCollisions,"Organizer preferences survive validated library reload");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

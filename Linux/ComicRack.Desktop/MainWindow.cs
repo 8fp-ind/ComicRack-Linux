@@ -844,16 +844,18 @@ public sealed class MainWindow : Window
         var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{AllowMultiple=false,Title="Choose a destination for organized copies"});
         if(folders.Count==0)return;
         string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
-        var template=new TextBox{Text=LibraryOrganizer.DefaultTemplate};
+        var template=new TextBox{Text=library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate};
+        var numberCollisions=new CheckBox{Content="Add numbered suffixes to conflicting destinations (never overwrite)",IsChecked=library.OrganizerNumberCollisions};
         var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
         var next=new Button{Content="Preview destinations"};
-        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=330,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=390,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
         form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
-        form.Children.Add(template);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
+        form.Children.Add(template);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
-        var plan=LibraryOrganizer.Plan(books,root,template.Text??"");
+        string selectedTemplate=template.Text??"";bool addSuffix=numberCollisions.IsChecked==true;
+        var plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix));
         var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
         var header=new TextBlock{Text=relink.IsChecked==true?"Copies will be verified before relinking library records. Originals are retained; existing destinations are not overwritten.":"Copy and verify SHA-256: originals and library links stay unchanged.",TextWrapping=TextWrapping.Wrap};
@@ -863,7 +865,11 @@ public sealed class MainWindow : Window
         dock.Children.Add(new ListBox{ItemsSource=plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error==null?"":" ["+x.Error+"]")).ToArray()});
         preview.Content=dock;
         if(!await preview.ShowDialog<bool>(this))return;
-        RequireWritable();active=new CancellationTokenSource();
+        RequireWritable();
+        string? previousTemplate=library.OrganizerTemplate;bool previousSuffix=library.OrganizerNumberCollisions;
+        library.OrganizerTemplate=selectedTemplate;library.OrganizerNumberCollisions=addSuffix;
+        try{Save();}catch{library.OrganizerTemplate=previousTemplate;library.OrganizerNumberCollisions=previousSuffix;throw;}
+        active=new CancellationTokenSource();
         int copied=0,linked=0,failed=0;var errors=new List<string>();
         try
         {

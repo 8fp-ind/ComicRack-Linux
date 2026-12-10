@@ -189,3 +189,8 @@ Comic Vine now groups a selection by series and volume, asks for each exact onli
 - Verify distribution permissions for upstream decompiled source before a public stable release. Do not call an incomplete development build 1.0 merely because it installs.
 
 Build 48668337193 passed all four jobs, including both Linux Mint userspace package tests. The homepage now links to its verified DEB artifact. Newer legacy profile support adds explicit Custom(name) actions, bounded decimal arithmetic (not arbitrary Python eval), and named-capture writes to supported metadata fields. The original custom-action regression failed before the importer target propagation was corrected in 994cdf046feed54ac690df47415cb0472414008a; the corrected build 48669147360 still requires verification. Decimal division/remainder may differ from Python 2 integer semantics; unsupported calculations and unknown captures fail safely. Full original plugin/host/desktop parity and legal distribution remain unresolved.
+
+
+## Organizer naming and collision handling
+
+Build 48674556309 passed the core, desktop, Debian/AppImage and both Mint userspace jobs, including stale-source detection and SHA-256 copy verification. The next change remembers the last confirmed naming template and collision policy in the library snapshot. Optional numbered suffixes resolve both existing files and collisions within the preview; the default still skips collisions. No source deletion or destination overwrite is permitted. Source/destination races are not fully eliminated; native move support and original Organizer profile import remain outstanding. New tests require CI verification.
