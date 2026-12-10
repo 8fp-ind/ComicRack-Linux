@@ -137,6 +137,20 @@ try
     var tarPages = ComicArchive.ListPages(tarPath);
     Check(tarPages.Count == 1 && Encoding.UTF8.GetString(ComicArchive.ReadPage(tarPath, tarPages[0])) == "sample page", "Read real TAR archive");
     Check(!Directory.EnumerateFiles(directory, "*.tmp").Any(), "No temporary files remain");
+    var library = new LocalLibrary();
+    var scanned = await LocalLibrary.ScanAsync(directory);
+    Check(scanned.Count == 4 && scanned.Any(b => b.ScanError != null), "Recursive library scan isolates malformed archives");
+    library.Merge(scanned);
+    var item = library.Books.Single(b => b.Path == first);
+    item.LastPage = 2; item.Read = true;
+    string libraryFile = Path.Combine(directory, "library.json");
+    library.Save(libraryFile);
+    var loaded = LocalLibrary.Load(libraryFile);
+    Check(loaded.Search("Batman", "Read").Single().LastPage == 2, "Persist library and reading position");
+    loaded.Merge(await LocalLibrary.ScanAsync(directory));
+    Check(loaded.Books.Count == 4 && loaded.Books.Single(b => b.Path == first).Read, "Rescan deduplicates and retains reading progress");
+    Check(loaded.Search("Batman", "Unread").Count() == 2, "Filter unread comics");
+
 }
 finally { Directory.Delete(directory, recursive: true); }
 Console.WriteLine("Native core smoke and archive integration tests passed.");
