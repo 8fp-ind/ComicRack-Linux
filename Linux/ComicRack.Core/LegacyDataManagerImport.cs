@@ -17,7 +17,7 @@ public static class LegacyDataManagerImport
         using var input=new StreamReader(stream,detectEncodingFromByteOrderMarks:true);
         string source=input.ReadToEnd();
         XElement root;
-        if(source.TrimStart().StartsWith("<")&&!source.TrimStart().StartsWith("<Series.",StringComparison.Ordinal)&&!source.TrimStart().StartsWith("<Publisher.",StringComparison.Ordinal)&&!Regex.IsMatch(source.TrimStart(),@"^<[A-Za-z][A-Za-z0-9]*\.[A-Za-z]+:")){
+        if(source.TrimStart().StartsWith("<")&&!source.TrimStart().StartsWith("<Series.",StringComparison.Ordinal)&&!source.TrimStart().StartsWith("<Publisher.",StringComparison.Ordinal)&&!Regex.IsMatch(source.TrimStart(),@"^<[A-Za-z][A-Za-z0-9]*(\([^)]*\))?\.[A-Za-z]+:")){
             using var reader=XmlReader.Create(new StringReader(source),new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=16*1024*1024});
             root=XDocument.Load(reader).Root??throw new InvalidDataException("Empty legacy profile.");
         }else root=ParseText(source,Path.GetFileNameWithoutExtension(path));
@@ -115,22 +115,24 @@ public static class LegacyDataManagerImport
         return root;
     }
 
-    private static (string Field,string Modifier,string Value) Parameter(XElement e)
+    private static (string Field,string Modifier,string Value,string? CustomName) Parameter(XElement e)
     {
         string field=Attr(e,"field"),modifier=Attr(e,"modifier"),value=Attr(e,"value");
+        string? custom=LegacyDataOperations.CustomName(field);
+        if(custom!=null)field=CustomMetadata.Field;
         if(!MetadataFields.All.Contains(field)||e.Attribute("value")==null||string.IsNullOrEmpty(modifier))
             throw new NotSupportedException("Unsupported legacy field or parameter: "+field);
-        return(field,modifier,value);
+        return(field,modifier,value,custom);
     }
     private static ComicRule Condition(XElement e)
     {
-        var (field,modifier,value)=Parameter(e);
-        var rule=new ComicRule{Field=field,Value=value,LegacyModifier=modifier};
+        var (field,modifier,value,custom)=Parameter(e);
+        var rule=new ComicRule{Field=field,Value=value,LegacyModifier=modifier,CustomValueName=custom};
         rule.Validate();return rule;
     }
     private static MetadataAction Action(XElement e)
     {
-        var (field,modifier,value)=Parameter(e);
+        var (field,modifier,value,custom)=Parameter(e);
         var action=new MetadataAction{Field=field,Value=value,LegacyModifier=modifier};
         action.Validate();return action;
     }
