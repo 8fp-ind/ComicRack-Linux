@@ -157,7 +157,49 @@ internal static class Program
             bool dependencyBlocked=false;
             try{await ScriptWorker.RunAsync(legacyRequest);}catch(InvalidOperationException){dependencyBlocked=true;}
             if(!dependencyBlocked)throw new InvalidOperationException("Unsupported dependency was silently ignored.");
-            Console.WriteLine("Native C# and original-style multi-file IBooks source compilation, preview, apply, undo and error handling passed.");return 0;
+            // Build a separate binary against original-named contract assemblies, not the native host.
+            string contracts=Path.Combine(directory,"original-contracts"),compiledFolder=Path.Combine(directory,"compiled");
+            Directory.CreateDirectory(contracts);Directory.CreateDirectory(compiledFolder);
+            var systemReferences=platform.Where(p=>!Path.GetFileName(p).StartsWith("ComicRack",StringComparison.OrdinalIgnoreCase)).Select(p=>(Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)).ToArray();
+            void BuildBinary(string output,string assemblyName,string source,params string[] additional){
+                var compile=Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(assemblyName,
+                    new[]{Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(source)},
+                    systemReferences.Concat(additional.Select(p=>Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p))),
+                    new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+                using var stream=File.Create(output);
+                var emitted=compile.Emit(stream);
+                if(!emitted.Success)throw new InvalidOperationException("Binary fixture compilation failed: "+string.Join("\n",emitted.Diagnostics));
+            }
+            string originalEngine=Path.Combine(contracts,"ComicRack.Engine.dll"),originalPlugins=Path.Combine(contracts,"ComicRack.Plugins.dll");
+            BuildBinary(originalEngine,"ComicRack.Engine","""
+                [assembly:System.Reflection.AssemblyVersion("1.0.8000.12345")]
+                namespace cYo.Projects.ComicRack.Engine { public class ComicBook { public string Publisher {get;set;} public string Series {get;set;} public string ShadowSeries => Series; } }
+                """);
+            BuildBinary(originalPlugins,"ComicRack.Plugins","""
+                [assembly:System.Reflection.AssemblyVersion("1.0.8000.12345")]
+                namespace cYo.Projects.ComicRack.Plugins {
+                    public interface IDotNetCommand {}
+                    public interface IBooks : IDotNetCommand { void Execute(cYo.Projects.ComicRack.Engine.ComicBook[] books); }
+                    public abstract class DotNetPlugin { public abstract string Key {get;set;} public virtual string Name {get;set;} protected virtual void OnLoad() {} }
+                }
+                """,originalEngine);
+            string binary=Path.Combine(compiledFolder,"PortableFixture.dll");
+            BuildBinary(binary,"PortableFixture","""
+                using cYo.Projects.ComicRack.Engine;
+                using cYo.Projects.ComicRack.Plugins;
+                public sealed class PortableFixture:DotNetPlugin,IBooks {
+                    public override string Key {get;set;}="portable";
+                    public PortableFixture(){Name="Portable binary fixture";}
+                    public void Execute(ComicBook[] books) { foreach(var comic in books)comic.Publisher="Binary "+comic.ShadowSeries; }
+                }
+                """,originalEngine,originalPlugins);
+            if(!PluginCatalog.IsCompiledCandidate(binary)||PluginCatalog.IsCompiledCandidate(originalEngine))throw new InvalidOperationException("Compiled plugin metadata discovery failed.");
+            var binaryRequest=ScriptPlans.Snapshot(new ScriptCommand(binary,"Execute","Portable","Books",""),new[]{book});
+            var binaryPlans=ScriptPlans.Preview(binaryRequest,await ScriptWorker.RunAsync(binaryRequest),new[]{book});
+            DataManager.CommitBatch(library,binaryPlans,()=>{});
+            if(book.Publisher!="Binary Fixture")throw new InvalidOperationException("Original assembly-name binary bridge failed.");
+            DataManager.UndoBatch(library,()=>{});
+            Console.WriteLine("Native C#, original-style source and limited portable compiled binary plugin tests passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
