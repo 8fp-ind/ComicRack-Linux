@@ -181,6 +181,10 @@ internal static class Program
             bool rejected=false;
             try{await ScriptWorker.RunAsync(ScriptPlans.Snapshot(scoped.Single(c=>c.Hook=="Books"),new[]{book}));}catch(InvalidOperationException){rejected=true;}
             if(!rejected)throw new InvalidOperationException("Selected-books command was incorrectly offered an entire-library host snapshot.");
+            File.WriteAllText(scopes,"#@Name Unsupported write\n#@Hook Books\ndef run(books):\n    books[0].HasBeenRead = False\n");
+            bool unsupportedWrite=false;
+            try{await ScriptWorker.RunAsync(ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),new[]{book}));}catch(InvalidOperationException){unsupportedWrite=true;}
+            if(!unsupportedWrite)throw new InvalidOperationException("Unsupported reading-state write was silently ignored.");
             Console.WriteLine("Legacy Python 2 Books, Library and Editor discovery, scoped host queries, preview and undo passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
