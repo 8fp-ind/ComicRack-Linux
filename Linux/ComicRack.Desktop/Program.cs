@@ -44,11 +44,16 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
                     void IEditor.Execute(ComicBook[] books) { books[0].Title="Editor hook"; }
+                    void IStartup.Execute() { System.IO.File.WriteAllText(System.IO.Path.Combine(ScriptPath,"started.txt"),"started"); }
+                    bool IShutdown.Execute(bool user_is_closing) => !user_is_closing;
+                    void IConfig.Execute() { System.IO.File.WriteAllText(System.IO.Path.Combine(ScriptPath,"configured.txt"),"configured"); }
+                    void IBookOpened.Execute(ComicBook book) { book.Title="Opened"; }
+                    void INewBooks.Execute(ComicBook[] books) { foreach(var b in books) b.Title="NewBooks"; }
                     public int PCount {get;set;}=2;
                     System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
@@ -78,6 +83,17 @@ internal static class Program
             var listRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","CreateBookList",""),listTargets) with {ParameterA="Fixture",ParameterB="3"};
             var listIds=ScriptPlans.ValidateList(listRequest,await ScriptWorker.RunListAsync(listRequest),listTargets);
             if(!listIds.SequenceEqual(new[]{listBook.Id,book.Id}))throw new InvalidOperationException("Original C# list hook order or parameters failed.");
+            foreach(string hook in new[]{"Startup","ConfigScript","Shutdown"}){
+                var eventRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),Array.Empty<LibraryBook>());
+                bool allow=await ScriptWorker.RunEventAsync(eventRequest);
+                if(allow!=(hook!="Shutdown"))throw new InvalidOperationException("C# event result: "+hook);
+            }
+            if(!File.Exists(Path.Combine(legacy,"started.txt"))||!File.Exists(Path.Combine(legacy,"configured.txt")))throw new InvalidOperationException("C# startup or configuration did not execute.");
+            foreach(string hook in new[]{"BookOpened","NewBooks"}){
+                var eventRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),new[]{book});
+                var eventPlans=ScriptPlans.Preview(eventRequest,await ScriptWorker.RunAsync(eventRequest),new[]{book});
+                if(eventPlans.Single().Changes.Single().After!=(hook=="BookOpened"?"Opened":"NewBooks"))throw new InvalidOperationException("C# metadata event failed: "+hook);
+            }
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -218,7 +234,18 @@ internal static class Program
             var listRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),listTargets) with {ParameterA="Fixture",ParameterB="3"};
             var listIds=ScriptPlans.ValidateList(listRequest,await ScriptWorker.RunListAsync(listRequest),listTargets);
             if(!listIds.SequenceEqual(new[]{second.Id,book.Id}))throw new InvalidOperationException("Python list hook order or parameters failed.");
-            Console.WriteLine("Legacy Python metadata and CreateBookList hooks, scoped host queries, preview and undo passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook Startup\ndef start():\n    assert ComicRack.Localize('x','y','ok') == 'ok'\n#@Hook Shutdown\ndef stop(closing):\n    return not closing\n#@Hook ConfigScript\ndef configure():\n    pass\n#@Hook BookOpened\ndef opened(book):\n    book.Title='Opened'\n#@Hook NewBooks\ndef newbooks(books):\n    for book in books:\n        book.Title='NewBooks'\n");
+            var events=PluginCatalog.Discover(scopes);
+            foreach(var command in events.Where(c=>c.Hook is "Startup" or "Shutdown" or "ConfigScript")){
+                bool allow=await ScriptWorker.RunEventAsync(ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()));
+                if(allow!=(command.Hook!="Shutdown"))throw new InvalidOperationException("Python lifecycle result: "+command.Hook);
+            }
+            foreach(var command in events.Where(c=>c.Hook is "BookOpened" or "NewBooks")){
+                var eventRequest=ScriptPlans.Snapshot(command,new[]{book});
+                var eventPlans=ScriptPlans.Preview(eventRequest,await ScriptWorker.RunAsync(eventRequest),new[]{book});
+                if(eventPlans.Single().Changes.Single().After!=(command.Hook=="BookOpened"?"Opened":"NewBooks"))throw new InvalidOperationException("Python metadata event failed: "+command.Hook);
+            }
+            Console.WriteLine("Python metadata, list, lifecycle and config hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
