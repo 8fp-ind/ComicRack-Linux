@@ -51,7 +51,7 @@ public sealed class LibraryBook
 public sealed class LocalLibrary
 {
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar" };
+        { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar", ".pdf" };
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
 
