@@ -498,7 +498,7 @@ public sealed class App : Application
                 base.OnFrameworkInitializationCompleted();return;
             }
             bool smoke = desktop.Args?.Contains("--smoke-ui") == true;
-            var window = new MainWindow(smoke);
+            var window = new MainWindow(smoke,desktop.Args?.Where(a=>!a.StartsWith("--",StringComparison.Ordinal)));
             desktop.MainWindow = window;
             if (smoke) window.Opened += (_, _) =>
                 Dispatcher.UIThread.Post(() => { Console.WriteLine("Desktop window opened."); desktop.Shutdown(); });
