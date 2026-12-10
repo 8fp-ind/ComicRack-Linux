@@ -135,8 +135,9 @@ public static class ComicRackImport
     private static List<Guid> ReadIds(XElement? parent)=>parent?.Elements().Select(x=>Guid.TryParse(x.Value,out var id)?id:Guid.Empty).Where(id=>id!=Guid.Empty).Distinct().ToList()??[];
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
-        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags"};
-    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount"};
+        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue"};
+    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage"};
+    private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues"};
     private static void ParseRules(XElement e,SavedComicList list)
     {
         try{
@@ -164,9 +165,18 @@ public static class ComicRackImport
                 string field=type[9..^7];
                 string op=Value(matcher,"MatchOperator");
                 rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
+                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue",_=>field};rule.Field=field;
+                if(field=="CustomValue"){
+                    rule.CustomValueName=rule.Value;
+                    rule.Value=op=="6"?rule.Value:rule.Value2; // original ListContains regex uses MatchValue (custom key)
+                    rule.Value2="";
+                }
                 if(rule.Value.Contains('{')||rule.Value.Contains('}')||rule.Value2.Contains('{')||rule.Value2.Contains('}'))
                     throw new NotSupportedException("Dynamic field references need migration.");
-                if(ImportedStrings.Contains(field)){
+                if(ImportedYesNo.Contains(field)){
+                    rule.Operator="Equals";
+                    rule.Value=field=="Manga"?op switch{"" or "0"=>"Yes","1"=>"YesAndRightToLeft","2"=>"No","3"=>"Unknown",_=>throw new NotSupportedException("Unknown manga operator")}:op switch{"" or "0"=>"Yes","1"=>"No","2"=>"Unknown",_=>throw new NotSupportedException("Unknown Yes/No operator")};
+                }else if(ImportedStrings.Contains(field)){
                     rule.Operator=op switch{"" or "0"=>"Equals","1"=>"Contains","2"=>"Contains any","3"=>"Contains all","4"=>"Starts with","5"=>"Ends with","6"=>"List contains","7"=>"Regex",_=>throw new NotSupportedException("Unsupported string operator")};
                     if(rule.Operator is "Contains any" or "Contains all"){
                         // Upstream splits whitespace only when there are no comma/semicolon separators.
@@ -176,6 +186,7 @@ public static class ComicRackImport
                     if(rule.Operator=="Regex")rule.IgnoreCase=false;
                     if(rule.Operator=="List contains")rule.IgnoreCase=true;
                 }else if(ImportedNumbers.Contains(field)){
+                    rule.MissingNumericAsMinusOne=true;
                     rule.Operator=op switch{"" or "0"=>"Numeric equals","1"=>"Greater than","2"=>"Less than","3"=>"Between",_=>throw new NotSupportedException("Unsupported numeric operator")};
                 }else throw new NotSupportedException("Unsupported upstream rule: "+type);
             }
@@ -208,13 +219,12 @@ public static class ComicRackImport
         if (root.Element("Matchers")?.HasElements == true)
         { list.Smart = true; ParseRules(root,list); if (list.UnsupportedReason != null) warnings.Add(list.UnsupportedReason); return (list,warnings); }
         var index = books.GroupBy(b=>b.Id).ToDictionary(g=>g.Key,g=>g.First());
-        var all = index.Values.ToArray();
+        var bySeriesIssue=index.Values.GroupBy(b=>(b.Series.ToUpperInvariant(),ComicVineClient.NormalizeIssue(b.Number))).ToDictionary(g=>g.Key,g=>g.ToArray());
         foreach (var e in root.Element("Books")?.Elements("Book") ?? [])
         {
             if (Guid.TryParse(Value(e,"Id"),out var id) && index.ContainsKey(id)) { list.BookIds.Add(id); continue; }
-            var matches = all.Where(b => b.Series.Equals(Value(e,"Series"),StringComparison.OrdinalIgnoreCase)
-                && ComicVineClient.NormalizeIssue(b.Number) == ComicVineClient.NormalizeIssue(Value(e,"Number"))
-                && (Value(e,"Year") is "" or "-1" || b.Year == Value(e,"Year"))
+            var candidates=bySeriesIssue.GetValueOrDefault((Value(e,"Series").ToUpperInvariant(),ComicVineClient.NormalizeIssue(Value(e,"Number"))))??[];
+            var matches = candidates.Where(b => (Value(e,"Year") is "" or "-1" || b.Year == Value(e,"Year"))
                 && (Value(e,"Volume") is "" or "-1" || b.Volume == Value(e,"Volume"))
                 && (Value(e,"Format") == "" || b.Format.Equals(Value(e,"Format"),StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
             if (matches.Length == 1) list.BookIds.Add(matches[0].Id);
