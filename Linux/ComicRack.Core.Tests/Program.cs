@@ -841,6 +841,18 @@ try
     PluginPackages.Archive(eventRoot,removedPackage,false);
     Check(!PluginPackages.List(eventRoot,true).Single().Enabled&&PluginPackages.List(eventRoot).Count==0,"Restored package remains disabled");
 
+    var newBooksRequest=ScriptPlans.Snapshot(new ScriptCommand("/fixture/new.py","create","Create","NewBooks",""),Array.Empty<LibraryBook>());
+    var newBookId=Guid.NewGuid();
+    var newBookFields=MetadataFields.All.ToDictionary(f=>f,f=>(string?)null);newBookFields["Series"]="Fixture";newBookFields["Number"]="1";
+    var newBookRow=new ScriptBook(newBookId,"unlinked:"+newBookId,newBookFields);
+    var newBookPreview=ScriptPlans.PreviewNewBooks(newBooksRequest,new[]{newBookRow},Array.Empty<LibraryBook>());
+    var newBookLibrary=new LocalLibrary();
+    bool newRollback=false;try{ScriptPlans.CommitNewBooks(newBookLibrary,Array.Empty<DataPlan>(),newBookPreview,()=>throw new IOException("fixture"));}catch(IOException){newRollback=true;}
+    Check(newRollback&&newBookLibrary.Books.Count==0,"NewBooks fileless additions rollback on failed persistence");
+    Check(ScriptPlans.CommitNewBooks(newBookLibrary,Array.Empty<DataPlan>(),newBookPreview,()=>{}).Created==1&&newBookLibrary.Books.Single().Id==newBookId,"NewBooks fileless addition commits stable identity");
+    bool invalidNewPath=false;try{ScriptPlans.PreviewNewBooks(newBooksRequest,new[]{newBookRow with{Path="/fixture/file.cbz"}},Array.Empty<LibraryBook>());}catch(InvalidDataException){invalidNewPath=true;}
+    Check(invalidNewPath,"NewBooks cannot assign an arbitrary existing archive path");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
