@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace ComicRack.Linux.Core;
 
@@ -9,6 +11,8 @@ public sealed record ScriptCommand(string Path,string Method,string Name,string 
     public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList" or "NewBooks" or "Startup" or "Shutdown" or "ConfigScript" or "BookOpened" or "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml" or "ParseComicPath" or "ReaderResized" or "ComicInfoUI" or "QuickOpenUI" or "DrawThumbnailOverlay";
     public bool IsEvent=>Hook is "Startup" or "Shutdown" or "BookOpened" or "ReaderResized";
     public bool DefaultEnabled {get;init;}=true;
+    public string? DefinitionPath {get;init;}
+    public int ParameterCount {get;init;}=2;
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
 }
 public static class PluginCatalog
@@ -35,6 +39,7 @@ public static class PluginCatalog
     private static readonly Regex Function=new(@"^def\s+([A-Za-z_][\w_]*)\s*\(",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static IReadOnlyList<ScriptCommand> Discover(string path)
     {
+        if(path.EndsWith(".xml",StringComparison.OrdinalIgnoreCase))return DiscoverXml(path);
         path=Path.GetFullPath(path);
         if(!path.EndsWith(".py",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Select a Python script.");
         if(new FileInfo(path).Length>4*1024*1024)throw new InvalidDataException("Script exceeds discovery limit.");
@@ -47,16 +52,49 @@ public static class PluginCatalog
                 if(fields.TryGetValue("Hook",out var hook)){
                     string method=function.Groups[1].Value;
                     foreach(string h in hook.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Distinct())
-                        output.Add(new(path,method,fields.GetValueOrDefault("Name",method),h,fields.GetValueOrDefault("Description","")){DefaultEnabled=!fields.GetValueOrDefault("Enabled","true").Equals("false",StringComparison.OrdinalIgnoreCase)});
+                        output.Add(new(path,method,fields.GetValueOrDefault("Name",method),h,fields.GetValueOrDefault("Description","")){DefaultEnabled=!fields.GetValueOrDefault("Enabled","true").Equals("false",StringComparison.OrdinalIgnoreCase),ParameterCount=int.TryParse(fields.GetValueOrDefault("PCount"),out int count)?Math.Clamp(count,0,2):2});
                 }
                 fields.Clear();
             }else if(line.Trim().Length>0&&!line.TrimStart().StartsWith('#'))fields.Clear();
         }
         return output;
     }
+    public static IReadOnlyList<ScriptCommand> DiscoverXml(string path)
+    {
+        path=Path.GetFullPath(path);
+        if(new FileInfo(path).Length>4*1024*1024)throw new InvalidDataException("XML command definition exceeds limit.");
+        using var reader=XmlReader.Create(path,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
+        var root=XDocument.Load(reader).Root;
+        if(root?.Name!="ArrayOfCommand")return [];
+        var xsi=XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+        var commands=new List<ScriptCommand>();
+        var folder=Path.GetDirectoryName(path)!;
+        foreach(var node in root.Elements("Command")){
+            if(commands.Count>=1000)throw new InvalidDataException("Too many XML commands.");
+            if((string?)node.Attribute(xsi+"type")!="PythonCommand")continue;
+            string relative=((string?)node.Element("ScriptFile")??"").Replace('\\','/');
+            string method=(string?)node.Element("Method")??"";
+            if(relative.Length==0||Path.IsPathRooted(relative)||relative.Contains(':')||relative.Split('/').Any(p=>p is "" or "." or "..")||
+                !Regex.IsMatch(method,@"^[A-Za-z_][A-Za-z0-9_]*$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))
+                throw new InvalidDataException("Invalid or escaping XML command path or method.");
+            string script=Path.Combine(folder,relative);
+            var info=new FileInfo(script);
+            for(DirectoryInfo? parent=info.Directory;parent!=null&&parent.FullName!=folder;parent=parent.Parent)
+                if(parent.LinkTarget!=null)throw new InvalidDataException("Symlinked XML command path.");
+            if(!info.Exists||info.LinkTarget!=null||!script.EndsWith(".py",StringComparison.OrdinalIgnoreCase)||info.Length>4*1024*1024)
+                throw new InvalidDataException("XML command script unavailable.");
+            if(!File.ReadLines(script).Any(line=>Function.Match(line) is {Success:true} m&&m.Groups[1].Value==method))
+                throw new InvalidDataException("XML command method not found: "+method);
+            foreach(string hook in ((string?)node.Attribute("Hook")??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Distinct())
+                commands.Add(new(script,method,(string?)node.Element("Name")??method,hook,(string?)node.Element("Description")??""){
+                    DefinitionPath=path,DefaultEnabled=!string.Equals((string?)node.Attribute("Enabled"),"false",StringComparison.OrdinalIgnoreCase),
+                    ParameterCount=int.TryParse((string?)node.Attribute("PCount")??(string?)node.Element("PCount"),out int n)?Math.Clamp(n,0,2):2});
+        }
+        return commands;
+    }
 }
 public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false,int OverlayWidth=160,int OverlayHeight=240,int OverlayFlags=0);
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false,int OverlayWidth=160,int OverlayHeight=240,int OverlayFlags=0,string? DefinitionPath=null);
 public sealed record ScriptSearchLink(string Name,string Url);
 public sealed record PluginPanelRow(string Kind,string Label,string Value);
 public sealed record PluginOverlayRect(int X,int Y,int Width,int Height);
@@ -97,7 +135,7 @@ public static class ScriptPlans
         var targets=books.DistinctBy(b=>b.Id).ToArray();
         if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "ReaderResized"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
-            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook);
+            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook,DefinitionPath:command.DefinitionPath);
     }
     private static Dictionary<string,string?> ProposedFields(string path)
     {
