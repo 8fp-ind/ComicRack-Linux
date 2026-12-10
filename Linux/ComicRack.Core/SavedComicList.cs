@@ -74,6 +74,9 @@ public sealed class SavedComicList
     public bool MatchAny { get; set; }
     public int MaxResults { get; set; }
     public bool LimitByPosition {get;set;}
+    public string LimitUnit {get;set;}="Count";
+    public bool LimitRandom {get;set;}
+    public int LimitSeed {get;set;}
     public Guid BaseListId {get;set;}
     public bool NotInBaseList {get;set;}
     public List<Guid> FilteredIds {get;set;}=new();
@@ -122,8 +125,29 @@ public sealed class SavedComicList
                         else candidates=dependency;
                     }else if(list.NotInBaseList)candidates=[];
                     result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b)):list.Rules.All(r=>r.Matches(b)));
-                    if(!list.LimitByPosition)result=result.OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Volume,NaturalNameComparer.Instance).ThenBy(b=>b.Number,NaturalNameComparer.Instance);
-                    if(list.MaxResults>0)result=result.Take(list.MaxResults);
+                    if(list.MaxResults>0&&list.LimitRandom){
+                        var randomized=result.OrderBy(b=>b.Id).ToArray();
+                        // Match the original ListExtensions.Randomize algorithm, including its final-index behavior.
+                        var random=new Random(list.LimitSeed==0?1:list.LimitSeed);
+                        for(int i=0;i<randomized.Length;i++){
+                            int a=random.Next(randomized.Length-1),b=random.Next(randomized.Length-1);
+                            (randomized[a],randomized[b])=(randomized[b],randomized[a]);
+                        }
+                        result=randomized;
+                    }else if(!list.LimitByPosition)result=result.OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Volume,NaturalNameComparer.Instance).ThenBy(b=>b.Number,NaturalNameComparer.Instance);
+                    if(list.MaxResults>0){
+                        if(list.LimitUnit=="Count")result=result.Take(list.MaxResults);
+                        else if(list.LimitUnit is "MB" or "GB"){
+                            long remaining=(long)list.MaxResults*(list.LimitUnit=="MB"?1024L*1024:1024L*1024*1024);
+                            // The original uses a strict less-than cutoff, stopping at the first oversized book.
+                            result=result.TakeWhile(book=>{
+                                long size=book.ScannedLength??book.ImportedFileSize??(File.Exists(book.Path)?new FileInfo(book.Path).Length:throw new InvalidOperationException("Unknown size for "+book.Path));
+                                if(size<0)throw new InvalidOperationException("Invalid book size.");
+                                if(size>=remaining)return false;
+                                remaining-=size;return true;
+                            });
+                        }else throw new InvalidOperationException("Unsupported smart-list limit unit.");
+                    }
                     if(!list.ShowFiltered&&list.FilteredIds.Count>0){var excluded=list.FilteredIds.ToHashSet();result=result.Where(b=>!excluded.Contains(b.Id));}
                 }
                 else{
