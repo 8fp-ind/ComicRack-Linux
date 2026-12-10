@@ -12,6 +12,7 @@ internal sealed class CoverBrowserWindow : Window
 {
     private const int PerPage=36;
     private readonly LibraryBook[] books;
+    private readonly ScriptCommand? overlay;
     private readonly ComboBox mode=new(){ItemsSource=new[]{"Individual covers","Series stacks"},SelectedIndex=0};
     private readonly WrapPanel tiles=new(){Orientation=Orientation.Horizontal};
     private readonly TextBlock caption=new(){VerticalAlignment=VerticalAlignment.Center};
@@ -22,10 +23,10 @@ internal sealed class CoverBrowserWindow : Window
     private int page;
     private Task pending=Task.CompletedTask;
     private bool closed;
-    public CoverBrowserWindow(IEnumerable<LibraryBook> source)
+    public CoverBrowserWindow(IEnumerable<LibraryBook> source,ScriptCommand? overlay=null)
     {
-        books=source.ToArray();
-        Title="Cover browser";Width=1100;Height=780;MinWidth=600;MinHeight=400;
+        books=source.ToArray();this.overlay=overlay;
+        Title=overlay==null?"Cover browser":"Cover browser — "+overlay.Name;Width=1100;Height=780;MinWidth=600;MinHeight=400;
         var bar=new WrapPanel{Orientation=Orientation.Horizontal};
         bar.Children.Add(mode);
         Button Button(string title,Action action){var b=new Button{Content=title,Margin=new Thickness(4)};b.Click+=(_,_)=>action();return b;}
@@ -62,6 +63,7 @@ internal sealed class CoverBrowserWindow : Window
         caption.Text=groups.Count==0?"No matching comics":$"{page*PerPage+1}–{page*PerPage+visible.Length} of {groups.Count:N0}";
         scroll.Offset=new Vector(0,0);
         var tasks=new List<Task>();
+        var coverImages=new List<(LibraryBook Book,Image Image)>();
         foreach(var group in visible)
         {
             var image=new Image{Height=174,Width=120,Stretch=Stretch.Uniform};
@@ -72,9 +74,10 @@ internal sealed class CoverBrowserWindow : Window
             ToolTip.SetTip(button,group.Label+" — select "+group.Books.Count+" comic(s) in library");
             button.Click+=(_,_)=>Close(group);
             tiles.Children.Add(button);
-            tasks.Add(LoadCover(group.Cover,image,token));
+            if(overlay==null)tasks.Add(LoadCover(group.Cover,image,token));
+            else coverImages.Add((group.Cover,image));
         }
-        pending=Task.WhenAll(tasks);
+        pending=overlay==null?Task.WhenAll(tasks):LoadOverlays(coverImages,mode.SelectedIndex==1,token);
     }
     internal async Task SmokeCheck()
     {
@@ -86,6 +89,31 @@ internal sealed class CoverBrowserWindow : Window
         await pending;
         if(tiles.Children.Count!=1||CountLoaded()!=1)throw new InvalidOperationException("Series stack cover loading failed.");
         Console.WriteLine("Cover grid and series stack thumbnails loaded successfully.");
+    }
+    private async Task LoadOverlays(List<(LibraryBook Book,Image Image)> targets,bool stacked,CancellationToken token)
+    {
+        if(targets.Count==0||overlay==null)return;
+        try{
+            var request=ScriptPlans.Snapshot(overlay,targets.Select(t=>t.Book)) with{OverlayWidth=160,OverlayHeight=240,OverlayFlags=stacked?1:0};
+            var rows=(await ScriptWorker.RunOverlayAsync(request,token)).ToDictionary(r=>r.BookId);
+            if(closed||token.IsCancellationRequested)return;
+            await Task.WhenAll(targets.Select(async target=>{
+                await workers.WaitAsync(token);
+                try{
+                    byte[] bytes=await Task.Run(()=>{
+                        var cover=CoverCache.Shared.Load(target.Book.Path,160,token);
+                        return PluginVisualRenderer.Overlay(cover,rows[target.Book.Id].Marks,160,240);
+                    },token);
+                    if(closed||token.IsCancellationRequested)return;
+                    using var stream=new MemoryStream(bytes);target.Image.Source=new Bitmap(stream);
+                }finally{workers.Release();}
+            }));
+        }catch(OperationCanceledException){}
+        catch(Exception ex){
+            if(closed||token.IsCancellationRequested)return;
+            caption.Text="Overlay failed: "+ex.Message;
+            await Task.WhenAll(targets.Select(t=>t.Image.Source==null?LoadCover(t.Book,t.Image,token):Task.CompletedTask));
+        }
     }
     private async Task LoadCover(LibraryBook book,Image image,CancellationToken token)
     {
