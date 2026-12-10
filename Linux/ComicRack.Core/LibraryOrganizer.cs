@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace ComicRack.Linux.Core;
 
@@ -24,26 +25,77 @@ public static class LibraryOrganizer
         return string.IsNullOrWhiteSpace(name) ? fallback : name;
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books, string root)
+    public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
+    private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
+    private static readonly Regex Placeholder=new(@"\{([A-Za-z]+)\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    public static string BuildRelativePath(LibraryBook book,string template)
     {
-        if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Use an absolute destination folder.");
-        root = Path.GetFullPath(root);
-        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return books.Select(book =>
+        if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
+            throw new ArgumentException("Enter a relative template with / between folders.");
+        var parts=template.Split('/');
+        if(parts.Any(p=>string.IsNullOrWhiteSpace(p)||p is "." or ".."))
+            throw new ArgumentException("Template contains an empty or unsafe path component.");
+        string Expand(string part)
         {
-            string series = Component(book.Series, "Unknown series");
-            string publisher = Component(book.Publisher, "Unknown publisher");
-            string issue = Component(book.Number,"Unknown issue");
-            string volume = Component(book.Volume,"Unknown volume");
-            // Keep the original extension; never infer or transcode the format.
-            string extension = Path.GetExtension(book.Path);
-            string destination = Path.Combine(root,publisher,series,"Volume " + volume,series + " #" + issue + extension);
-            string? error = null;
-            if (!File.Exists(book.Path)) error = "Source missing";
-            else if (Path.GetFullPath(book.Path) == destination) error = "Already organized";
-            else if (File.Exists(destination) || Directory.Exists(destination) || !reserved.Add(destination)) error = "Destination collision";
+            var withoutTokens=Placeholder.Replace(part,"");
+            if(withoutTokens.Contains('{')||withoutTokens.Contains('}'))
+                throw new ArgumentException("Invalid template placeholder.");
+            string expanded=Placeholder.Replace(part,m=>{
+                string key=m.Groups[1].Value;
+                if(!Tokens.Contains(key))throw new ArgumentException("Unknown template field: "+key);
+                return Component(key=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(key),"Unknown "+key.ToLowerInvariant());
+            });
+            return Component(expanded,"Unknown");
+        }
+        var names=parts.Select(Expand).ToArray();
+        string extension=Path.GetExtension(book.Path);
+        if(extension.Length>16||extension.Any(c=>char.IsControl(c)||c is '/' or '\\' or ':'))
+            throw new ArgumentException("Unsupported original extension.");
+        names[^1]+=extension;
+        return Path.Combine(names);
+    }
+    private static void RejectLinkedParents(string path)
+    {
+        var parent=new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        while(parent!=null)
+        {
+            if(parent.LinkTarget!=null)throw new IOException("Destination contains a symbolic link: "+parent.FullName);
+            parent=parent.Parent;
+        }
+    }
+
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate)
+    {
+        if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
+        root=Path.GetFullPath(root);
+        var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return books.Select(book=>{
+            string destination=Path.Combine(root,BuildRelativePath(book,template));
+            string? error=null;
+            if(!File.Exists(book.Path))error="Source missing";
+            else if(Path.GetFullPath(book.Path)==destination)error="Already organized";
+            else if(File.Exists(destination)||Directory.Exists(destination)||new FileInfo(destination).LinkTarget!=null||!reserved.Add(destination))error="Destination collision";
+            else try{RejectLinkedParents(destination);}catch(IOException ex){error=ex.Message;}
             return new OrganizePlan(book.Path,destination,error);
         }).ToArray();
+    }
+
+    // Relink only a successfully copied archive. Original files are intentionally retained.
+    public static void Relink(LocalLibrary library,OrganizeResult result)
+    {
+        if(!result.Success)throw new InvalidOperationException("Cannot relink an unsuccessful copy.");
+        string source=Path.GetFullPath(result.Plan.Source),destination=Path.GetFullPath(result.Plan.Destination);
+        var book=library.Books.SingleOrDefault(b=>Path.GetFullPath(b.Path)==source)
+            ??throw new InvalidOperationException("Original record is no longer in the library.");
+        if(library.Books.Any(b=>Path.GetFullPath(b.Path)==destination))
+            throw new InvalidOperationException("Destination is already registered.");
+        RejectLinkedParents(destination);
+        if(!File.Exists(source)||!File.Exists(destination))throw new IOException("Source or destination is missing.");
+        using var a=File.OpenRead(source);using var b=File.OpenRead(destination);
+        if(a.Length!=b.Length||!SHA256.HashData(a).AsSpan().SequenceEqual(SHA256.HashData(b)))
+            throw new IOException("Destination differs from original; relink refused.");
+        book.Path=destination;
+        book.ScanError=null;
     }
 
     public static async Task<IReadOnlyList<OrganizeResult>> CopyAsync(IEnumerable<OrganizePlan> plan,
@@ -63,7 +115,10 @@ public static class LibraryOrganizer
                     string temporary = item.Destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
                     try
                     {
+                        RejectLinkedParents(item.Destination);
                         Directory.CreateDirectory(Path.GetDirectoryName(item.Destination)!);
+                        RejectLinkedParents(item.Destination);
+                        if(new FileInfo(item.Destination).LinkTarget!=null)throw new IOException("Destination is a symbolic link.");
                         using (var input = File.OpenRead(item.Source))
                         using (var output = new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                         {
