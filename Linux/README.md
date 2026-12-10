@@ -13,8 +13,10 @@ The GitHub Actions workflow Linux native core is intended to run the same comman
 ## Initial code
 - Original ComicNameInfo, YesNo and MangaYesNo sources are compiled by reference; the filename parser has minimal native text and configuration adapters. Configurable parser settings and parity with upstream text utilities remain to be tested.
 - Signature detection recognizes ZIP, RAR4, RAR5, 7z and PDF independently of extension. Detection is not validation, decompression or rendering.
-- ComicInfo XML can be edited in memory and serialized, preserving unknown elements and page records. ZIP metadata can be read regardless of file suffix. This does not yet modify comic archives on disk.
-- Smoke tests cover these paths; do not claim they passed until a build run reports success.
+- The archive reader uses the same SharpCompress version as ComicRackCE. It lists image entries in natural filename order, reads individual pages with size limits, and reads root ComicInfo.xml without extracting paths to disk. ZIP and TAR integration fixtures are included; actual RAR4/RAR5 and 7z fixtures still require validation. PDF rendering is not implemented.
+- The metadata writer edits a temporary sibling copy of ZIP archives, preserves untouched metadata, retains an original-byte backup by default, and replaces the original only after a successful edit. It handles mislabeled ZIP/CBR files. True RAR, 7z and TAR writes are not implemented. Filesystem ownership, ACLs, extended attributes, hardlinks, concurrent external edits and all ZIP-specific features have not been validated; use only disposable test copies for now.
+- Batch editing runs off the caller thread, deduplicates paths, reports individual file errors and supports cancellation between and during file copies. A cancelled batch may already have committed some edits; it is not an all-or-nothing transaction.
+- Initial core smoke tests passed in workflow run 48560866911. The expanded integration tests have been added; check the latest workflow before claiming their success.
 
 ## Release gates
 - Port remaining upstream common utilities, localization, file watching and configuration; eliminate Windows dependencies from the engine.
