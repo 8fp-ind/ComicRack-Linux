@@ -644,7 +644,7 @@ try
         using(var writer=new StreamWriter(package.CreateEntry("Fixture.cs").Open()))writer.Write("not compiled during installation");
     }
     var sourcePlugin=PluginPackages.Install(csharpPackage,Path.Combine(directory,"source-plugins"));
-    Check(sourcePlugin.Commands.Count==3&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor"}),"Discover C# plugin marker without compilation");
+    Check(sourcePlugin.Commands.Count==4&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor","CreateBookList"}),"Discover C# plugin marker without compilation");
 
     string relatedDb=Path.Combine(directory,"related-lists.xml");
     Guid folderId=Guid.NewGuid(),baseId=Guid.NewGuid(),dependentId=Guid.NewGuid(),excludedId=Guid.NewGuid(),outsideId=Guid.NewGuid(),allId=Guid.NewGuid();
@@ -769,6 +769,17 @@ try
     File.WriteAllText(legacyProfileFile,"#@ GROUP broken\n<Series.Is:Batman> => <Publisher.SetValue:DC>");
     bool incompleteText=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(InvalidDataException){incompleteText=true;}
     Check(incompleteText,"Reject unclosed legacy text group");
+
+    var listCommand=new ScriptCommand("/fixture/list.py","run","Generated","CreateBookList","");
+    var listRequest=ScriptPlans.Snapshot(listCommand,new[]{recoveryBook});
+    Check(ScriptPlans.ValidateList(listRequest,new[]{recoveryBook.Id},new[]{recoveryBook}).Single()==recoveryBook.Id,"Script-generated list identity validation");
+    bool duplicateListId=false;try{ScriptPlans.ValidateList(listRequest,new[]{recoveryBook.Id,recoveryBook.Id},new[]{recoveryBook});}catch(InvalidDataException){duplicateListId=true;}
+    bool unknownListId=false;try{ScriptPlans.ValidateList(listRequest,new[]{Guid.NewGuid()},new[]{recoveryBook});}catch(InvalidDataException){unknownListId=true;}
+    Check(duplicateListId&&unknownListId,"Reject duplicate and foreign script list results");
+    var scriptList=new SavedComicList{Name="Generated",BookIds=new(){recoveryBook.Id},ScriptSource=new(listCommand,"A","B")};
+    Check(!scriptList.IsStatic&&scriptList.Resolve(new[]{recoveryBook}).Single().Id==recoveryBook.Id,"Script snapshot resolves without executing plugin");
+    var persistedScriptList=System.Text.Json.JsonSerializer.Deserialize<SavedComicList>(System.Text.Json.JsonSerializer.Serialize(scriptList))!;
+    Check(persistedScriptList.ScriptSource?.ParameterB=="B"&&persistedScriptList.BookIds.SequenceEqual(scriptList.BookIds),"Script list definition persists with snapshot");
 
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
