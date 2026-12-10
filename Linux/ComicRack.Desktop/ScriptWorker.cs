@@ -13,7 +13,9 @@ internal static class ScriptWorker
             if(text.Length<8192)text.Append(buffer,0,Math.Min(read,8192-text.Length));
         return text.ToString();
     }
-    public static async Task<IReadOnlyList<ScriptBook>> RunAsync(ScriptInput request,CancellationToken token=default)
+    public static Task<IReadOnlyList<ScriptBook>> RunAsync(ScriptInput request,CancellationToken token=default)=>Run<ScriptBook>(request,token);
+    public static Task<IReadOnlyList<Guid>> RunListAsync(ScriptInput request,CancellationToken token=default)=>Run<Guid>(request,token);
+    private static async Task<IReadOnlyList<T>> Run<T>(ScriptInput request,CancellationToken token)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
@@ -44,7 +46,7 @@ internal static class ScriptWorker
             if(process.ExitCode!=0)throw new InvalidOperationException("Script failed: "+await stderr);
             var file=new FileInfo(output);
             if(!file.Exists||file.Length>128L*1024*1024)throw new InvalidDataException("Script result missing or too large.");
-            return JsonSerializer.Deserialize<List<ScriptBook>>(await File.ReadAllTextAsync(output,token))??throw new InvalidDataException("Empty result.");
+            return JsonSerializer.Deserialize<List<T>>(await File.ReadAllTextAsync(output,token))??throw new InvalidDataException("Empty result.");
         }finally{Directory.Delete(dir,true);}
     }
 }
