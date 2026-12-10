@@ -55,13 +55,15 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&typeof(IBooks).IsAssignableFrom(t)).ToArray();
-                if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing IBooks.");
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
+                if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
                 try{
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
-                    plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!);
-                    ((IBooks)plugin).Execute(request.Books.Select(b=>new ComicBook(b)).ToArray());
+                    var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
+                    plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,new LegacyEnvironment(books,request.Hook));
+                    switch(request.Hook){case "Books":((IBooks)plugin).Execute(books);break;case "Library":((ILibrary)plugin).Execute(books);break;case "Editor":((IEditor)plugin).Execute(books);break;}
                 }finally{if(plugin is IDisposable disposable)disposable.Dispose();}
             }else{
             var candidates=assembly.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.Static|BindingFlags.DeclaredOnly))
