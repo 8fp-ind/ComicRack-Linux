@@ -84,7 +84,7 @@ internal sealed class PageExportWindow : Window
         if(list.SelectedIndex!=0||preview.Source==null)throw new InvalidOperationException("Initial page preview failed.");
         edits[0]=new PixelEdit(90,1,0,1,0);invalidEdits.Add(0);
         LoadControls();await Preview();
-        if(preview.Source==null||invalidEdits.Contains(0)||(int)rotation.SelectedItem!!=90||margins[0].Text!="1")
+        if(preview.Source==null||invalidEdits.Contains(0)||rotation.SelectedItem is not int degrees||degrees!=90||margins[0].Text!="1")
             throw new InvalidOperationException("Edited page preview or controls failed.");
         Move(1);
         for(int i=0;i<200&&pending!=null;i++)await Task.Delay(20);
