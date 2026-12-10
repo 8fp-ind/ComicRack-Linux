@@ -61,11 +61,11 @@ public sealed class MainWindow : Window
             return item;
         }
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
-        Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
+        Group("_File",Item("New fileless book series…",CreateFilelessSeries),Item("Link fileless comic…",LinkFilelessComic),Item("Export comic list to CSV…",ExportCsv),Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
-        Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
-        Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
@@ -1187,6 +1187,77 @@ public sealed class MainWindow : Window
         }finally{active.Dispose();active=null;Refresh();}
     }
 
+    private async Task CreateFilelessSeries()
+    {
+        RequireWritable();
+        var window=new Window{Title="New fileless book series",Width=620,Height=430,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var body=new StackPanel{Margin=new Thickness(14),Spacing=8};
+        body.Children.Add(new TextBlock{Text="Create up to 101 issue records without creating comic files. Existing issues of the same series and volume are skipped.",TextWrapping=TextWrapping.Wrap});
+        var name=new TextBox{Watermark="Series"};var volume=new TextBox{Watermark="Volume (optional)"};
+        var first=new TextBox{Text="1",Watermark="First issue"};var last=new TextBox{Text="1",Watermark="Last issue"};
+        body.Children.Add(name);body.Children.Add(volume);body.Children.Add(first);body.Children.Add(last);
+        var statusText=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        IReadOnlyList<LibraryBook> added=[];
+        var create=new Button{Content="Create fileless records"};
+        create.Click+=(_,_)=>{
+            try{
+                int v=-1;if(!string.IsNullOrWhiteSpace(volume.Text)&&!int.TryParse(volume.Text,out v))throw new ArgumentException("Enter a whole volume.");
+                if(!int.TryParse(first.Text,out var a)||!int.TryParse(last.Text,out var b))throw new ArgumentException("Enter whole issue numbers.");
+                added=BundledScriptActions.NewFilelessSeries(library.Books,name.Text??"",v,a,b);
+                if(added.Count==0){statusText.Text="All issues already exist.";return;}
+                window.Close(true);
+            }catch(Exception ex){statusText.Text=ex.Message;}
+        };
+        body.Children.Add(create);body.Children.Add(statusText);window.Content=body;
+        if(!await window.ShowDialog<bool>(this))return;
+        RequireWritable();library.Books.AddRange(added);
+        try{Save();}catch{foreach(var book in added)library.Books.Remove(book);throw;}
+        savedLists.SelectedItem="All library books";search.Text="";filter.SelectedIndex=0;seriesFilter.SelectedIndex=0;publisherFilter.SelectedIndex=0;Refresh();
+        list.SelectedItems?.Clear();foreach(var book in added)list.SelectedItems?.Add(book);
+        status.Text=$"Created {added.Count} fileless records. Select one and use File > Link fileless comic.";
+    }
+    private async Task LinkFilelessComic()
+    {
+        RequireWritable();
+        var books=Selected();
+        if(books.Length!=1||!books[0].Path.StartsWith("unlinked:",StringComparison.Ordinal))throw new InvalidOperationException("Select one fileless record.");
+        var book=books[0];
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose comic file for "+book.Series+" #"+book.Number,AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Comic archives"){Patterns=new[]{"*.cbz","*.cbr","*.cb7","*.cbt","*.zip","*.rar","*.7z","*.tar","*.pdf"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+        RequireWritable();
+        string old=book.Path;string? error=book.ScanError;long? length=book.ScannedLength,ticks=book.ScannedWriteTicks;
+        LibraryMaintenance.ApplyRelocation(library,new Relocation(book.Id,old,path,null));
+        try{Save();}catch{book.Path=old;book.ScanError=error;book.ScannedLength=length;book.ScannedWriteTicks=ticks;throw;}
+        Refresh();status.Text="Linked existing file to record. No comic file changed.";
+    }
+    private async Task ExportCsv()
+    {
+        var targets=Selected();if(targets.Length==0)targets=library.Books.ToArray();
+        if(targets.Length==0)throw new InvalidOperationException("No comics to export.");
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title=$"Export {targets.Length:N0} comic records",SuggestedFileName="comic-list.csv",DefaultExtension="csv",FileTypeChoices=new[]{new FilePickerFileType("CSV"){Patterns=new[]{"*.csv"}}}});
+        if(file==null)return;string path=file.TryGetLocalPath()??throw new IOException("Choose a local file.");
+        RequireWritable();active=new CancellationTokenSource();
+        try{await Task.Run(()=>BundledScriptActions.ExportCsv(path,targets,active.Token),active.Token);status.Text=$"Exported {targets.Length:N0} comic records to CSV.";}
+        finally{active.Dispose();active=null;}
+    }
+    private async Task CommitProposed()
+    {
+        RequireWritable();var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics.");
+        var window=new Window{Title="Commit proposed filename metadata",Width=850,Height=580,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var panel=new StackPanel{Spacing=8};
+        panel.Children.Add(new TextBlock{Text="Use the original filename parser. Nonempty proposed fields can fill missing metadata or replace existing values. Review all changes first; archives stay untouched.",TextWrapping=TextWrapping.Wrap});
+        var overwrite=new CheckBox{Content="Overwrite existing nonempty metadata",IsChecked=false};panel.Children.Add(overwrite);
+        var preview=new ListBox();IReadOnlyList<DataPlan> plans=[];
+        var apply=new Button{Content="Apply reviewed changes",IsEnabled=false};
+        void Update(){plans=BundledScriptActions.Proposed(selected,overwrite.IsChecked==true);preview.ItemsSource=plans.SelectMany(p=>p.Changes.Select(c=>Path.GetFileName(p.Path)+" | "+c.Field+": "+c.Before+" → "+c.After)).ToArray();apply.IsEnabled=plans.Count>0;}
+        overwrite.IsCheckedChanged+=(_,_)=>Update();apply.Click+=(_,_)=>window.Close(true);panel.Children.Add(apply);
+        DockPanel.SetDock(panel,Dock.Top);dock.Children.Add(panel);dock.Children.Add(preview);window.Content=dock;Update();
+        if(!await window.ShowDialog<bool>(this))return;
+        RequireWritable();var result=DataManager.CommitBatch(library,plans,Save);Refresh();status.Text=$"Committed proposed metadata for {result.Updated} comics. Undo via Data Manager.";
+    }
     private async Task ManageData()
     {
         RequireWritable();
