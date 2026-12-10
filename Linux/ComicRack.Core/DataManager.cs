@@ -1,0 +1,115 @@
+using System.Text.RegularExpressions;
+
+namespace ComicRack.Linux.Core;
+
+public sealed class MetadataAction
+{
+    public string Field { get; set; } = "Publisher";
+    public string Operation { get; set; } = "Set";
+    public string Value { get; set; } = "";
+    public string Replacement { get; set; } = "";
+    public static readonly string[] Operations = ["Set","Set if empty","Clear","Copy field","Replace text","Regex replace","Append","Remove list item","Trim"];
+    public void Validate()
+    {
+        if(!MetadataFields.All.Contains(Field)||!Operations.Contains(Operation))throw new ArgumentException("Unknown metadata field or operation.");
+        if(Operation=="Copy field"&&!MetadataFields.All.Contains(Value))throw new ArgumentException("Copy field requires a valid source field name.");
+        if(Operation=="Replace text"&&Value.Length==0)throw new ArgumentException("Replacement search cannot be empty.");
+        if(Operation=="Regex replace")_=new Regex(Value,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+        if(Operation is "Set" or "Set if empty")MetadataFields.Validate(new Dictionary<string,string?>{{Field,Value}});
+    }
+    internal string? Evaluate(string? previous,Func<string,string?> get)
+    {
+        string old=previous??"";
+        return Operation switch {
+            "Set"=>Value,
+            "Set if empty"=>string.IsNullOrWhiteSpace(old)?Value:previous,
+            "Clear"=>null,
+            "Copy field"=>get(Value),
+            "Replace text"=>old.Replace(Value,Replacement,StringComparison.OrdinalIgnoreCase),
+            "Regex replace"=>Regex.Replace(old,Value,Replacement,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)),
+            "Append"=>Append(old,Value),
+            "Remove list item"=>string.Join(", ",Split(old).Where(x=>!x.Equals(Value.Trim(),StringComparison.OrdinalIgnoreCase))),
+            "Trim"=>old.Trim(),
+            _=>throw new ArgumentException("Unknown metadata operation.")
+        };
+    }
+    private static string[] Split(string value)=>value.Split(new[]{',',';'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+    private static string Append(string old,string value)=>string.Join(", ",Split(old).Concat(Split(value)).Distinct(StringComparer.OrdinalIgnoreCase));
+}
+public sealed class DataRuleSet
+{
+    public Guid Id { get; set; }=Guid.NewGuid();
+    public string Name { get; set; }="";
+    public bool MatchAny { get; set; }
+    public List<ComicRule> Conditions { get; set; }=new();
+    public List<MetadataAction> Actions { get; set; }=new();
+    public override string ToString()=>Name;
+    public void Validate()
+    {
+        if(string.IsNullOrWhiteSpace(Name)||Actions.Count==0)throw new ArgumentException("Name and at least one action required.");
+        foreach(var condition in Conditions)condition.Validate();
+        foreach(var action in Actions)action.Validate();
+    }
+}
+public sealed record FieldChange(string Field,string? Before,string? After,bool HadOverride,string? PreviousOverride);
+public sealed record DataPlan(Guid BookId,string Path,IReadOnlyList<FieldChange> Changes,string? Error=null);
+public static class DataManager
+{
+    public static IReadOnlyList<DataPlan> Preview(IEnumerable<LibraryBook> books,DataRuleSet rule,CancellationToken token=default)
+    {
+        rule.Validate();
+        var output=new List<DataPlan>();
+        foreach(var book in books.DistinctBy(x=>x.Id))
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if(rule.Conditions.Count>0&&!(rule.MatchAny?rule.Conditions.Any(c=>c.Matches(book)):rule.Conditions.All(c=>c.Matches(book))))continue;
+                var patch=new Dictionary<string,string?>();
+                string? Get(string field)=>patch.TryGetValue(field,out var val)?val:book.Field(field);
+                foreach(var action in rule.Actions)
+                {
+                    token.ThrowIfCancellationRequested();
+                    patch[action.Field]=action.Evaluate(Get(action.Field),Get);
+                }
+                var validated=MetadataFields.Validate(patch);
+                var changes=validated.Where(x=>!string.Equals(book.Field(x.Key),x.Value,StringComparison.Ordinal))
+                    .Select(x=>new FieldChange(x.Key,book.Field(x.Key),x.Value,book.LocalOverrides.ContainsKey(x.Key),book.LocalOverrides.GetValueOrDefault(x.Key))).ToArray();
+                if(changes.Length>0)output.Add(new(book.Id,book.Path,changes));
+            }
+            catch(OperationCanceledException){throw;}
+            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or NotSupportedException or RegexMatchTimeoutException)
+            {output.Add(new(book.Id,book.Path,[],ex.Message));}
+        }
+        return output;
+    }
+    public static void ApplyLocal(LibraryBook book,DataPlan plan)
+    {
+        Verify(book,plan,false);
+        book.ApplyFields(plan.Changes.ToDictionary(x=>x.Field,x=>x.After),local:true);
+    }
+    public static void UndoLocal(LibraryBook book,DataPlan plan)
+    {
+        Verify(book,plan,true);
+        foreach(var change in plan.Changes)
+        {
+            book.ApplyFields(new Dictionary<string,string?>{{change.Field,change.Before}},local:false);
+            if(change.HadOverride)book.LocalOverrides[change.Field]=change.PreviousOverride;
+            else book.LocalOverrides.Remove(change.Field);
+        }
+    }
+    private static void Verify(LibraryBook book,DataPlan plan,bool undo)
+    {
+        if(plan.Error!=null||book.Id!=plan.BookId||book.Path!=plan.Path)throw new InvalidOperationException("Plan is invalid or book changed.");
+        foreach(var change in plan.Changes)
+        {
+            string? expected=undo?change.After:change.Before;
+            if(!string.Equals(book.Field(change.Field),expected,StringComparison.Ordinal)&&
+                !(string.IsNullOrEmpty(book.Field(change.Field))&&string.IsNullOrEmpty(expected)))
+                throw new InvalidOperationException("Metadata changed since preview. Generate a new plan.");
+            bool had=book.LocalOverrides.TryGetValue(change.Field,out var prior);
+            if(undo?(!had||prior!=change.After):(had!=change.HadOverride||prior!=change.PreviousOverride))
+                throw new InvalidOperationException("Local override changed since preview.");
+        }
+    }
+}
