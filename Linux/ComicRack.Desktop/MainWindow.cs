@@ -596,64 +596,137 @@ public sealed class MainWindow : Window
     private async Task Scrape()
     {
         RequireWritable();
-        var books = Selected();
-        if (books.Length == 0) throw new InvalidOperationException("Select a run of comics.");
-        if (books.Select(x => x.Series).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+        var books=Selected();
+        if(books.Length==0)throw new InvalidOperationException("Select a run of comics.");
+        if(books.Select(x=>x.Series).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=1)
             throw new InvalidOperationException("Select comics from one series at a time.");
-        string keyPath = Path.Combine(Path.GetDirectoryName(libraryPath)!, "comicvine.key");
-        var key = new TextBox { Text = LocalApiKey.Load(keyPath), PasswordChar = '●', Watermark = "Comic Vine API key" };
-        var volume = new TextBox { Watermark = "Numeric Comic Vine volume ID" };
-        var remember = new CheckBox { Content = "Save key locally (owner-only file, not encrypted)", IsChecked = true };
-        var lookup = new Button { Content = "Look up selected issues" };
-        var dialog = new Window { Title = "Comic Vine — batch lookup", Width = 560, Height = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var form = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
-        form.Children.Add(new TextBlock { Text = "Select the exact Comic Vine volume for this run. Metadata matches by issue number; review before saving.", TextWrapping = TextWrapping.Wrap });
-        form.Children.Add(key); form.Children.Add(volume); form.Children.Add(remember); form.Children.Add(lookup);
-        dialog.Content = form; lookup.Click += (_, _) => dialog.Close(true);
-        if (!await dialog.ShowDialog<bool>(this)) return;
-        if (!int.TryParse(volume.Text, out int id) || id <= 0 || string.IsNullOrWhiteSpace(key.Text))
-            throw new ArgumentException("Enter an API key and numeric volume ID.");
+        string keyPath=Path.Combine(Path.GetDirectoryName(libraryPath)!,"comicvine.key");
+        var key=new TextBox{Text=LocalApiKey.Load(keyPath),PasswordChar='●',Watermark="Comic Vine API key"};
+        var query=new TextBox{Text=books[0].Series,Watermark="Series title to search"};
+        var volume=new TextBox{Watermark="Optional numeric volume ID (skip title search)"};
+        var remember=new CheckBox{Content="Remember key (owner-only plaintext file)",IsChecked=true};
+        var detailed=new CheckBox{Content="Fetch individual credits, characters and story arcs (one extra request per issue)",IsChecked=false};
+        var local=new CheckBox{Content="Save to library only (supports all formats; no archive changes)",IsChecked=true};
+        var fill=new CheckBox{Content="Only fill empty fields",IsChecked=false};
+        var lookup=new Button{Content="Find matching volume"};
+        var dialog=new Window{Title="Comic Vine — batch lookup",Width=650,Height=450,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        form.Children.Add(new TextBlock{Text="Search by series title, or enter an exact volume ID. Review the volume and issue matches before applying metadata.",TextWrapping=TextWrapping.Wrap});
+        foreach(Control control in new Control[]{key,query,volume,remember,detailed,local,fill,lookup})form.Children.Add(control);
+        dialog.Content=new ScrollViewer{Content=form};lookup.Click+=(_,_)=>dialog.Close(true);
+        if(!await dialog.ShowDialog<bool>(this))return;
+        if(string.IsNullOrWhiteSpace(key.Text))throw new ArgumentException("Enter an API key.");
+        string apiKey=key.Text;
+        int id=0;
+        if(!string.IsNullOrWhiteSpace(volume.Text)&&(!int.TryParse(volume.Text,out id)||id<=0))
+            throw new ArgumentException("Enter a valid numeric volume ID, or leave it blank.");
         RequireWritable();
-        if (remember.IsChecked == true) LocalApiKey.Save(keyPath, key.Text);
-        else if (File.Exists(keyPath)) File.Delete(keyPath);
-        active = new CancellationTokenSource();
-        int saved = 0, failed = 0;
+        if(remember.IsChecked==true)LocalApiKey.Save(keyPath,apiKey);
+        else if(File.Exists(keyPath))File.Delete(keyPath);
+        active=new CancellationTokenSource();
+        var token=active.Token;
+        var client=new ComicVineClient();
+        int saved=0,failed=0;var errors=new List<string>();
+        var successfulEmbedded=new List<LibraryBook>();
         try
         {
-            var issues = await new ComicVineClient().GetVolumeIssuesAsync(key.Text, id,
-                new Progress<int>(n => status.Text = $"Fetched {n} online issues…"), active.Token);
-            var matches = books.Select(book => (Book:book, Issue:ComicVineClient.Match(issues,book.Number))).ToArray();
-            var confirm = new Window { Title = "Review Comic Vine matches", Width = 750, Height = 520, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            var panel = new DockPanel { Margin = new Thickness(12) };
-            var commit = new Button { Content = "Save matched metadata with backups" };
-            commit.Click += (_, _) => confirm.Close(true);
-            DockPanel.SetDock(commit, Dock.Bottom); panel.Children.Add(commit);
-            var header = new TextBlock { Text = $"{matches.Count(x => x.Issue != null)} of {books.Length} matched. Verify the volume and titles before applying.", TextWrapping = TextWrapping.Wrap };
-            DockPanel.SetDock(header, Dock.Top); panel.Children.Add(header);
-            panel.Children.Add(new ListBox { ItemsSource = matches.Select(m => $"#{m.Book.Number} — {m.Book.Title} → " +
-                (m.Issue == null ? "No unique match" : m.Issue.Title + " (" + m.Issue.Date + ")")).ToArray() });
-            confirm.Content = panel;
-            if (!await confirm.ShowDialog<bool>(this)) return;
-            foreach (var match in matches.Where(x => x.Issue != null))
+            OnlineVolume? chosen=null;
+            if(id==0)
             {
-                active.Token.ThrowIfCancellationRequested();
+                status.Text="Searching Comic Vine volumes…";
+                var volumes=await client.SearchVolumesAsync(apiKey,query.Text??"",token);
+                if(volumes.Count==0)throw new InvalidOperationException("No matching volumes. Try a different series title.");
+                var picker=new Window{Title="Select the exact series volume",Width=800,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var choices=new ListBox{ItemsSource=volumes};
+                var panel=new DockPanel{Margin=new Thickness(12)};
+                var choose=new Button{Content="Use selected volume",IsEnabled=false};
+                choices.SelectionChanged+=(_,_)=>choose.IsEnabled=choices.SelectedItem is OnlineVolume;
+                choose.Click+=(_,_)=>picker.Close(choices.SelectedItem as OnlineVolume);
+                DockPanel.SetDock(choose,Dock.Bottom);panel.Children.Add(choose);panel.Children.Add(choices);picker.Content=panel;
+                chosen=await picker.ShowDialog<OnlineVolume?>(this);
+                if(chosen==null)return;
+                id=chosen.Id;
+            }
+            var issues=await client.GetVolumeIssuesAsync(apiKey,id,new Progress<int>(n=>status.Text=$"Fetched {n} online issues…"),token);
+            var matches=new List<(LibraryBook Book,OnlineIssue Issue,Dictionary<string,string?> Patch)>();
+            var reviewLines=new List<string>();
+            var detailsCache=new Dictionary<int,OnlineIssue>();
+            foreach(var book in books)
+            {
+                token.ThrowIfCancellationRequested();
+                var issue=ComicVineClient.Match(issues,book.Number);
+                if(issue==null){reviewLines.Add($"#{book.Number} — No unique online match");continue;}
+                if(detailed.IsChecked==true&&issue.Id>0)
+                {
+                    try{
+                        if(!detailsCache.TryGetValue(issue.Id,out var detail)){
+                            status.Text=$"Fetching credits for #{book.Number} ({detailsCache.Count+1})…";
+                            detail=await client.GetIssueDetailsAsync(apiKey,issue.Id,token);
+                            detailsCache[issue.Id]=detail;
+                        }
+                        if(ComicVineClient.NormalizeIssue(detail.Number)!=ComicVineClient.NormalizeIssue(issue.Number))
+                            throw new IOException("Issue number changed between responses.");
+                        issue=detail;
+                    }catch(OperationCanceledException){throw;}
+                    catch(Exception ex){errors.Add($"#{book.Number}: credits unavailable ({ex.Message})");}
+                }
+                var patch=ComicVineClient.Patch(issue);
+                // Retain local issue numbering and series identity; selected volume supplies publisher only.
+                patch.Remove("Series");
+                if(chosen!=null&&!string.IsNullOrWhiteSpace(chosen.Publisher))patch["Publisher"]=chosen.Publisher;
+                if(fill.IsChecked==true)
+                    foreach(string field in patch.Keys.Where(k=>!string.IsNullOrWhiteSpace(book.Field(k))).ToArray())patch.Remove(field);
+                patch=MetadataFields.Validate(patch);
+                foreach(string field in patch.Keys.Where(k=>string.Equals(book.Field(k),patch[k],StringComparison.Ordinal)).ToArray())patch.Remove(field);
+                if(patch.Count>0)matches.Add((book,issue,patch));
+                reviewLines.Add($"#{book.Number} — {issue.Title} ({issue.Date}) — {patch.Count} changed fields");
+            }
+            var confirm=new Window{Title="Review Comic Vine matches",Width=900,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dock=new DockPanel{Margin=new Thickness(12)};
+            var header=new TextBlock{Text=$"Volume {id}: {matches.Count} of {books.Length} comics have metadata changes. {errors.Count} detail warnings. Verify the volume and choose the fields to apply.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+            var fields=new WrapPanel{Orientation=Orientation.Horizontal};
+            var enabled=matches.SelectMany(x=>x.Patch.Keys).Distinct().Order().ToDictionary(k=>k,k=>new CheckBox{Content=k,IsChecked=true,Margin=new Thickness(4)});
+            foreach(var check in enabled.Values)fields.Children.Add(check);
+            var bottom=new StackPanel{Spacing=8};
+            bottom.Children.Add(new ScrollViewer{Content=fields,MaxHeight=120});
+            var commit=new Button{Content=local.IsChecked==true?"Save selected fields to library":"Write selected fields to ZIP archives with backups",IsEnabled=matches.Count>0};
+            commit.Click+=(_,_)=>confirm.Close(true);bottom.Children.Add(commit);
+            DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);
+            dock.Children.Add(new ListBox{ItemsSource=reviewLines.Concat(errors).ToArray()});confirm.Content=dock;
+            if(!await confirm.ShowDialog<bool>(this))return;
+            foreach(var match in matches)
+            {
+                token.ThrowIfCancellationRequested();
+                var patch=match.Patch.Where(x=>enabled[x.Key].IsChecked==true).ToDictionary(x=>x.Key,x=>x.Value);
+                if(patch.Count==0)continue;
                 try
                 {
-                    var patch = ComicVineClient.Patch(match.Issue!);
-                    await Task.Run(() => ZipMetadataWriter.Edit(match.Book.Path, patch, true, active.Token), active.Token);
+                    if(local.IsChecked==true)match.Book.ApplyFields(patch,local:true);
+                    else
+                    {
+                        await Task.Run(()=>ZipMetadataWriter.Edit(match.Book.Path,patch,true,token),token);
+                        foreach(string field in patch.Keys)match.Book.LocalOverrides.Remove(field);
+                        match.Book.ApplyFields(patch,local:false);
+                        successfulEmbedded.Add(match.Book);
+                    }
                     saved++;
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception) { failed++; }
-                status.Text = $"Comic Vine: {saved} saved, {failed} failed";
+                catch(OperationCanceledException){throw;}
+                catch(Exception ex){failed++;errors.Add(Path.GetFileName(match.Book.Path)+": "+ex.Message);}
+                status.Text=$"Comic Vine: {saved} saved, {failed} failed";
             }
         }
         finally
         {
-            try { library.Merge(await Task.Run(() => books.Select(x => LocalLibrary.Inspect(x.Path)).ToList())); Save(); }
-            finally { active.Dispose(); active = null; Refresh(); }
+            try
+            {
+                if(successfulEmbedded.Count>0)library.Merge(await Task.Run(()=>successfulEmbedded.Select(b=>LocalLibrary.Inspect(b.Path)).ToList()));
+                if(saved>0)Save();
+            }
+            finally{active.Dispose();active=null;Refresh();}
         }
-        status.Text = $"Comic Vine: {saved} saved, {failed} failed; {books.Length-saved-failed} skipped.";
+        status.Text=$"Comic Vine: {saved} saved, {failed} failed, {books.Length-saved-failed} unchanged/skipped. "+string.Join(" | ",errors.Take(3));
     }
 
     private Task Mark(bool value)
