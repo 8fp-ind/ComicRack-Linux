@@ -110,6 +110,17 @@ public sealed class ComicInfoDocument
         }
     }
 
+    public void UpdateImageGeometry(int index,int width,int height,int size)
+    {
+        if(index<0||width<=0||height<=0||size<=0)throw new ArgumentException("Invalid transformed image geometry.");
+        var page=Root.Element("Pages")?.Elements("Page").SingleOrDefault(p=>(int?)p.Attribute("Image")==index)
+            ??throw new InvalidDataException("Missing remapped page record.");
+        page.SetAttributeValue("ImageWidth",width);page.SetAttributeValue("ImageHeight",height);
+        page.SetAttributeValue("ImageSize",size);page.SetAttributeValue("DoublePage",width>height?"True":"False");
+        // Original image keys and rotation metadata do not describe the new pixels.
+        page.SetAttributeValue("Key",null);page.SetAttributeValue("Rotation",null);
+    }
+
     public void Write(Stream output) => document.Save(output, SaveOptions.DisableFormatting);
 }
 
