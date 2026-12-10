@@ -133,7 +133,7 @@ public static class LegacyDataManagerImport
     private static MetadataAction Action(XElement e)
     {
         var (field,modifier,value,custom)=Parameter(e);
-        var action=new MetadataAction{Field=field,Value=value,LegacyModifier=modifier};
+        var action=new MetadataAction{Field=field,Value=value,LegacyModifier=modifier,CustomValueName=custom};
         action.Validate();return action;
     }
 }
