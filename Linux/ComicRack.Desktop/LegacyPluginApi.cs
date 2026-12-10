@@ -17,6 +17,40 @@ namespace cYo.Projects.ComicRack.Plugins
     public interface IDotNetCommand {}
     public interface IBooks : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface ICreateBookList : IDotNetCommand { int PCount {get;set;} IEnumerable<ComicBook> Execute(ComicBook[] books,string a,string b); }
+    // Native source port: no Windows Forms control or GDI+ object is instantiated.
+    public abstract class UIControl
+    {
+        private readonly List<PluginPanelRow> rows=new();
+        public abstract void ShowInfo(ComicBook[] books);
+        public void Clear()=>rows.Clear();
+        public void AddHeading(string text)=>Add("Heading","",text);
+        public void AddText(string text)=>Add("Text","",text);
+        public void AddField(string label,string value)=>Add("Field",label,value);
+        public void AddLink(string label,string url)=>Add("Link",label,url);
+        private void Add(string kind,string label,string value){
+            if(rows.Count>=200)throw new InvalidOperationException("Panel row limit reached.");
+            rows.Add(new(kind,label,value));
+        }
+        internal IReadOnlyList<PluginPanelRow> Snapshot()=>PluginVisuals.ValidatePanel(rows);
+    }
+    public interface IComicInfoUI : IDotNetCommand { UIControl Execute(); }
+    public interface IQuickOpenUI : IDotNetCommand { UIControl Execute(); }
+    public sealed class OverlayCanvas
+    {
+        private readonly List<PluginOverlayMark> marks=new();
+        public void FillRectangle(string color,int x,int y,int width,int height)=>Add(new("FillRectangle",x,y,width,height,color));
+        public void DrawRectangle(string color,int x,int y,int width,int height)=>Add(new("DrawRectangle",x,y,width,height,color));
+        public void DrawText(string color,string text,int x,int y,int fontSize=12)=>Add(new("DrawText",x,y,0,0,color,text,fontSize));
+        private void Add(PluginOverlayMark mark){
+            if(marks.Count>=100)throw new InvalidOperationException("Overlay drawing limit reached.");
+            marks.Add(mark);
+        }
+        internal List<PluginOverlayMark> Snapshot()=>marks.ToList();
+    }
+    public interface IDrawThumbnailOverlay : IDotNetCommand
+    {
+        void Execute(ComicBook book,OverlayCanvas graphics,PluginOverlayRect bounds,int flags);
+    }
     public interface IReaderResized : IDotNetCommand { void Execute(int width,int height); }
     public sealed class LegacyComicDisplay { public bool TwoPageDisplay {get;set;} }
     public interface IParseComicPath : IDotNetCommand { void Execute(string path,ComicNameInfo proposed); }
