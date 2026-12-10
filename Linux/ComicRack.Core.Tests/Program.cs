@@ -584,6 +584,25 @@ try
     }
     using(var reopened=LibrarySession.Open(sessionPath))Check(true,"Library session lock released on close");
 
+    string exportedPresets=Path.Combine(directory,"presets.json");
+    DataPresetExchange.Export(exportedPresets,new[]{preset});
+    var importedPresets=DataPresetExchange.Import(exportedPresets);
+    Check(importedPresets.Count==1&&importedPresets[0].Id!=preset.Id&&importedPresets[0].Name==preset.Name&&importedPresets[0].Actions.Count==preset.Actions.Count,"Portable Data Manager presets roundtrip with new ID");
+    string packagePath=Path.Combine(directory,"legacy.crplugin");
+    using(var package=ZipFile.Open(packagePath,ZipArchiveMode.Create)){
+        using(var writer=new StreamWriter(package.CreateEntry("package.ini").Open()))writer.Write("Name=Fixture Plugin");
+        using(var writer=new StreamWriter(package.CreateEntry("scripts/metadata.py").Open()))writer.Write("#@Name Fixture command\n#@Hook Books\ndef update(books):\n    pass\n");
+    }
+    string pluginRoot=Path.Combine(directory,"installed-plugins");
+    var installed=PluginPackages.Install(packagePath,pluginRoot);
+    Check(installed.Name=="Fixture Plugin"&&installed.Commands.Single().Supported&&PluginPackages.List(pluginRoot).Count==1,"Install and discover annotated .crplugin package");
+    string unsafePlugin=Path.Combine(directory,"unsafe.crplugin");
+    using(var package=ZipFile.Open(unsafePlugin,ZipArchiveMode.Create))
+    using(var writer=new StreamWriter(package.CreateEntry("../escape.py").Open()))writer.Write("not executed");
+    bool blockedPlugin=false;
+    try{PluginPackages.Install(unsafePlugin,pluginRoot);}catch(InvalidDataException){blockedPlugin=true;}
+    Check(blockedPlugin&&PluginPackages.List(pluginRoot).Count==1&&!Directory.EnumerateDirectories(pluginRoot,".pending-*").Any(),"Reject path traversal and clean failed package staging");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
