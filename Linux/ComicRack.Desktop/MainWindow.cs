@@ -18,6 +18,7 @@ public sealed class MainWindow : Window
     private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=220};
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private bool restoringSelection;
+    private bool detailsDeferred;
     private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count" }, SelectedIndex = 0 };
     private readonly ComboBox seriesFilter = new();
     private readonly ComboBox publisherFilter = new();
@@ -123,7 +124,7 @@ public sealed class MainWindow : Window
         search.TextChanged+=(_,_)=>{searchDelay.Stop();searchDelay.Start();};
         Closed+=(_,_)=>searchDelay.Stop();
         filter.SelectionChanged += (_, _) => Refresh();
-        list.SelectionChanged += (_, _) => {if(!restoringSelection)ShowDetails();};
+        list.SelectionChanged += (_, _) => {if(!restoringSelection&&!detailsDeferred){detailsDeferred=true;Dispatcher.UIThread.Post(()=>{detailsDeferred=false;ShowDetails();},DispatcherPriority.Background);}};
         list.DoubleTapped += async (_, _) => await Guard(Read);
         var bookMenu=new ContextMenu();
         bookMenu.Items.Add(Item("Read comic",Read));
