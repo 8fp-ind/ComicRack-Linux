@@ -13,8 +13,10 @@ public static class ComicArchive
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".avif", ".heif", ".heic", ".jxl", ".jp2" };
 
-    public static IReadOnlyList<ComicPage> ListPages(string path)
+    public static IReadOnlyList<ComicPage> ListPages(string path, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
+        if (ArchiveDetector.DetectFile(path) == ArchiveFormat.Pdf) return PdfComic.ListPages(path,token);
         using var archive = ArchiveFactory.OpenArchive(path);
         return archive.Entries.Select((entry, index) => (entry, index))
             .Where(x => !x.entry.IsDirectory && x.entry.Key != null &&
@@ -27,6 +29,8 @@ public static class ComicArchive
 
     public static byte[] ReadPage(string path, ComicPage page, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (ArchiveDetector.DetectFile(path) == ArchiveFormat.Pdf) return PdfComic.Render(path,page.EntryIndex,cancellationToken);
         using var archive = ArchiveFactory.OpenArchive(path);
         var entry = archive.Entries.ElementAt(page.EntryIndex);
         if (entry.IsDirectory || entry.Key != page.Name || entry.Size != page.Size)
@@ -39,6 +43,14 @@ public static class ComicArchive
 
     public static ComicInfoDocument? ReadMetadata(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (ArchiveDetector.DetectFile(path) == ArchiveFormat.Pdf)
+        {
+            var pages=PdfComic.ListPages(path,cancellationToken);
+            var info=ComicInfoDocument.Empty();
+            info.Set("PageCount",pages.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return info;
+        }
         using var archive = ArchiveFactory.OpenArchive(path);
         var matches = archive.Entries.Where(e => !e.IsDirectory && 
             string.Equals(e.Key, "ComicInfo.xml", StringComparison.OrdinalIgnoreCase)).ToArray();
