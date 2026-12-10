@@ -644,7 +644,8 @@ try
     var largeLoaded = LibraryRecovery.ReadValidated(libraryFile);long loadMs=scaleTimer.ElapsedMilliseconds;scaleTimer.Restart();
     Check(largeLoaded.Books.Count == 50000 && largeLoaded.Search("Series 123", "Unread").Count() == 50, "50,000 synthetic records: persist and filter");
     long filterMs=scaleTimer.ElapsedMilliseconds;scaleTimer.Restart();
-    Check(LocalLibrary.SortDefault(largeLoaded.Filter("","All")).Count()==50000,"50,000 record default sorting");
+    var sortedLarge=LocalLibrary.SortDefault(largeLoaded.Filter("","All")).ToArray();
+    Check(sortedLarge.Length==50000&&sortedLarge[0].Series=="Series 0"&&sortedLarge[0].Number=="0"&&sortedLarge[2].Number=="2","50,000 record default sorting");
     long sortMs=scaleTimer.ElapsedMilliseconds;
     Console.WriteLine($"50,000 synthetic record timings: merge={buildMs}ms; save={saveMs}ms; validated load={loadMs}ms; query={filterMs}ms; sort={sortMs}ms; database bytes={new FileInfo(libraryFile).Length}");
 
