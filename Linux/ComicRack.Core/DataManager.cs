@@ -51,6 +51,8 @@ public sealed class DataRuleSet
     public void Validate(int depth=0)
     {
         if(depth>16)throw new ArgumentException("Data Manager profile nesting exceeds limit.");
+        if(Conditions==null||Actions==null||Conditions.Count>500||Actions.Count>500||Steps?.Count>500||Conditions.Any(c=>c==null)||Actions.Any(a=>a==null)||Steps?.Any(s=>s==null)==true)
+            throw new ArgumentException("Invalid or oversized Data Manager rule collection.");
         if(string.IsNullOrWhiteSpace(Name)||(Actions.Count==0&&(Steps==null||Steps.Count==0)))throw new ArgumentException("Name and at least one action required.");
         foreach(var condition in Conditions)condition.Validate();
         foreach(var action in Actions)action.Validate();
