@@ -68,7 +68,8 @@ public static class PageExport
 
     public static void ExportImage(string source,ComicPage page,string destination,CancellationToken token=default,Func<byte[],TransformedPage>? transform=null)
     {
-        destination=Path.GetFullPath(destination);CheckDestination(destination);
+        source=Path.GetFullPath(source);destination=Path.GetFullPath(destination);CheckDestination(destination);
+        var original=new FileInfo(source);long length=original.Length,ticks=original.LastWriteTimeUtc.Ticks;
         string expected=transform!=null||ArchiveDetector.DetectFile(source)==ArchiveFormat.Pdf?".png":Path.GetExtension(page.Name);
         if(!Path.GetExtension(destination).Equals(expected,StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Use the original image extension "+expected+".");
@@ -78,6 +79,8 @@ public static class PageExport
             if(transform!=null)bytes=transform(bytes).Bytes;
             if(bytes.Length>128L*1024*1024)throw new InvalidDataException("Page exceeds output size limit.");
             using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(bytes);stream.Flush(true);}
+            original.Refresh();
+            if(original.Length!=length||original.LastWriteTimeUtc.Ticks!=ticks)throw new IOException("Source changed during export.");
             token.ThrowIfCancellationRequested();File.Move(temp,destination,false);
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
