@@ -13,10 +13,34 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length==3&&args[0]=="--csharp-worker")return CSharpScriptWorker.Execute(args[1],args[2]);
+        if(args.Contains("--smoke-csharp"))return SmokeCSharp().GetAwaiter().GetResult();
         if(args.Contains("--smoke-cache"))return SmokeCache();
         if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    private static async Task<int> SmokeCSharp()
+    {
+        string directory=Directory.CreateTempSubdirectory("comicrack-csharp-test-").FullName;
+        try{
+            string script=Path.Combine(directory,"fixture.cs");
+            File.WriteAllText(script,"using ComicRack.Linux.Desktop; public static class Fixture { public static void Update(ScriptComicBook[] books) { foreach(var book in books) { book.Publisher = \"CSharp Publisher\"; book.Year = 2024; } } }");
+            var book=new LibraryBook{Series="Fixture",Publisher="Original",Year="2000"};
+            var library=new LocalLibrary{Books=new(){book}};
+            var request=ScriptPlans.Snapshot(new ScriptCommand(script,"Update","Fixture","Books",""),new[]{book});
+            var output=await ScriptWorker.RunAsync(request);
+            var plans=ScriptPlans.Preview(request,output,new[]{book});
+            if(book.Publisher!="Original"||plans.Single().Changes.Count!=2)throw new InvalidOperationException("C# preview failed.");
+            if(DataManager.CommitBatch(library,plans,()=>{}).Updated!=1||book.Publisher!="CSharp Publisher"||book.Year!="2024")throw new InvalidOperationException("C# apply failed.");
+            if(DataManager.UndoBatch(library,()=>{}).Updated!=1||book.Publisher!="Original"||book.Year!="2000")throw new InvalidOperationException("C# undo failed.");
+            File.WriteAllText(script,"invalid C# source");
+            bool blocked=false;
+            try{await ScriptWorker.RunAsync(request);}catch(InvalidOperationException){blocked=true;}
+            if(!blocked)throw new InvalidOperationException("Invalid C# source was accepted.");
+            Console.WriteLine("Native C# compilation, worker, preview, apply, undo and compiler errors passed.");return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        finally{Directory.Delete(directory,true);}
     }
     private static int SmokeCache()
     {
