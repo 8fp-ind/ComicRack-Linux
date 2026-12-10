@@ -1059,7 +1059,7 @@ public sealed class MainWindow : Window
         RequireWritable();
         var selected=Selected();
 
-        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {Title="Select a trusted ComicRack Python script",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Python"){Patterns=new[]{"*.py"}}}});
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {Title="Select a trusted ComicRack Python script or XML command definition",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Python or original XML commands"){Patterns=new[]{"*.py","*.xml"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local script.");
         var commands=PluginCatalog.Discover(path);
@@ -1177,7 +1177,7 @@ public sealed class MainWindow : Window
         var name=new TextBox{Text=existing?.Name??command.Name,Watermark="List name"};
         var a=new TextBox{Text=existing?.ScriptSource?.ParameterA??"",Watermark="First parameter"};
         var b=new TextBox{Text=existing?.ScriptSource?.ParameterB??"",Watermark="Second parameter"};
-        form.Children.Add(new TextBlock{Text=command.Path,TextWrapping=TextWrapping.Wrap});form.Children.Add(name);form.Children.Add(a);form.Children.Add(b);
+        form.Children.Add(new TextBlock{Text=command.Path,TextWrapping=TextWrapping.Wrap});form.Children.Add(name);a.IsVisible=command.ParameterCount>0;b.IsVisible=command.ParameterCount>1;form.Children.Add(a);form.Children.Add(b);
         var run=new Button{Content="Run trusted list command"};run.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))window.Close(true);};
         form.Children.Add(run);window.Content=form;
         if(!await window.ShowDialog<bool>(this))return;
