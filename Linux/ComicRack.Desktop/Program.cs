@@ -44,11 +44,13 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
                     void IEditor.Execute(ComicBook[] books) { books[0].Title="Editor hook"; }
+                    public int PCount {get;set;}=2;
+                    System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
                         foreach(var book in books) { book.Publisher = Helper.Name; book.Number = book.ShadowNumber + "A"; }
                     }
@@ -70,6 +72,12 @@ internal static class Program
                 if(book.Title!=hook+" hook"||(hook=="Library"&&book.Field("BlackAndWhite")!="Yes"))throw new InvalidOperationException("C# explicit hook dispatch failed: "+hook);
                 DataManager.UndoBatch(library,()=>{});
             }
+            var listBook=new LibraryBook{Series="Fixture second",Number="2",Path="/fixture/second.cbz"};
+            var omitted=new LibraryBook{Series="Other",Number="3",Path="/fixture/third.cbz"};
+            var listTargets=new[]{book,listBook,omitted};
+            var listRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","CreateBookList",""),listTargets) with {ParameterA="Fixture",ParameterB="3"};
+            var listIds=ScriptPlans.ValidateList(listRequest,await ScriptWorker.RunListAsync(listRequest),listTargets);
+            if(!listIds.SequenceEqual(new[]{listBook.Id,book.Id}))throw new InvalidOperationException("Original C# list hook order or parameters failed.");
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -203,7 +211,14 @@ internal static class Program
             bool unsupportedWrite=false;
             try{await ScriptWorker.RunAsync(ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),new[]{book}));}catch(InvalidOperationException){unsupportedWrite=true;}
             if(!unsupportedWrite)throw new InvalidOperationException("Unsupported reading-state write was silently ignored.");
-            Console.WriteLine("Legacy Python 2 Books, Library and Editor discovery, scoped host queries, preview and undo passed.");return 0;
+            File.WriteAllText(scopes,"#@Name Generated list\n#@Hook CreateBookList\n#@PCount 2\ndef run(books,a,b):\n    return [x for x in reversed(books) if x.ShadowSeries.startswith(a) and x.Number != b]\n");
+            var second=new LibraryBook{Series="Fixture Two",Number="2",Path="/fixture/two.cbz"};
+            var unrelated=new LibraryBook{Series="Other",Number="3",Path="/fixture/three.cbz"};
+            var listTargets=new[]{book,second,unrelated};
+            var listRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),listTargets) with {ParameterA="Fixture",ParameterB="3"};
+            var listIds=ScriptPlans.ValidateList(listRequest,await ScriptWorker.RunListAsync(listRequest),listTargets);
+            if(!listIds.SequenceEqual(new[]{second.Id,book.Id}))throw new InvalidOperationException("Python list hook order or parameters failed.");
+            Console.WriteLine("Legacy Python metadata and CreateBookList hooks, scoped host queries, preview and undo passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
