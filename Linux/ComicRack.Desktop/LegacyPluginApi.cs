@@ -11,6 +11,23 @@ namespace cYo.Projects.ComicRack.Engine
         public new MangaYesNo Manga {get=>Enum.TryParse<MangaYesNo>(base.Manga,out var v)?v:MangaYesNo.Unknown;set=>base.Manga=value.ToString();}
     }
 }
+namespace cYo.Projects.ComicRack.Plugins.Automation
+{
+    using cYo.Projects.ComicRack.Engine;
+    public interface IApplication
+    {
+        string ProductVersion {get;}
+        IEnumerable<ComicBook> GetLibraryBooks();
+        ComicBook AddNewBook(bool showDialog);
+        ComicBook? GetBook(string file);
+        IDictionary<string,string> GetComicFields();
+        string ReadInternet(string url);
+    }
+}
+namespace cYo.Projects.ComicRack.Engine.Display
+{
+    public interface IComicDisplay { bool TwoPageDisplay {get;set;} }
+}
 namespace cYo.Projects.ComicRack.Plugins
 {
     using cYo.Projects.ComicRack.Engine;
@@ -52,7 +69,7 @@ namespace cYo.Projects.ComicRack.Plugins
         void Execute(ComicBook book,OverlayCanvas graphics,PluginOverlayRect bounds,int flags);
     }
     public interface IReaderResized : IDotNetCommand { void Execute(int width,int height); }
-    public sealed class LegacyComicDisplay { public bool TwoPageDisplay {get;set;} }
+    public sealed class LegacyComicDisplay : cYo.Projects.ComicRack.Engine.Display.IComicDisplay { public bool TwoPageDisplay {get;set;} }
     public interface IParseComicPath : IDotNetCommand { void Execute(string path,ComicNameInfo proposed); }
     public interface ISearch : IDotNetCommand { Dictionary<string,string> Execute(string hint,string text,int limit); }
     public interface IComicInfoHtml : IDotNetCommand { string Execute(ComicBook[] books); }
@@ -64,13 +81,15 @@ namespace cYo.Projects.ComicRack.Plugins
     public interface IBookOpened : IDotNetCommand { void Execute(ComicBook book); }
     public interface ILibrary : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface IEditor : IDotNetCommand { void Execute(ComicBook[] books); }
-    public interface IPluginEnvironment
+    public interface IPluginConfig { IEnumerable<string> LibraryPaths {get;} }
+    public interface IPluginEnvironment : IPluginConfig,ICloneable
     {
-        LegacyApplication App {get;}
-        LegacyComicDisplay ComicDisplay {get;}
+        Automation.IApplication App {get;}
+        cYo.Projects.ComicRack.Engine.Display.IComicDisplay ComicDisplay {get;}
+        string CommandPath {get;set;}
         string Localize(string resourceKey,string elementKey,string text);
     }
-    public sealed class LegacyApplication(ComicBook[] books,string hook,List<ScriptBook> records)
+    public sealed class LegacyApplication(ComicBook[] books,string hook,List<ScriptBook> records):Automation.IApplication
     {
         private readonly List<ComicBook> created=new();
         public ComicBook AddNewBook(bool showDialog=false)
@@ -80,15 +99,19 @@ namespace cYo.Projects.ComicRack.Plugins
             var id=Guid.NewGuid();var record=new ScriptBook(id,"unlinked:"+id,MetadataFields.All.ToDictionary(f=>f,f=>(string?)null));
             records.Add(record);var book=new ComicBook(record);created.Add(book);return book;
         }
+        public string ReadInternet(string url)=>PluginHostNetwork.Read(url);
         public string ProductVersion=>"0.1.0-linux-preview";
         public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList" or "NewBooks"?books.Concat(created):throw new NotSupportedException("Full library snapshot is available only for Library commands.");
         public ComicBook? GetBook(string path)=>books.FirstOrDefault(b=>b.FilePath==path);
         public IDictionary<string,string> GetComicFields()=>MetadataFields.All.ToDictionary(f=>f,f=>f);
     }
-    internal sealed class LegacyEnvironment(ComicBook[] books,string hook,List<ScriptBook> records):IPluginEnvironment
+    internal sealed class LegacyEnvironment(ComicBook[] books,string hook,List<ScriptBook> records,string commandPath,string[]? paths):IPluginEnvironment
     {
-        public LegacyApplication App {get;}=new(books,hook,records);
-        public LegacyComicDisplay ComicDisplay {get;}=new();
+        public Automation.IApplication App {get;}=new LegacyApplication(books,hook,records);
+        public cYo.Projects.ComicRack.Engine.Display.IComicDisplay ComicDisplay {get;}=new LegacyComicDisplay();
+        public string CommandPath {get;set;}=commandPath;
+        public IEnumerable<string> LibraryPaths {get;}=paths??[];
+        public object Clone()=>MemberwiseClone();
         public string Localize(string resourceKey,string elementKey,string text)=>text;
     }
     public abstract class DotNetPlugin
