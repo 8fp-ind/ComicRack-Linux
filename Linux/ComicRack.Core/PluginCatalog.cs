@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public sealed record ScriptCommand(string Path,string Method,string Name,string Hook,string Description)
 {
-    public bool Supported=>Hook is "Books" or "Library" or "Editor";
+    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList";
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
 }
 public static class PluginCatalog
@@ -34,16 +34,26 @@ public static class PluginCatalog
     }
 }
 public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books");
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="");
 public static class ScriptPlans
 {
     public static ScriptInput Snapshot(ScriptCommand command,IEnumerable<LibraryBook> books)
     {
-        if(!command.Supported)throw new NotSupportedException("Only explicit Books, Library and Editor hooks are supported.");
+        if(!command.Supported)throw new NotSupportedException("Only explicit Books, Library, Editor and CreateBookList hooks are supported.");
         var targets=books.DistinctBy(b=>b.Id).ToArray();
         if(targets.Length==0||command.Hook=="Editor"&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
             MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize)).ToList(),command.Hook);
+    }
+    public static IReadOnlyList<Guid> ValidateList(ScriptInput request,IEnumerable<Guid> ids,IEnumerable<LibraryBook> current)
+    {
+        if(request.Hook!="CreateBookList")throw new ArgumentException("Not a list command.");
+        var original=request.Books.Select(b=>b.Id).ToHashSet();
+        var available=current.Select(b=>b.Id).ToHashSet();
+        var result=ids.Take(original.Count+1).ToArray();
+        if(result.Length>original.Count||result.Distinct().Count()!=result.Length||result.Any(id=>!original.Contains(id)||!available.Contains(id)))
+            throw new InvalidDataException("Script list returned duplicate, unknown or missing records.");
+        return result;
     }
     public static IReadOnlyList<DataPlan> Preview(ScriptInput input,IEnumerable<ScriptBook> result,IEnumerable<LibraryBook> books)
     {
