@@ -15,6 +15,10 @@ internal static class ScriptWorker
     }
     public static Task<IReadOnlyList<ScriptBook>> RunAsync(ScriptInput request,CancellationToken token=default)=>Run<ScriptBook>(request,token);
     public static Task<IReadOnlyList<Guid>> RunListAsync(ScriptInput request,CancellationToken token=default)=>Run<Guid>(request,token);
+    public static async Task<bool> RunEventAsync(ScriptInput request,CancellationToken token=default)
+    {
+        var result=await Run<bool>(request,token);return result.Count==1?result[0]:throw new InvalidDataException("Invalid plugin event result.");
+    }
     private static async Task<IReadOnlyList<T>> Run<T>(ScriptInput request,CancellationToken token)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
