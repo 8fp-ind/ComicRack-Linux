@@ -36,7 +36,7 @@ internal static class ScriptWorker
         try{
             string input=Path.Combine(dir,"input.json"),output=Path.Combine(dir,"output.json");
             await File.WriteAllTextAsync(input,JsonSerializer.Serialize(request),token);
-            bool csharp=request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)||request.ScriptPath.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
+            bool csharp=request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)||request.ScriptPath.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase)||request.ScriptPath.EndsWith(".dll",StringComparison.OrdinalIgnoreCase);
             string executable=csharp?(Environment.ProcessPath??throw new InvalidOperationException("Cannot locate desktop executable.")):Path.Combine(AppContext.BaseDirectory,"legacy-worker","ComicRack.LegacyWorker");
             if(!File.Exists(executable))throw new FileNotFoundException("The script worker is not installed. Install the complete package.",executable);
             var info=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=dir};
