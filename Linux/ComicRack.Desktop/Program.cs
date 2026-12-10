@@ -375,20 +375,23 @@ public sealed class App : Application
                 });
                 base.OnFrameworkInitializationCompleted();return;
             }
-            if(desktop.Args?.Contains("--smoke-covers")==true)
+            if(desktop.Args?.Contains("--smoke-covers")==true||desktop.Args?.Contains("--smoke-plugin-visuals")==true)
             {
                 string temporary=Directory.CreateTempSubdirectory("comicrack-cover-smoke-").FullName;
                 string path=Path.Combine(temporary,"fixture.cbz");
                 using(var archive=ZipFile.Open(path,ZipArchiveMode.Create))
                 using(var output=archive.CreateEntry("page1.png").Open())
                     output.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAJ0lEQVR4nGOUjNrCQA3ARBVTRg0aNWjUoFGDRg0aNWjUoFGDBtwgAK68AWcr1CRtAAAAAElFTkSuQmCC"));
+                bool visualSmoke=desktop.Args?.Contains("--smoke-plugin-visuals")==true;
+                string overlayPath=Path.Combine(temporary,"overlay.py");
+                if(visualSmoke)File.WriteAllText(overlayPath,"#@Hook DrawThumbnailOverlay\ndef overlay(book,graphics,bounds,flags):\n    graphics.FillRectangle('#FF0000',0,0,20,20)\n");
                 var covers=new CoverBrowserWindow(new[]{
                     new LibraryBook{Path=path,Series="Fixture",Publisher="Test",Volume="1",Number="1"},
-                    new LibraryBook{Path=path,Series="Fixture",Publisher="Test",Volume="1",Number="2"}});
+                    new LibraryBook{Path=path,Series="Fixture",Publisher="Test",Volume="1",Number="2"}},visualSmoke?PluginCatalog.Discover(overlayPath).Single():null);
                 desktop.MainWindow=covers;
                 covers.Opened+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
                     int exit=0;
-                    try{await covers.SmokeCheck();}
+                    try{await covers.SmokeCheck();if(visualSmoke){var panel=PluginVisualRenderer.Panel(new[]{new PluginPanelRow("Heading","","Native information"),new PluginPanelRow("Field","Series","Fixture"),new PluginPanelRow("Link","Details","https://example.com/")});if(panel is not ScrollViewer{Content:StackPanel stack}||stack.Children.Count!=3)throw new InvalidOperationException("Native graphical panel not constructed.");Console.WriteLine("Native graphical information panel and cover-browser overlay GUI passed.");}}
                     catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}
                     finally{Directory.Delete(temporary,true);desktop.Shutdown(exit);}
                 });
