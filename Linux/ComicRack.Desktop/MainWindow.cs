@@ -976,7 +976,7 @@ public sealed class MainWindow : Window
     {
         RequireWritable();
         var selected=Selected();
-        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+
         var packages=await Task.Run(()=>PluginPackages.List(PluginRoot));
         var commands=packages.SelectMany(p=>p.Commands).ToArray();
         await ChooseAndRunScript(selected,commands);
@@ -990,7 +990,7 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,new[]{new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),"Books",legacy?"Limited original IBooks source adapter":"Native C# metadata adapter")});
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1008,21 +1008,23 @@ public sealed class MainWindow : Window
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook, limited original IBooks source contract, and native C# Update(ScriptComicBook[] books) contract are supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Books uses selected comics, Library uses the entire library, and Editor requires one selected comic. Only explicit metadata hooks and limited scoped host methods are supported; Windows Forms is unavailable.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true};
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook=="Library"?library.Books.Count>0:candidate.Hook=="Editor"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
         if(command==null)return;
         RequireWritable();active=new CancellationTokenSource();
         try{
-            var request=ScriptPlans.Snapshot(command,selected);
+            var targets=command.Hook=="Library"?library.Books.ToArray():selected;
+            if(targets.Length==0||command.Hook=="Editor"&&targets.Length!=1)throw new InvalidOperationException("Invalid command scope.");
+            var request=ScriptPlans.Snapshot(command,targets);
             status.Text="Running script in separate process…";
             var output=await ScriptWorker.RunAsync(request,active.Token);
-            var plans=ScriptPlans.Preview(request,output,selected);
+            var plans=ScriptPlans.Preview(request,output,targets);
             if(plans.Count==0){status.Text="No metadata changes.";return;}
             var preview=new Window{Title="Review script metadata changes",Width=900,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var dock=new DockPanel{Margin=new Thickness(12)};
