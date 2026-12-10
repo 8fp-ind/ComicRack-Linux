@@ -114,7 +114,7 @@ internal static class ScriptWorker
                         raise AttributeError(name)
                 class _CRApplication:
                     def GetLibraryBooks(self):
-                        if _cr_hook != 'Library':
+                        if _cr_hook not in ('Library','CreateBookList'):
                             raise NotImplementedError('Full library snapshot available only in Library hook')
                         return list(_cr_books)
                     def GetBook(self, path):
@@ -154,6 +154,11 @@ internal static class ScriptWorker
             engine.Execute(source.ToString(),scope);
             engine.ExecuteFile(command.Path,scope);
             source.Clear();
+            if(request.Hook=="CreateBookList"){
+                engine.Execute("_cr_ids = [b.Id for b in "+command.Method+"(_cr_books,"+Quote(request.ParameterA)+","+Quote(request.ParameterB)+")]",scope);
+                var ids=((System.Collections.IEnumerable)scope.GetVariable("_cr_ids")).Cast<object>().Select(x=>Guid.Parse(Convert.ToString(x,CultureInfo.InvariantCulture)!)).Take(request.Books.Count+1).ToArray();
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(ids));return 0;
+            }
             source.AppendLine(command.Method+"(_cr_books)");
             // Read fields in Python, then return ordinary Python tuples to the host.
             source.AppendLine("_cr_result = [(b.Id, b.FilePath, [getattr(b, f) for f in ["+
