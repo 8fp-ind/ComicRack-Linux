@@ -12,27 +12,51 @@ namespace ComicRack.Linux.Desktop;
 // Explicitly invoked native C# metadata scripts, not a sandbox or the original DotNetPlugin API.
 internal static class CSharpScriptWorker
 {
-    private static string[] ReadSourcePackage(string marker)
+    private sealed record SourcePackage(string[] Sources,string[] Dependencies,LanguageVersion Language);
+    private static SourcePackage ReadSourcePackage(string marker,IReadOnlyDictionary<string,string> runtime)
     {
         string folder=Path.GetDirectoryName(Path.GetFullPath(marker))!;
-        // Fail explicitly on unsupported references; do not silently ignore plugin dependencies.
+        var dependencies=new List<string>();
+        LanguageVersion language=LanguageVersion.CSharp13;
         foreach(string line in File.ReadLines(marker)){
             var pair=line.Split('=',2);
-            if(pair.Length==2&&!string.IsNullOrWhiteSpace(pair[1])){
-                string key=pair[0].Trim();
-                if(key.Equals("References",StringComparison.OrdinalIgnoreCase)||key.Equals("FrameworkReferences",StringComparison.OrdinalIgnoreCase))
-                    throw new NotSupportedException("External or framework references in .csplugin manifests are not supported yet.");
-                if(key.Equals("LangVersion",StringComparison.OrdinalIgnoreCase)&&pair[1].Trim() is not ("latest" or "13" or "13.0"))
-                    throw new NotSupportedException("This adapter supports C# 13 source.");
+            if(pair.Length!=2||string.IsNullOrWhiteSpace(pair[1]))continue;
+            string key=pair[0].Trim(),value=pair[1].Trim();
+            if(key.Equals("References",StringComparison.OrdinalIgnoreCase)){
+                foreach(string relative in value.Split(';',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)){
+                    string normalized=relative.Replace('\\','/');
+                    if(Path.IsPathRooted(normalized)||normalized.Contains(':')||normalized.Split('/').Any(x=>x is "." or ".." or ""))
+                        throw new InvalidDataException("Plugin reference must be within its source folder.");
+                    string file=Path.Combine(folder,normalized);
+                    var info=new FileInfo(file);
+                    for(DirectoryInfo? parent=info.Directory;parent!=null&&parent.FullName!=folder;parent=parent.Parent)
+                        if(parent.LinkTarget!=null)throw new InvalidDataException("Symlinked reference folder.");
+                    if(!info.Exists||info.LinkTarget!=null||!file.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)||info.Length>64L*1024*1024)
+                        throw new FileNotFoundException("Missing or invalid plugin dependency: "+relative,file);
+                    var identity=AssemblyName.GetAssemblyName(file).Name??throw new InvalidDataException("Invalid dependency assembly name.");
+                    if(runtime.ContainsKey(identity))throw new InvalidDataException("Plugin reference would shadow runtime assembly: "+identity);
+                    dependencies.Add(file);
+                }
+            }else if(key.Equals("FrameworkReferences",StringComparison.OrdinalIgnoreCase)){
+                foreach(var reference in value.Split(';',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)){
+                    if(!runtime.ContainsKey(reference))throw new NotSupportedException("Framework assembly unavailable on native Linux: "+reference);
+                }
+            }else if(key.Equals("LangVersion",StringComparison.OrdinalIgnoreCase)){
+                if(value.Equals("latest",StringComparison.OrdinalIgnoreCase))language=LanguageVersion.CSharp13;
+                else if(!LanguageVersionFacts.TryParse(value,out language)||language==LanguageVersion.Preview||language>LanguageVersion.CSharp13)
+                    throw new NotSupportedException("Unsupported C# language version: "+value);
             }
         }
+        if(dependencies.Count>32||dependencies.Sum(p=>new FileInfo(p).Length)>256L*1024*1024||
+            dependencies.Select(p=>AssemblyName.GetAssemblyName(p).Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=dependencies.Count)
+            throw new InvalidDataException("Too many, oversized or duplicate plugin dependencies.");
         var options=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=false};
         var files=Directory.EnumerateFiles(folder,"*.cs",options)
             .Where(p=>!Path.GetRelativePath(folder,p).Split(Path.DirectorySeparatorChar).Any(part=>part.Equals("bin",StringComparison.OrdinalIgnoreCase)||part.Equals("obj",StringComparison.OrdinalIgnoreCase)))
             .OrderBy(p=>p,StringComparer.Ordinal).Take(201).ToArray();
         if(files.Length==0||files.Length>200||files.Sum(p=>new FileInfo(p).Length)>16*1024*1024)
             throw new InvalidDataException("Source package is empty or exceeds compilation limits.");
-        return files;
+        return new(files,dependencies.ToArray(),language);
     }
 
     public static int Execute(string inputPath,string outputPath)
@@ -42,12 +66,15 @@ internal static class CSharpScriptWorker
             bool legacy=request.ScriptPath.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
             if((!legacy&&!request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase))||request.Method!=(legacy?"Execute":"Update")||new FileInfo(request.ScriptPath).Length>4*1024*1024)
                 throw new InvalidDataException("Invalid C# script request.");
-            string[] sources=legacy?ReadSourcePackage(request.ScriptPath):new[]{request.ScriptPath};
             string trusted=(string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")??throw new InvalidOperationException("Runtime reference assemblies unavailable.");
             var paths=trusted.Split(Path.PathSeparator,StringSplitOptions.RemoveEmptyEntries).Append(typeof(ScriptComicBook).Assembly.Location).Append(typeof(ScriptBook).Assembly.Location).Distinct(StringComparer.Ordinal);
-            var references=paths.Select(p=>MetadataReference.CreateFromFile(p)).ToArray();
+            var runtime=paths.GroupBy(p=>Path.GetFileNameWithoutExtension(p),StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+            var package=legacy?ReadSourcePackage(request.ScriptPath,runtime):new SourcePackage(new[]{request.ScriptPath},[],LanguageVersion.CSharp13);
+            var references=paths.Concat(package.Dependencies).Select(p=>MetadataReference.CreateFromFile(p)).ToArray();
+            var local=package.Dependencies.ToDictionary(p=>AssemblyName.GetAssemblyName(p).Name!,StringComparer.OrdinalIgnoreCase);
+            AssemblyLoadContext.Default.Resolving+=(context,name)=>name.Name!=null&&local.TryGetValue(name.Name,out var file)?context.LoadFromAssemblyPath(file):null;
             var compilation=CSharpCompilation.Create("ComicRackUserScript_"+Guid.NewGuid().ToString("N"),
-                sources.Select(path=>CSharpSyntaxTree.ParseText(File.ReadAllText(path),new CSharpParseOptions(LanguageVersion.CSharp13),path)),
+                package.Sources.Select(path=>CSharpSyntaxTree.ParseText(File.ReadAllText(path),new CSharpParseOptions(package.Language),path)),
                 references,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,optimizationLevel:OptimizationLevel.Release));
             using var dll=new MemoryStream();
             var result=compilation.Emit(dll);
