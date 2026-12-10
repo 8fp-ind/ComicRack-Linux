@@ -3,9 +3,9 @@ using System.Text;
 
 namespace ComicRack.Linux.Core;
 
-public sealed record InstalledPlugin(string Folder,string Name,IReadOnlyList<ScriptCommand> Commands,bool Enabled=true)
+public sealed record InstalledPlugin(string Folder,string Name,IReadOnlyList<ScriptCommand> Commands,bool Enabled=true,bool Archived=false)
 {
-    public override string ToString()=>Name+" ("+Commands.Count+" annotated commands)"+(Enabled?"":" [disabled]");
+    public override string ToString()=>Name+" ("+Commands.Count+" annotated commands)"+(Archived?" [removed]":Enabled?"":" [disabled]");
 }
 public static class PluginPackages
 {
@@ -59,15 +59,30 @@ public static class PluginPackages
             .Concat(Directory.EnumerateFiles(folder,"*.xml",options).SelectMany(p=>{try{return PluginCatalog.DiscoverXml(p);}catch(System.Xml.XmlException){return Array.Empty<ScriptCommand>();}}))
             .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate source plugin hook; actual interface verified during compilation."))))
             .Concat(Directory.EnumerateFiles(folder,"*.dll",options).Where(PluginCatalog.IsCompiledCandidate).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate portable compiled plugin; compatibility verified only on explicit execution.")))).DistinctBy(c=>(c.Path,c.Method,c.Hook)).ToArray();
-        return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
+        string folderName=Path.GetFileName(folder);
+        return new(folder,name,commands,folderName.StartsWith("plugin-",StringComparison.Ordinal),folderName.StartsWith("removed-",StringComparison.Ordinal));
     }
-    public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
+    public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false,bool includeRemoved=false)
     {
         if(!Directory.Exists(root))return [];
         return Directory.EnumerateDirectories(root).Where(p=>{
             string name=Path.GetFileName(p);
-            return (name.StartsWith("plugin-",StringComparison.Ordinal)||includeDisabled&&name.StartsWith("disabled-plugin-",StringComparison.Ordinal))&&new DirectoryInfo(p).LinkTarget==null;
+            return (name.StartsWith("plugin-",StringComparison.Ordinal)||includeDisabled&&name.StartsWith("disabled-plugin-",StringComparison.Ordinal)||includeRemoved&&name.StartsWith("removed-plugin-",StringComparison.Ordinal))&&new DirectoryInfo(p).LinkTarget==null;
         }).Select(Read).OrderBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    public static void Archive(string root,InstalledPlugin plugin,bool removed)
+    {
+        root=Path.GetFullPath(root);
+        string folder=Path.GetFullPath(plugin.Folder),name=Path.GetFileName(folder);
+        if(Path.GetDirectoryName(folder)!=root||new DirectoryInfo(folder).LinkTarget!=null)throw new InvalidOperationException("Not a managed package folder.");
+        if(removed){
+            if(name.StartsWith("disabled-plugin-",StringComparison.Ordinal))name=name["disabled-".Length..];
+            if(!name.StartsWith("plugin-",StringComparison.Ordinal))throw new InvalidOperationException("Package cannot be removed.");
+            Directory.Move(folder,Path.Combine(root,"removed-"+name));
+        }else{
+            if(!name.StartsWith("removed-plugin-",StringComparison.Ordinal))throw new InvalidOperationException("Package is not removed.");
+            Directory.Move(folder,Path.Combine(root,"disabled-"+name["removed-".Length..]));
+        }
     }
     public static void SetEnabled(string root,InstalledPlugin plugin,bool enabled)
     {
