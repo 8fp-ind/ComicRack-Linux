@@ -38,11 +38,13 @@ public sealed class MainWindow : Window
         libraryPath = Path.Combine(config, "comicrack-linux", "library.json");
         if (!smoke)
         {
-            try { library = LocalLibrary.Load(libraryPath); }
+            try { library = File.Exists(libraryPath) ? LibraryRecovery.ReadValidated(libraryPath) : new LocalLibrary(); }
             catch (Exception ex) { loadFailed = true; status.Text = "Library load failed; writes disabled: " + ex.Message; }
         }
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folder", Scan));
+        toolbar.Children.Add(ActionButton("Backup library", BackupLibrary));
+        toolbar.Children.Add(ActionButton("Restore library", RestoreLibrary));
         toolbar.Children.Add(ActionButton("Import ComicRack", ImportDatabase));
         toolbar.Children.Add(ActionButton("Import reading list", ImportList));
         toolbar.Children.Add(ActionButton("New reading list", () => NewList(false)));
@@ -225,6 +227,39 @@ public sealed class MainWindow : Window
         if (active != null) throw new InvalidOperationException("Another library operation is running.");
     }
     private void Save() { library.Save(libraryPath); RebuildFacets(); }
+    private async Task BackupLibrary()
+    {
+        RequireWritable();
+        var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title="Choose library backup folder",AllowMultiple=false});
+        if(folders.Count==0)return;
+        string folder=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            string path=await Task.Run(()=>LibraryRecovery.CreateBackup(library,folder));
+            status.Text="Library backup saved: "+path;
+        }finally{active.Dispose();active=null;}
+    }
+    private async Task RestoreLibrary()
+    {
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
+        string? path=await PickXml("Select library backup",new[]{"*.json"});
+        if(path==null)return;
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
+        active=new CancellationTokenSource();
+        try{
+            var candidate=await Task.Run(()=>LibraryRecovery.ReadValidated(path));
+            var confirm=new Window{Title="Restore library snapshot",Width=620,Height=240,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
+            panel.Children.Add(new TextBlock{Text=$"Replace the current library with {candidate.Books.Count:N0} comics, {candidate.Lists.Count} lists and {candidate.DataRules.Count} presets? The current database file will be backed up first. Comic archives are not modified.",TextWrapping=TextWrapping.Wrap});
+            var go=new Button{Content="Restore library and preserve current database"};go.Click+=(_,_)=>confirm.Close(true);
+            panel.Children.Add(go);confirm.Content=panel;
+            if(!await confirm.ShowDialog<bool>(this))return;
+            library=await Task.Run(()=>LibraryRecovery.Restore(path,libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery")));
+            loadFailed=false;ReloadLists();RebuildFacets();Refresh();
+            status.Text=$"Restored {library.Books.Count:N0} comics. Previous database preserved in recovery folder.";
+        }finally{active.Dispose();active=null;}
+    }
+
     private async Task<string?> PickXml(string title, string[] patterns)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
