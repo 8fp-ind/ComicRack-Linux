@@ -7,7 +7,7 @@ public static class LegacyDataOperations
 {
     internal static readonly HashSet<string> Numeric=new(StringComparer.Ordinal){"AlternateCount","CommunityRating","Count","Day","Month","PageCount","Volume","Year","PreferredFrontCover"};
     internal static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
-    private static readonly Regex Reference=new(@"\{([^},]{3,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+    private static readonly Regex Reference=new(@"\{([A-Za-z_][^},]{2,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
     internal static string? CustomName(string field)=>field.StartsWith("Custom(",StringComparison.Ordinal)&&field.EndsWith(")",StringComparison.Ordinal)&&field.Length>8?field[7..^1]:null;
     internal static void ValidateTemplate(string value)
@@ -52,7 +52,19 @@ public static class LegacyDataOperations
         bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
         string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
         bool Equal(string left,string right)=>numeric?Number(left)==Number(right):left.Equals(right,Compare);
-        bool Is()=>multi?Items(expected).Length==items.Length&&Items(expected).Sum(x=>items.Count(y=>Equal(y,x)))==items.Length:Equal(actual,expected);
+        bool Is()
+        {
+            if(!multi)return Equal(actual,expected);
+            var wanted=Items(expected);
+            if(wanted.Length!=items.Length)return false;
+            var counts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            foreach(var item in items)counts[item]=counts.GetValueOrDefault(item)+1;
+            foreach(var item in wanted){
+                if(!counts.TryGetValue(item,out int count)||count==0)return false;
+                counts[item]=count-1;
+            }
+            return true;
+        }
         bool AnyEqual()=>parameters.Any(x=>items.Any(y=>Equal(y,x)));
         bool Contains(string x)=>items.Any(y=>y.Contains(x,Compare));
         bool Starts(string x)=>items.Any(y=>y.StartsWith(x,Compare));

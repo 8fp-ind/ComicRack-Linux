@@ -930,6 +930,27 @@ try
     DataManager.ApplyLocal(arithmeticBook,arithmeticPlan[0]);
     Check(arithmeticBook.Series=="Batman"&&arithmeticBook.Number=="18"&&arithmeticBook.Year=="2021","Named capture changes visible to following arithmetic actions");
     Check(LegacyArithmetic.Evaluate("2 + 3 * (4 - 1)") == 11 && LegacyArithmetic.Evaluate("5.5 % 2") == 1.5m,"Arithmetic precedence and decimal remainder");
+    Check(LegacyArithmetic.Evaluate("2 ** 3 ** 2")==512m && LegacyArithmetic.Evaluate("-2 ** 2")==-4m && LegacyArithmetic.Evaluate("2 ** -3")==0.125m && LegacyArithmetic.Evaluate("-7 // 2")==-4m,"Bounded power precedence, negative powers and floor division");
+    bool excessivePower=false;try{LegacyArithmetic.Evaluate("2 ** 1000");}catch(ArgumentException){excessivePower=true;}
+    Check(excessivePower,"Reject excessive exponent");
+    File.WriteAllText(arithmeticProfile,"""
+        <collection version="2">
+          <ruleset name="Duplicate lists" rulesetmode="AND">
+            <rule field="Tags" modifier="Is" value="A, A"/>
+            <action field="Publisher" modifier="SetValue" value="Incorrect"/>
+          </ruleset>
+          <ruleset name="Regex quantifier" rulesetmode="AND">
+            <rule field="Title" modifier="RegEx" value="^x{100}$"/>
+            <action field="Year" modifier="Calc" value="2 ** 3 + 10 // 3"/>
+          </ruleset>
+        </collection>
+        """);
+    var quantifierBook=new LibraryBook{Path="/fixture/quantifier.cbz",Title=new string('x',100),Publisher="Original"};
+    quantifierBook.ApplyFields(new Dictionary<string,string?>{{"Tags","A, B"}},true);
+    var quantifierPlan=DataManager.Preview(new[]{quantifierBook},LegacyDataManagerImport.Import(arithmeticProfile));
+    Check(quantifierPlan.Count==1&&quantifierPlan[0].Error==null,"Regex quantifiers survive template validation");
+    DataManager.ApplyLocal(quantifierBook,quantifierPlan[0]);
+    Check(quantifierBook.Year=="11"&&quantifierBook.Publisher=="Original","Power and floor division in imported profiles; duplicate list values do not falsely match");
     bool unsafeCalculation=false;try{LegacyArithmetic.Evaluate("__import__('os')");}catch(ArgumentException){unsafeCalculation=true;}
     Check(unsafeCalculation,"Calculation never evaluates arbitrary Python");
 
