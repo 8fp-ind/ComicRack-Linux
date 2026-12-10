@@ -941,6 +941,7 @@ public sealed class MainWindow : Window
         status.Text=$"Synced {saved}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
     }
 
+    private ScriptInput PluginSnapshot(ScriptCommand command,IEnumerable<LibraryBook> books)=>ScriptPlans.Snapshot(command,books) with{LibraryPaths=library.ScanRoots.ToArray()};
     private string PluginRoot=>Path.Combine(Path.GetDirectoryName(libraryPath)!,"plugins");
     private async Task InstallPlugin()
     {
@@ -1000,7 +1001,7 @@ public sealed class MainWindow : Window
                 active.Token.ThrowIfCancellationRequested();
                 status.Text="Running approved "+hook+" plugin: "+command.Name;
                 var targets=book==null?Array.Empty<LibraryBook>():new[]{book};
-                var request=ScriptPlans.Snapshot(command,targets);
+                var request=PluginSnapshot(command,targets);
                 if(hook=="BookOpened"){
                     var output=await ScriptWorker.RunAsync(request,active.Token);
                     var plans=ScriptPlans.Preview(request,output,targets);
@@ -1090,14 +1091,14 @@ public sealed class MainWindow : Window
         if(command.Hook=="DrawThumbnailOverlay"){await ShowPluginCovers(command,selected);return;}
         if(command.Hook is "Startup" or "Shutdown" or "ConfigScript"){
             RequireWritable();active=new CancellationTokenSource();
-            try{var allow=await ScriptWorker.RunEventAsync(ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()),active.Token);status.Text=allow?"Plugin completed.":"Plugin returned false.";}finally{active.Dispose();active=null;}
+            try{var allow=await ScriptWorker.RunEventAsync(PluginSnapshot(command,Array.Empty<LibraryBook>()),active.Token);status.Text=allow?"Plugin completed.":"Plugin returned false.";}finally{active.Dispose();active=null;}
             return;
         }
         RequireWritable();active=new CancellationTokenSource();
         try{
             var targets=command.Hook is "Library" or "NewBooks"?library.Books.ToArray():selected;
             if((targets.Length==0&&command.Hook!="NewBooks")||command.Hook=="Editor"&&targets.Length!=1)throw new InvalidOperationException("Invalid command scope.");
-            var request=ScriptPlans.Snapshot(command,targets);
+            var request=PluginSnapshot(command,targets);
             status.Text="Running script in separate process…";
             var output=await ScriptWorker.RunAsync(request,active.Token);
             var newBooks=command.Hook=="NewBooks"?ScriptPlans.PreviewNewBooks(request,output,library.Books):Array.Empty<LibraryBook>();
@@ -1134,7 +1135,7 @@ public sealed class MainWindow : Window
         }
         active=new CancellationTokenSource();
         try{
-            var request=ScriptPlans.Snapshot(command,command.Hook=="NetSearch"?Array.Empty<LibraryBook>():selected) with{ParameterA=hint,ParameterB=query,ResultLimit=25};
+            var request=PluginSnapshot(command,command.Hook=="NetSearch"?Array.Empty<LibraryBook>():selected) with{ParameterA=hint,ParameterB=query,ResultLimit=25};
             var window=new Window{Title=command.Name,Width=900,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             if(command.Hook=="NetSearch"){
                 var links=(await ScriptWorker.RunSearchAsync(request,active.Token)).Where(l=>l!=null&&Uri.TryCreate(l.Url,UriKind.Absolute,out var uri)&&uri.Scheme is "http" or "https").Take(100).ToArray();
@@ -1191,7 +1192,7 @@ public sealed class MainWindow : Window
         if(!await window.ShowDialog<bool>(this))return;
         active=new CancellationTokenSource();
         try{
-            var request=ScriptPlans.Snapshot(command,library.Books) with {ParameterA=a.Text??"",ParameterB=b.Text??""};
+            var request=PluginSnapshot(command,library.Books) with {ParameterA=a.Text??"",ParameterB=b.Text??""};
             var ids=ScriptPlans.ValidateList(request,await ScriptWorker.RunListAsync(request,active.Token),library.Books);
             var byId=library.Books.ToDictionary(x=>x.Id);
             var preview=new Window{Title="Review generated list",Width=820,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner};
@@ -1599,7 +1600,7 @@ public sealed class MainWindow : Window
         var commands=await Task.Run(()=>PluginEventTrust.Authorized(PluginRoot,EventTrustPath,"ReaderResized"),token);
         foreach(var command in commands){
             token.ThrowIfCancellationRequested();
-            var request=ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()) with{ReaderWidth=width,ReaderHeight=height,TwoPageDisplay=twoPage};
+            var request=PluginSnapshot(command,Array.Empty<LibraryBook>()) with{ReaderWidth=width,ReaderHeight=height,TwoPageDisplay=twoPage};
             twoPage=await ScriptWorker.RunEventAsync(request,token);
         }
         return twoPage;
