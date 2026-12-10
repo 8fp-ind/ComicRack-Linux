@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ComicRack.Core/ComicRack.Core.csproj" />
-    <PackageReference Include="IronPython" Version="2.7.4" />
+    <PackageReference Include="IronPython" Version="2.7.12" />
     <PackageReference Include="System.CodeDom" Version="10.0.0" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.21" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.21" />
