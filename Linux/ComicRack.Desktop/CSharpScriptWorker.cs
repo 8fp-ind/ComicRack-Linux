@@ -63,12 +63,16 @@ internal static class CSharpScriptWorker
     {
         try{
             var request=JsonSerializer.Deserialize<ScriptInput>(File.ReadAllText(inputPath))??throw new InvalidDataException("Missing request.");
-            bool legacy=request.ScriptPath.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-            if((!legacy&&!request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase))||request.Method!=(legacy?"Execute":"Update")||new FileInfo(request.ScriptPath).Length>4*1024*1024)
+            bool compiled=request.ScriptPath.EndsWith(".dll",StringComparison.OrdinalIgnoreCase);
+            bool legacy=compiled||request.ScriptPath.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
+            if((!legacy&&!request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase))||request.Method!=(legacy?"Execute":"Update")||new FileInfo(request.ScriptPath).Length>(compiled?64L:4L)*1024*1024)
                 throw new InvalidDataException("Invalid C# script request.");
             string trusted=(string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")??throw new InvalidOperationException("Runtime reference assemblies unavailable.");
             var paths=trusted.Split(Path.PathSeparator,StringSplitOptions.RemoveEmptyEntries).Append(typeof(ScriptComicBook).Assembly.Location).Append(typeof(ScriptBook).Assembly.Location).Distinct(StringComparer.Ordinal);
             var runtime=paths.GroupBy(p=>Path.GetFileNameWithoutExtension(p),StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+            Assembly assembly;
+            if(compiled)assembly=CompiledPluginBridge.Load(request.ScriptPath,runtime);
+            else{
             var package=legacy?ReadSourcePackage(request.ScriptPath,runtime):new SourcePackage(new[]{request.ScriptPath},[],LanguageVersion.CSharp13);
             var references=paths.Concat(package.Dependencies).Select(p=>MetadataReference.CreateFromFile(p)).ToArray();
             var local=package.Dependencies.ToDictionary(p=>AssemblyName.GetAssemblyName(p).Name!,StringComparer.OrdinalIgnoreCase);
@@ -80,7 +84,8 @@ internal static class CSharpScriptWorker
             var result=compilation.Emit(dll);
             if(!result.Success)throw new InvalidOperationException("Compilation failed: "+string.Join("\n",result.Diagnostics.Where(d=>d.Severity==DiagnosticSeverity.Error).Take(20)));
             dll.Position=0;
-            var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
+            assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
+            }
             if(legacy){
                 var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),"ReaderResized"=>typeof(IReaderResized),"ComicInfoUI"=>typeof(IComicInfoUI),"QuickOpenUI"=>typeof(IQuickOpenUI),"DrawThumbnailOverlay"=>typeof(IDrawThumbnailOverlay),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
