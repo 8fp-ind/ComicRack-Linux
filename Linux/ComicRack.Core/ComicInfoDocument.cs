@@ -55,5 +55,36 @@ public sealed class ComicInfoDocument
         Root.SetElementValue(XName.Get(field), value);
     }
 
+    public static readonly string[] PageTypes=["FrontCover","InnerCover","Roundup","Story","Advertisement","Editorial","Letters","Preview","BackCover","Other","Deleted"];
+    public IReadOnlyList<PageMetadata> GetPages()
+    {
+        var containers=Root.Elements("Pages").ToArray();
+        if(containers.Length>1)throw new InvalidDataException("Duplicate Pages collections.");
+        var result=new List<PageMetadata>();var seen=new HashSet<int>();
+        foreach(var page in containers.SingleOrDefault()?.Elements("Page")??[])
+        {
+            if(!int.TryParse((string?)page.Attribute("Image"),out int index)||index<0||!seen.Add(index))
+                throw new InvalidDataException("Missing or duplicate page image index.");
+            result.Add(new(index,(string?)page.Attribute("Type")??"Story",(string?)page.Attribute("Bookmark")??"",
+                (string?)page.Attribute("DoublePage")=="True"||(string?)page.Attribute("DoublePage")=="true"));
+        }
+        return result;
+    }
+    public void SetPage(PageMetadata value)
+    {
+        if(value.Image<0||!PageTypes.Contains(value.Type)||value.Bookmark.Length>2048)
+            throw new ArgumentException("Invalid page metadata.");
+        _=GetPages();
+        var container=Root.Element("Pages");
+        if(container==null){container=new XElement("Pages");Root.Add(container);}
+        var page=container.Elements("Page").SingleOrDefault(p=>(int?)p.Attribute("Image")==value.Image);
+        if(page==null){page=new XElement("Page",new XAttribute("Image",value.Image));container.Add(page);}
+        page.SetAttributeValue("Type",value.Type);
+        page.SetAttributeValue("Bookmark",string.IsNullOrWhiteSpace(value.Bookmark)?null:value.Bookmark);
+        page.SetAttributeValue("DoublePage",value.DoublePage?"True":"False");
+    }
+
     public void Write(Stream output) => document.Save(output, SaveOptions.DisableFormatting);
 }
+
+public sealed record PageMetadata(int Image,string Type,string Bookmark,bool DoublePage);
