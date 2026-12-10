@@ -17,6 +17,8 @@ namespace cYo.Projects.ComicRack.Plugins
     public interface IDotNetCommand {}
     public interface IBooks : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface ICreateBookList : IDotNetCommand { int PCount {get;set;} IEnumerable<ComicBook> Execute(ComicBook[] books,string a,string b); }
+    public interface IReaderResized : IDotNetCommand { void Execute(int width,int height); }
+    public sealed class LegacyComicDisplay { public bool TwoPageDisplay {get;set;} }
     public interface IParseComicPath : IDotNetCommand { void Execute(string path,ComicNameInfo proposed); }
     public interface ISearch : IDotNetCommand { Dictionary<string,string> Execute(string hint,string text,int limit); }
     public interface IComicInfoHtml : IDotNetCommand { string Execute(ComicBook[] books); }
@@ -31,6 +33,7 @@ namespace cYo.Projects.ComicRack.Plugins
     public interface IPluginEnvironment
     {
         LegacyApplication App {get;}
+        LegacyComicDisplay ComicDisplay {get;}
         string Localize(string resourceKey,string elementKey,string text);
     }
     public sealed class LegacyApplication(ComicBook[] books,string hook)
@@ -43,6 +46,7 @@ namespace cYo.Projects.ComicRack.Plugins
     internal sealed class LegacyEnvironment(ComicBook[] books,string hook):IPluginEnvironment
     {
         public LegacyApplication App {get;}=new(books,hook);
+        public LegacyComicDisplay ComicDisplay {get;}=new();
         public string Localize(string resourceKey,string elementKey,string text)=>text;
     }
     public abstract class DotNetPlugin
