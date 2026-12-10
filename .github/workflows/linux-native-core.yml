@@ -79,6 +79,19 @@ jobs:
         run: timeout 300s /tmp/comicrack-publish/ComicRack.Linux --smoke-csharp
       - name: Exercise legacy Python script worker
         run: timeout 300s /tmp/comicrack-publish/ComicRack.Linux --smoke-scripts
+      - name: Fetch reviewed community plugin fixtures at pinned revision
+        run: |
+          set -eu
+          mkdir -p /tmp/cr-community-fixtures/{FilesNotFound,NextIssuesToRead}
+          base=https://raw.githubusercontent.com/pescuma/comicrack-plugins/4d62d7263b3219dde75b5d5c4eb1a2924b5a1f48
+          for pair in 'FilesNotFound/FilesNotFound.py 038ee485128bfd2d13613efd384a3b63a067f9b0' 'NextIssuesToRead/NextIssuesToRead.py c22d48ea46cd2f167c46f3f9de60b192c0b89f13' 'NextIssuesToRead/BookWrapper1.py 6ad23e0b1e834ff79f73a39b478c0b43ee279a69' 'NextIssuesToRead/_db1.py 5191c6d9b5180d8b688b8fb1b7f5a044ae9df00c' 'NextIssuesToRead/_utils1.py 3ea9782eed5b57fec4510335ca60426a6b5ca758'; do
+            set -- $pair
+            curl --fail --location --retry 3 "$base/$1" -o "/tmp/cr-community-fixtures/$1"
+            test "$(git hash-object "/tmp/cr-community-fixtures/$1")" = "$2"
+          done
+          echo "COMICRACK_COMMUNITY_FIXTURES=/tmp/cr-community-fixtures" >> "$GITHUB_ENV"
+      - name: Exercise unmodified community plugins
+        run: timeout 120s /tmp/comicrack-publish/ComicRack.Linux --smoke-community-plugins
       - name: Build development Debian package
         run: |
           set -eu
