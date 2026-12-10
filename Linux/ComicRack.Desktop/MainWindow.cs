@@ -64,7 +64,8 @@ public sealed class MainWindow : Window
         Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
-        Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
+        Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
+            Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),
@@ -449,6 +450,61 @@ public sealed class MainWindow : Window
             Save(); Refresh(); list.SelectedItem = selected[0];
         }
         return Task.CompletedTask;
+    }
+    private Task SetSmartExclusions(bool hide)
+    {
+        RequireWritable();
+        if(savedLists.SelectedItem is not SavedComicList {Smart:true,UnsupportedReason:null} target)
+            throw new InvalidOperationException("Select a supported smart list.");
+        var old=target.FilteredIds.ToList();
+        if(hide){var ids=Selected().Select(b=>b.Id).ToArray();if(ids.Length==0)throw new InvalidOperationException("Select comics to hide.");target.FilteredIds=old.Concat(ids).Distinct().ToList();}
+        else target.FilteredIds=[];
+        try{Save();}catch{target.FilteredIds=old;throw;}
+        Refresh();return Task.CompletedTask;
+    }
+    private async Task EditListFolder(SavedComicList? existing)
+    {
+        RequireWritable();
+        if(existing!=null&&existing.FolderMode==null)throw new InvalidOperationException("Select a list folder.");
+        var parented=library.Lists.Where(l=>l.Id!=existing?.Id).SelectMany(l=>l.ChildListIds).ToHashSet();
+        var choices=library.Lists.Where(l=>l.Id!=existing?.Id&&!parented.Contains(l.Id)).ToArray();
+        var selection=new ListBox{ItemsSource=choices,SelectionMode=SelectionMode.Multiple};
+        foreach(var child in choices.Where(l=>existing?.ChildListIds.Contains(l.Id)==true))selection.SelectedItems?.Add(child);
+        var name=new TextBox{Text=existing?.Name??"",Watermark="Folder name"};
+        var mode=new ComboBox{ItemsSource=new[]{"Or","And","Empty"},SelectedItem=existing?.FolderMode??"Or"};
+        var note=new TextBlock{Text="Select ungrouped lists or existing children. Unselected children return to the top level. Or combines all comics; And requires membership in every child.",TextWrapping=TextWrapping.Wrap};
+        var save=new Button{Content="Save folder"};
+        var dialog=new Window{Title="Reading-list folder",Width=760,Height=570,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var header=new StackPanel{Spacing=7};header.Children.Add(note);header.Children.Add(name);header.Children.Add(mode);header.Children.Add(save);
+        DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);dock.Children.Add(selection);dialog.Content=dock;
+        SavedComicList? result=null;
+        save.Click+=(_,_)=>{
+            try{
+                if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a folder name.");
+                var ids=selection.SelectedItems?.OfType<SavedComicList>().Select(l=>l.Id).ToHashSet()??new HashSet<Guid>();
+                var ordered=choices.Where(l=>ids.Contains(l.Id)).Select(l=>l.Id).ToList();
+                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,FolderMode=(string?)mode.SelectedItem??"Or",ChildListIds=ordered,OriginalXml=existing?.OriginalXml};
+                var graph=library.Lists.Where(l=>l.Id!=result.Id).Append(result).ToDictionary(l=>l.Id);
+                var visiting=new HashSet<Guid>();var done=new HashSet<Guid>();
+                void Validate(Guid id){
+                    if(done.Contains(id))return;
+                    if(!visiting.Add(id)||visiting.Count>64)throw new InvalidOperationException("Circular or excessively deep folder dependency.");
+                    if(graph.TryGetValue(id,out var entry)){
+                        foreach(var child in entry.ChildListIds)Validate(child);
+                        if(entry.BaseListId!=Guid.Empty)Validate(entry.BaseListId);
+                    }
+                    visiting.Remove(id);done.Add(id);
+                }
+                Validate(result.Id);dialog.Close(true);
+            }catch(Exception ex){note.Text=ex.Message;}
+        };
+        if(!await dialog.ShowDialog<bool>(this)||result==null)return;
+        RequireWritable();var before=library.Lists.ToList();
+        if(existing!=null)library.Lists.Remove(existing);
+        library.Lists.Add(result);
+        try{Save();}catch{library.Lists=before;throw;}
+        collapsedFolders.Remove(result.Id);ReloadLists();savedLists.SelectedItem=result;
     }
     private async Task DeleteList()
     {
