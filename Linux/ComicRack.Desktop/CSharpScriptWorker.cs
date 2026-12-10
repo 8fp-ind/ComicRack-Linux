@@ -82,7 +82,7 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),"ReaderResized"=>typeof(IReaderResized),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),"ReaderResized"=>typeof(IReaderResized),"ComicInfoUI"=>typeof(IComicInfoUI),"QuickOpenUI"=>typeof(IQuickOpenUI),"DrawThumbnailOverlay"=>typeof(IDrawThumbnailOverlay),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
                 if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
@@ -92,6 +92,23 @@ internal static class CSharpScriptWorker
                     var environment=new LegacyEnvironment(books,request.Hook);
                     environment.ComicDisplay.TwoPageDisplay=request.TwoPageDisplay;
                     plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,environment);
+                    if(request.Hook is "ComicInfoUI" or "QuickOpenUI"){
+                        var panel=(request.Hook=="ComicInfoUI"?((IComicInfoUI)plugin).Execute():((IQuickOpenUI)plugin).Execute())??throw new InvalidDataException("Plugin returned no information panel.");
+                        try{
+                            panel.ShowInfo(books);
+                            File.WriteAllText(outputPath,JsonSerializer.Serialize(panel.Snapshot()));return 0;
+                        }finally{if(panel is IDisposable owned)owned.Dispose();}
+                    }
+                    if(request.Hook=="DrawThumbnailOverlay"){
+                        var results=new List<PluginOverlayResult>();
+                        var bounds=new PluginOverlayRect(0,0,request.OverlayWidth,request.OverlayHeight);
+                        foreach(var book in books){
+                            var canvas=new OverlayCanvas();
+                            ((IDrawThumbnailOverlay)plugin).Execute(book,canvas,bounds,request.OverlayFlags);
+                            results.Add(new(book.Id,canvas.Snapshot()));
+                        }
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(PluginVisuals.ValidateOverlay(request,results)));return 0;
+                    }
                     if(request.Hook=="ReaderResized"){
                         ((IReaderResized)plugin).Execute(request.ReaderWidth,request.ReaderHeight);
                         File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{environment.ComicDisplay.TwoPageDisplay}));return 0;
