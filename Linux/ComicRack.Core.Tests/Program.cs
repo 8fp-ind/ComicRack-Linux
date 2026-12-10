@@ -160,6 +160,42 @@ try
     if (!OperatingSystem.IsWindows())
         Check(File.GetUnixFileMode(keyFile) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "API key file owner-only permissions");
 
+    string dbPath = Path.Combine(directory, "ComicDb.xml");
+    Guid b1 = Guid.NewGuid(), b2 = Guid.NewGuid();
+    File.WriteAllText(dbPath, $"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books>
+            <Book Id="{b1}" File="D:\Comics\Batman 1.cbr"><Series>Batman</Series><Number>1</Number><Publisher>DC</Publisher><PageCount>20</PageCount><LastPageRead>19</LastPageRead><CurrentPage>18</CurrentPage><CustomValues>retain</CustomValues></Book>
+            <Book Id="{b2}" File="D:\Comics\Batman 2.cbz"><Series>Batman</Series><Number>2</Number><Publisher>DC</Publisher></Book>
+          </Books>
+          <ComicLists>
+            <Item xsi:type="ComicIdListItem"><Name>Ordered run</Name><BookIds><guid>{b2}</guid><guid>{b1}</guid></BookIds></Item>
+            <Item xsi:type="ComicSmartListItem" MatcherMode="And"><Name>DC books</Name><Matchers><ComicBookMatcher xsi:type="ComicBookPublisherMatcher"><MatchValue>DC</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unported</Name><Matchers><ComicBookMatcher xsi:type="ComicBookGroupMatcher"/></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var imported = ComicRackImport.ImportDatabase(dbPath, @"D:\Comics", directory);
+    Check(imported.Books.Count == 2 && imported.Books[0].Path == first && imported.Books[0].Read && imported.Books[0].LastPage == 18, "Import original XML paths and reading progress");
+    Check(imported.Books[0].OriginalXml!.Contains("retain"), "Preserve original record data");
+    Check(imported.Lists[0].Resolve(imported.Books).Select(b=>b.Id).SequenceEqual(new[] { b2,b1 }), "Preserve original reading list order");
+    Check(imported.Lists[1].Resolve(imported.Books).Count() == 2, "Evaluate supported imported smart rule");
+    Check(imported.Lists[2].UnsupportedReason != null && !imported.Lists[2].Resolve(imported.Books).Any(), "Flag unsupported rules instead of silently matching");
+    string cbl = Path.Combine(directory,"run.cbl");
+    File.WriteAllText(cbl,$"""<ReadingList><Name>Run</Name><Books><Book Series="Batman" Number="002"/><Book><Id>{b1}</Id></Book><Book Series="Unknown" Number="1"/></Books></ReadingList>""");
+    var reading = ComicRackImport.ImportReadingList(cbl, imported.Books);
+    Check(reading.List.BookIds.SequenceEqual(new[] { b2,b1 }) && reading.Warnings.Count == 1, "Import CBL matching by ID or issue and report unmatched");
+    bool traversalBlocked = false;
+    try { ComicRackImport.MapPath(@"D:\Comics\..\outside.cbz", @"D:\Comics", directory); }
+    catch (InvalidDataException) { traversalBlocked = true; }
+    Check(traversalBlocked, "Reject escaping path mapping");
+    var migrated = new LocalLibrary { Books = imported.Books, Lists = imported.Lists };
+    migrated.Save(libraryFile);
+    var restored = LocalLibrary.Load(libraryFile);
+    Check(restored.Lists.Count == 3 && restored.Lists[0].Resolve(restored.Books).First().Id == b2, "Persist imported list relationships");
+    restored.Merge(new[] { LocalLibrary.Inspect(first) });
+    Check(restored.Books.Single(b=>b.Path==first).Id == b1, "Rescan retains imported ID");
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
