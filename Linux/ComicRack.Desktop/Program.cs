@@ -14,8 +14,53 @@ internal static class Program
     public static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--script-worker")return ScriptWorker.Execute(args[1],args[2]);
+        if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    private static int SmokePixels()
+    {
+        string directory=Directory.CreateTempSubdirectory("comicrack-pixel-test-").FullName;
+        try{
+            byte[] originalBytes;
+            using(var image=new SkiaSharp.SKBitmap(4,3)){
+                image.Erase(SkiaSharp.SKColors.Blue);
+                image.SetPixel(1,0,SkiaSharp.SKColors.Red);
+                image.SetPixel(2,2,SkiaSharp.SKColors.Green);
+                using var encoded=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+                originalBytes=encoded.ToArray();
+            }
+            var edit=new PixelEdit(90,1,0,1,0);
+            var transformed=PagePixels.Transform(originalBytes,edit);
+            using(var decoded=SkiaSharp.SKBitmap.Decode(transformed.Bytes)){
+                if(decoded.Width!=3||decoded.Height!=2||decoded.GetPixel(2,0)!=SkiaSharp.SKColors.Red||decoded.GetPixel(0,1)!=SkiaSharp.SKColors.Green)
+                    throw new InvalidOperationException("Unexpected cropped and rotated pixels.");
+            }
+            string source=Path.Combine(directory,"original.cbz"),target=Path.Combine(directory,"edited.cbz");
+            using(var archive=ZipFile.Open(source,ZipArchiveMode.Create)){
+                using(var stream=archive.CreateEntry("p1.png").Open())stream.Write(originalBytes);
+                using(var stream=archive.CreateEntry("p2.png").Open())stream.Write(originalBytes);
+                using(var writer=new StreamWriter(archive.CreateEntry("ComicInfo.xml").Open()))
+                    writer.Write("<ComicInfo><Pages><Page Image=\"0\" Type=\"FrontCover\" Rotation=\"Rotate90\" Key=\"old\"/><Page Image=\"1\" Type=\"Story\"/></Pages></ComicInfo>");
+            }
+            byte[] sourceBefore=File.ReadAllBytes(source);
+            PageExport.CreateComic(source,target,new[]{0,1},transform:(index,bytes)=>index==0?PagePixels.Transform(bytes,edit):null);
+            var pages=ComicArchive.ListPages(target);
+            if(pages.Count!=2||!ComicArchive.ReadPage(target,pages[1]).SequenceEqual(originalBytes)||!File.ReadAllBytes(source).SequenceEqual(sourceBefore))
+                throw new InvalidOperationException("Export altered original or unedited page.");
+            using(var zip=ZipFile.OpenRead(target))
+            using(var reader=new StreamReader(zip.GetEntry("ComicInfo.xml")!.Open())){
+                var xml=System.Xml.Linq.XDocument.Parse(reader.ReadToEnd());
+                var page=xml.Root!.Element("Pages")!.Elements("Page").First();
+                if((int?)page.Attribute("ImageWidth")!=3||(int?)page.Attribute("ImageHeight")!=2||page.Attribute("Rotation")!=null||page.Attribute("Key")!=null)
+                    throw new InvalidOperationException("Transformed geometry metadata is stale.");
+            }
+            bool rejected=false;
+            try{PagePixels.Transform(originalBytes,new PixelEdit(0,4,0,0,0));}catch(ArgumentException){rejected=true;}
+            if(!rejected)throw new InvalidOperationException("Invalid crop accepted.");
+            Console.WriteLine("Pixel crop, rotation, exact color placement, untouched pages and metadata passed.");return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        finally{Directory.Delete(directory,true);}
     }
     private static async Task<int> SmokeScripts()
     {
