@@ -3,9 +3,9 @@ using System.Text;
 
 namespace ComicRack.Linux.Core;
 
-public sealed record InstalledPlugin(string Folder,string Name,IReadOnlyList<ScriptCommand> Commands)
+public sealed record InstalledPlugin(string Folder,string Name,IReadOnlyList<ScriptCommand> Commands,bool Enabled=true)
 {
-    public override string ToString()=>Name+" ("+Commands.Count+" annotated commands)";
+    public override string ToString()=>Name+" ("+Commands.Count+" annotated commands)"+(Enabled?"":" [disabled]");
 }
 public static class PluginPackages
 {
@@ -56,11 +56,26 @@ public static class PluginPackages
                 var pair=line.Split('=',2);if(pair.Length==2&&pair[0].Trim().Equals("Name",StringComparison.OrdinalIgnoreCase)){name=pair[1].Trim();break;}
             }
         var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover).ToArray();
-        return new(folder,name,commands);
+        return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
     }
-    public static IReadOnlyList<InstalledPlugin> List(string root)
+    public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
     {
         if(!Directory.Exists(root))return [];
-        return Directory.EnumerateDirectories(root,"plugin-*").Where(p=>new DirectoryInfo(p).LinkTarget==null).Select(Read).ToArray();
+        return Directory.EnumerateDirectories(root).Where(p=>{
+            string name=Path.GetFileName(p);
+            return (name.StartsWith("plugin-",StringComparison.Ordinal)||includeDisabled&&name.StartsWith("disabled-plugin-",StringComparison.Ordinal))&&new DirectoryInfo(p).LinkTarget==null;
+        }).Select(Read).OrderBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    public static void SetEnabled(string root,InstalledPlugin plugin,bool enabled)
+    {
+        root=Path.GetFullPath(root);
+        string folder=Path.GetFullPath(plugin.Folder),name=Path.GetFileName(folder);
+        if(Path.GetDirectoryName(folder)!=root||new DirectoryInfo(folder).LinkTarget!=null||
+            !(name.StartsWith("plugin-",StringComparison.Ordinal)||name.StartsWith("disabled-plugin-",StringComparison.Ordinal)))
+            throw new InvalidOperationException("Not a managed plugin directory.");
+        bool current=!name.StartsWith("disabled-",StringComparison.Ordinal);
+        if(current==enabled)return;
+        string target=Path.Combine(root,enabled?name["disabled-".Length..]:"disabled-"+name);
+        Directory.Move(folder,target);
     }
 }
