@@ -191,13 +191,18 @@ internal sealed class DataManagerWindow : Window
     {
         var rule=ReadRules();
         if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a preset name.");
+        var before=library.DataRules.ToList();
         if(presets.SelectedItem is DataRuleSet old){rule.Id=old.Id;library.DataRules.Remove(old);}
-        library.DataRules.Add(rule);saveLibrary();ReloadPresets(rule);status.Text="Preset saved.";return Task.CompletedTask;
+        library.DataRules.Add(rule);
+        try{saveLibrary();}catch{library.DataRules=before;throw;}
+        ReloadPresets(rule);status.Text="Preset saved.";return Task.CompletedTask;
     }
     private Task DeletePreset()
     {
         if(presets.SelectedItem is not DataRuleSet rule)throw new InvalidOperationException("Select a preset.");
-        library.DataRules.Remove(rule);saveLibrary();ReloadPresets(null);Load(null);status.Text="Preset deleted.";return Task.CompletedTask;
+        var before=library.DataRules.ToList();library.DataRules.Remove(rule);
+        try{saveLibrary();}catch{library.DataRules=before;throw;}
+        ReloadPresets(null);Load(null);status.Text="Preset deleted.";return Task.CompletedTask;
     }
     private async Task BuildPreview()
     {
@@ -229,23 +234,16 @@ internal sealed class DataManagerWindow : Window
     private Task Apply()
     {
         if(changed||plan.Count==0)throw new InvalidOperationException("Generate and review a preview first.");
-        var index=books.ToDictionary(b=>b.Id);
-        var applied=new List<DataPlan>();int failed=0;
-        foreach(var p in plan.Where(p=>p.Error==null)){
-            try{DataManager.ApplyLocal(index[p.BookId],p);applied.Add(p);}
-            catch(InvalidOperationException){failed++;}
-        }
-        if(applied.Count>0){library.LastDataEdits=applied;saveLibrary();}
-        plan=[];changed=true;status.Text=$"{applied.Count} updated; {failed} stale plans skipped. Use Undo last batch to restore.";return Task.CompletedTask;
+        var result=DataManager.CommitBatch(library,plan,saveLibrary);
+        plan=[];changed=true;preview.ItemsSource=null;
+        status.Text=$"{result.Updated} updated; {result.Skipped} invalid or stale plans skipped. Use Undo last batch to restore.";
+        return Task.CompletedTask;
     }
     private Task Undo()
     {
         if(library.LastDataEdits.Count==0)throw new InvalidOperationException("No Data Manager batch to undo.");
-        var index=library.Books.ToDictionary(b=>b.Id);var remaining=new List<DataPlan>();int count=0;
-        foreach(var p in library.LastDataEdits){
-            try{if(!index.TryGetValue(p.BookId,out var book))throw new InvalidOperationException();DataManager.UndoLocal(book,p);count++;}
-            catch(InvalidOperationException){remaining.Add(p);}
-        }
-        library.LastDataEdits=remaining;saveLibrary();Invalidate();status.Text=$"{count} restored; {remaining.Count} changed or missing records were left untouched.";return Task.CompletedTask;
+        var result=DataManager.UndoBatch(library,saveLibrary);
+        Invalidate();status.Text=$"{result.Updated} restored; {result.Skipped} changed or missing records were left untouched.";
+        return Task.CompletedTask;
     }
 }
