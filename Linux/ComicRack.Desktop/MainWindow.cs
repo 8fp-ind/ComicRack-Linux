@@ -65,7 +65,7 @@ public sealed class MainWindow : Window
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),
             Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -837,6 +837,37 @@ public sealed class MainWindow : Window
             var plugin=await Task.Run(()=>PluginPackages.Install(path,PluginRoot,active.Token),active.Token);
             status.Text=$"Installed {plugin.Name}; {plugin.Commands.Count(c=>c.Supported)} supported Books commands. Nothing executed.";
         }finally{active.Dispose();active=null;}
+    }
+    private async Task ManagePlugins()
+    {
+        RequireWritable();
+        var window=new Window{Title="Installed ComicRack plugins",Width=900,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new DockPanel{Margin=new Thickness(12)};
+        var note=new TextBlock{Text="Enable or disable packages without deleting their files. Commands never execute automatically. Only trusted Books metadata commands are supported.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
+        var packages=new ListBox{MinHeight=140};
+        var commands=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};
+        var toggle=new Button{Content="Enable / disable selected",IsEnabled=false,Margin=new Thickness(4)};
+        var refresh=new Button{Content="Refresh package list",Margin=new Thickness(4)};
+        void Reload(){packages.ItemsSource=PluginPackages.List(PluginRoot,true);commands.Text="Select a package.";toggle.IsEnabled=false;}
+        packages.SelectionChanged+=(_,_)=>{
+            if(packages.SelectedItem is not InstalledPlugin plugin){toggle.IsEnabled=false;return;}
+            toggle.IsEnabled=true;toggle.Content=plugin.Enabled?"Disable selected":"Enable selected";
+            commands.Text=plugin.Folder+"\n\n"+string.Join("\n",plugin.Commands.Select(c=>c.ToString()));
+        };
+        toggle.Click+=(_,_)=>{
+            try{RequireWritable();if(packages.SelectedItem is InstalledPlugin plugin)PluginPackages.SetEnabled(PluginRoot,plugin,!plugin.Enabled);Reload();}
+            catch(Exception ex){commands.Text=ex.Message;}
+        };
+        refresh.Click+=(_,_)=>{try{Reload();}catch(Exception ex){commands.Text=ex.Message;}};
+        buttons.Children.Add(toggle);buttons.Children.Add(refresh);
+        DockPanel.SetDock(buttons,Dock.Bottom);panel.Children.Add(buttons);
+        var grid=new Grid{RowDefinitions=new RowDefinitions("*,*")};
+        grid.Children.Add(packages);
+        var scroll=new ScrollViewer{Content=commands,Margin=new Thickness(6)};
+        Grid.SetRow(scroll,1);grid.Children.Add(scroll);panel.Children.Add(grid);window.Content=panel;
+        Reload();await window.ShowDialog(this);
     }
     private async Task RunInstalledPlugin()
     {
