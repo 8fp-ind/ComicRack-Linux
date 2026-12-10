@@ -48,6 +48,8 @@ jobs:
         run: timeout 45s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-ui
       - name: Exercise cover grid and series stack thumbnails
         run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-covers
+      - name: Exercise Data Manager metadata preview and undo
+        run: timeout 60s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-data-manager
       - name: Build development Debian package
         run: |
           set -eu
