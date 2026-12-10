@@ -65,7 +65,7 @@ public sealed class MainWindow : Window
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),
             Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -878,6 +878,16 @@ public sealed class MainWindow : Window
         var commands=packages.SelectMany(p=>p.Commands).ToArray();
         await ChooseAndRunScript(selected,commands);
     }
+    private async Task RunCSharpScript()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted native C# metadata script",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source"){Patterns=new[]{"*.cs"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+        await ChooseAndRunScript(selected,new[]{new ScriptCommand(path,"Update",Path.GetFileName(path),"Books","Native C# metadata adapter")});
+    }
     private async Task RunScript()
     {
         RequireWritable();
@@ -894,7 +904,7 @@ public sealed class MainWindow : Window
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook is supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook and native C# Update(ScriptComicBook[] books) contract are supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
