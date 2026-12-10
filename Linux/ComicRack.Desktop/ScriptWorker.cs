@@ -21,9 +21,14 @@ internal static class ScriptWorker
         try{
             string input=Path.Combine(dir,"input.json"),output=Path.Combine(dir,"output.json");
             await File.WriteAllTextAsync(input,JsonSerializer.Serialize(request),token);
-            string executable=Path.Combine(AppContext.BaseDirectory,"legacy-worker","ComicRack.LegacyWorker");
-            if(!File.Exists(executable))throw new FileNotFoundException("The legacy script worker is not installed. Install the complete package.",executable);
+            bool csharp=request.ScriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase);
+            string executable=csharp?(Environment.ProcessPath??throw new InvalidOperationException("Cannot locate desktop executable.")):Path.Combine(AppContext.BaseDirectory,"legacy-worker","ComicRack.LegacyWorker");
+            if(!File.Exists(executable))throw new FileNotFoundException("The script worker is not installed. Install the complete package.",executable);
             var info=new ProcessStartInfo(executable){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=dir};
+            if(csharp){
+                if(Path.GetFileNameWithoutExtension(executable)=="dotnet")info.ArgumentList.Add(typeof(ScriptWorker).Assembly.Location);
+                info.ArgumentList.Add("--csharp-worker");
+            }
             foreach(string arg in new[]{input,output})info.ArgumentList.Add(arg);
             using var process=Process.Start(info)??throw new IOException("Cannot start script worker.");
             var stdout=Drain(process.StandardOutput);var stderr=Drain(process.StandardError);
