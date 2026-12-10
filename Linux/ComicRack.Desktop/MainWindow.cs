@@ -1122,7 +1122,7 @@ public sealed class MainWindow : Window
             if(pages.Count==0)throw new InvalidDataException("No image pages found.");
             var request=await new PageExportWindow(path,pages).ShowDialog<PageExportRequest?>(this);
             if(request==null)return;
-            string extension=request.SingleImage?(ArchiveDetector.DetectFile(path)==ArchiveFormat.Pdf?".png":Path.GetExtension(pages[request.Order[0]].Name)):".cbz";
+            string extension=request.SingleImage?(request.Edits.ContainsKey(request.Order[0])||ArchiveDetector.DetectFile(path)==ArchiveFormat.Pdf?".png":Path.GetExtension(pages[request.Order[0]].Name)):".cbz";
             var destination=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{
                 Title=request.SingleImage?"Export image":"Export new comic",
                 SuggestedFileName=Path.GetFileNameWithoutExtension(path)+(request.SingleImage?"-page-"+(request.Order[0]+1):"-edited")+extension,
@@ -1134,8 +1134,11 @@ public sealed class MainWindow : Window
             await Task.Run(()=>{
                 file.Refresh();
                 if(file.Length!=length||file.LastWriteTimeUtc.Ticks!=ticks)throw new IOException("Source changed while selecting pages.");
-                if(request.SingleImage)PageExport.ExportImage(path,pages[request.Order[0]],output,active.Token);
-                else PageExport.CreateComic(path,output,request.Order,token:active.Token);
+                if(request.SingleImage){
+                    var edit=request.Edits.GetValueOrDefault(request.Order[0]);
+                    PageExport.ExportImage(path,pages[request.Order[0]],output,active.Token,edit==null?null:bytes=>PagePixels.Transform(bytes,edit));
+                }else PageExport.CreateComic(path,output,request.Order,token:active.Token,transform:(index,bytes)=>
+                    request.Edits.TryGetValue(index,out var edit)?PagePixels.Transform(bytes,edit):null);
             },active.Token);
             status.Text="Exported: "+output+" — original unchanged.";
         }finally{active.Dispose();active=null;}
