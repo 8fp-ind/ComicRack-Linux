@@ -13,6 +13,15 @@ public class ScriptComicBook
     public string ShadowTitle=>Title;
     public int ShadowVolume=>Volume;
     public int ShadowYear=>Year;
+    public int ShadowCount=>Count;
+    public string ShadowFormat=>Format;
+    public bool HasBeenRead=>data.Read;
+    public bool HasBeenOpened=>data.Read||data.LastPage>0;
+    public int LastPageRead=>data.LastPage;
+    public long FileSize=>data.FileSize??-1;
+    public int ReadPercentage=>HasBeenRead?100:HasBeenOpened&&PageCount>0?(int)Math.Min(99,100L*(LastPageRead+1)/PageCount):0;
+    public string CaptionWithoutTitle=>Series+" #"+Number;
+    public string Caption=>CaptionWithoutTitle+(Title.Length==0?"":" - "+Title);
     public string FilePath=>data.Path;
     public string FileName=>Path.GetFileName(data.Path);
     public string FileDirectory=>Path.GetDirectoryName(data.Path)??"";
