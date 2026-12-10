@@ -958,17 +958,18 @@ public sealed class MainWindow : Window
         RequireWritable();
         var window=new Window{Title="Installed ComicRack plugins",Width=900,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var note=new TextBlock{Text="Enable or disable packages without deleting their files. Installed commands do not run automatically unless separately approved in automatic plugin events.",TextWrapping=TextWrapping.Wrap};
+        var note=new TextBlock{Text="Enable, disable, remove or restore packages without deleting their files. Restored packages start disabled. Installed commands do not run automatically unless separately approved in automatic plugin events.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
         var packages=new ListBox{MinHeight=140};
         var commands=new TextBlock{TextWrapping=TextWrapping.Wrap};
         var buttons=new WrapPanel{Orientation=Orientation.Horizontal};
         var toggle=new Button{Content="Enable / disable selected",IsEnabled=false,Margin=new Thickness(4)};
         var refresh=new Button{Content="Refresh package list",Margin=new Thickness(4)};
-        void Reload(){packages.ItemsSource=PluginPackages.List(PluginRoot,true);commands.Text="Select a package.";toggle.IsEnabled=false;}
+        var archive=new Button{Content="Remove / restore package",IsEnabled=false,Margin=new Thickness(4)};
+        void Reload(){packages.ItemsSource=PluginPackages.List(PluginRoot,true,true);commands.Text="Select a package.";toggle.IsEnabled=false;archive.IsEnabled=false;}
         packages.SelectionChanged+=(_,_)=>{
-            if(packages.SelectedItem is not InstalledPlugin plugin){toggle.IsEnabled=false;return;}
-            toggle.IsEnabled=true;toggle.Content=plugin.Enabled?"Disable selected":"Enable selected";
+            if(packages.SelectedItem is not InstalledPlugin plugin){toggle.IsEnabled=false;archive.IsEnabled=false;return;}
+            toggle.IsEnabled=!plugin.Archived;toggle.Content=plugin.Enabled?"Disable selected":"Enable selected";archive.IsEnabled=true;archive.Content=plugin.Archived?"Restore disabled package":"Remove package (preserve files)";
             commands.Text=plugin.Folder+"\n\n"+string.Join("\n",plugin.Commands.Select(c=>c.ToString()));
         };
         toggle.Click+=(_,_)=>{
@@ -976,7 +977,11 @@ public sealed class MainWindow : Window
             catch(Exception ex){commands.Text=ex.Message;}
         };
         refresh.Click+=(_,_)=>{try{Reload();}catch(Exception ex){commands.Text=ex.Message;}};
-        buttons.Children.Add(toggle);buttons.Children.Add(refresh);
+        archive.Click+=(_,_)=>{
+            try{RequireWritable();if(packages.SelectedItem is InstalledPlugin plugin)PluginPackages.Archive(PluginRoot,plugin,!plugin.Archived);Reload();}
+            catch(Exception ex){commands.Text=ex.Message;}
+        };
+        buttons.Children.Add(toggle);buttons.Children.Add(archive);buttons.Children.Add(refresh);
         DockPanel.SetDock(buttons,Dock.Bottom);panel.Children.Add(buttons);
         var grid=new Grid{RowDefinitions=new RowDefinitions("*,*")};
         grid.Children.Add(packages);
