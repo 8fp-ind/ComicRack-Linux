@@ -59,7 +59,8 @@ public static class ComicRackImport
                 Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")),
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
-                OriginalXml = e.ToString(SaveOptions.DisableFormatting) });
+                OriginalXml = e.ToString(SaveOptions.DisableFormatting),
+                Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) });
         }
         void ParseItems(XElement? container, string prefix)
         {
