@@ -1047,11 +1047,12 @@ public sealed class MainWindow : Window
         RequireWritable();
         var selected=Selected();
 
-        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted C# script or source plugin",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source or plugin marker"){Patterns=new[]{"*.cs","*.csplugin"}}}});
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted C# script or plugin",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source or managed plugin"){Patterns=new[]{"*.cs","*.csplugin","*.dll"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
-        bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized","ComicInfoUI","QuickOpenUI","DrawThumbnailOverlay"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".dll",StringComparison.OrdinalIgnoreCase);
+        if(path.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)&&!PluginCatalog.IsCompiledCandidate(path))throw new InvalidDataException("No recognized managed ComicRack plugin reference found.");
+        await ChooseAndRunScript(selected,(legacy?PluginCatalog.SourceHooks:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1069,7 +1070,7 @@ public sealed class MainWindow : Window
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Books uses selected comics, Library uses the entire library, and Editor requires one selected comic. CreateBookList generates an ordered snapshot from the whole library. Only explicit hooks and limited scoped host methods are supported; Windows Forms is unavailable.",TextWrapping=TextWrapping.Wrap};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Books uses selected comics, Library uses the entire library, and Editor requires one selected comic. CreateBookList generates an ordered snapshot from the whole library. Native graphical ports are supported; unmodified Windows Forms/GDI plugins and arbitrary original host methods are unavailable. Managed DLL candidates have limited compatibility.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
