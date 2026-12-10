@@ -51,7 +51,7 @@ public sealed class MainWindow : Window
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
-        Group("_Edit",Item("Edit metadata…",Edit),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Edit comic pages…",EditPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
@@ -1000,6 +1000,33 @@ public sealed class MainWindow : Window
         foreach (var book in Selected()) book.Read = value;
         Save(); Refresh(); return Task.CompletedTask;
     }
+    private async Task EditPages()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length!=1)throw new InvalidOperationException("Select one ZIP-based comic.");
+        var book=selected[0];
+        active=new CancellationTokenSource();
+        try{
+            var snapshot=await Task.Run(()=>{
+                if(ArchiveDetector.DetectFile(book.Path)!=ArchiveFormat.Zip)throw new NotSupportedException("Page metadata editing requires a ZIP-based comic.");
+                var file=new FileInfo(book.Path);long length=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
+                var pages=ComicArchive.ListPages(book.Path,active.Token);
+                var metadata=ComicArchive.ReadMetadata(book.Path,active.Token)?.GetPages()??[];
+                return(pages,metadata,length,ticks);
+            },active.Token);
+            if(snapshot.pages.Count==0)throw new InvalidDataException("No pages found.");
+            var changes=await new PageEditorWindow(book.Path,snapshot.pages,snapshot.metadata).ShowDialog<PageMetadata[]?>(this);
+            if(changes==null||changes.Length==0)return;
+            var backup=await Task.Run(()=>{
+                var info=new FileInfo(book.Path);
+                if(info.Length!=snapshot.length||info.LastWriteTimeUtc.Ticks!=snapshot.ticks)throw new IOException("Archive changed while editing pages.");
+                return ZipMetadataWriter.EditPages(book.Path,changes,active.Token);
+            },active.Token);
+            status.Text=$"Saved {changes.Length} page metadata records. Backup: {backup}";
+        }finally{active.Dispose();active=null;}
+    }
+
     private async Task Read()
     {
         RequireWritable();
