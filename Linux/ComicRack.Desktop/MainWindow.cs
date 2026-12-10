@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
@@ -14,8 +15,10 @@ public sealed class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBox search = new() { Watermark = "Search series, title, publisher, issue…" };
-    private readonly ComboBox savedLists = new();
-    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path" }, SelectedIndex = 0 };
+    private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=220};
+    private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
+    private bool restoringSelection;
+    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count" }, SelectedIndex = 0 };
     private readonly ComboBox seriesFilter = new();
     private readonly ComboBox publisherFilter = new();
     private readonly Image cover = new() { Height = 240, Stretch = Stretch.Uniform };
@@ -116,10 +119,21 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
         DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
         root.Children.Add(center); Content = root;
-        search.TextChanged += (_, _) => Refresh();
+        searchDelay.Tick+=(_,_)=>{searchDelay.Stop();Refresh();};
+        search.TextChanged+=(_,_)=>{searchDelay.Stop();searchDelay.Start();};
+        Closed+=(_,_)=>searchDelay.Stop();
         filter.SelectionChanged += (_, _) => Refresh();
-        list.SelectionChanged += (_, _) => ShowDetails();
+        list.SelectionChanged += (_, _) => {if(!restoringSelection)ShowDetails();};
         list.DoubleTapped += async (_, _) => await Guard(Read);
+        var bookMenu=new ContextMenu();
+        bookMenu.Items.Add(Item("Read comic",Read));
+        bookMenu.Items.Add(Item("Edit metadata",Edit));
+        bookMenu.Items.Add(Item("Fetch Comic Vine metadata",Scrape));
+        bookMenu.Items.Add(Item("Add selected to list",AddToList));
+        bookMenu.Items.Add(Item("Mark read",()=>Mark(true)));
+        bookMenu.Items.Add(Item("Mark unread",()=>Mark(false)));
+        bookMenu.Items.Add(Item("Remove records…",RemoveSelectedRecords));
+        list.ContextMenu=bookMenu;
         KeyDown += async (_,e)=>{if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key==Key.F){search.Focus();e.Handled=true;}else if(e.Key==Key.F2){e.Handled=true;await Guard(Edit);}else if(e.Key==Key.F5){e.Handled=true;await Guard(()=>Rescan(false));}};
         RebuildFacets(); Refresh();
     }
@@ -186,23 +200,30 @@ public sealed class MainWindow : Window
                 2 => items.OrderBy(x=>x.Year).ThenBy(x=>x.Series),
                 3 => items.OrderBy(x=>x.Title,StringComparer.OrdinalIgnoreCase),
                 4 => items.OrderBy(x=>x.Path,StringComparer.Ordinal),
+                5 => items.OrderBy(x=>x.Field("Writer"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
+                6 => items.OrderBy(x=>x.Field("Genre"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
+                7 => items.OrderBy(x=>int.TryParse(x.Field("PageCount"),out var count)?count:0).ThenBy(x=>x.Series),
                 _ => items
             };
         var selectedIds = Selected().Select(x=>x.Id).ToHashSet();
         var displayed = items.ToArray();
-        list.ItemsSource = displayed;
-        if (selectedIds.Count > 0 && list.SelectedItems != null)
-            foreach (var item in displayed.Where(x=>selectedIds.Contains(x.Id))) list.SelectedItems.Add(item);
+        restoringSelection=true;
+        try{
+            list.ItemsSource=displayed;
+            if(selectedIds.Count>0&&list.SelectedItems!=null)
+                foreach(var item in displayed.Where(x=>selectedIds.Contains(x.Id)))list.SelectedItems.Add(item);
+        }finally{restoringSelection=false;}
         if(lockFailed)status.Text="Library is read-only: another session or lock error. Close other instances and restart.";
-        else if (!loadFailed && active == null) status.Text = $"{library.Books.Count:N0} comics in library";
+        else if (!loadFailed && active == null) status.Text = $"{displayed.Length:N0} shown / {library.Books.Count:N0} comics in library";
         ShowDetails();
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
             status.Text = unsupported.UnsupportedReason;
     }
     private void ReloadLists()
     {
-        savedLists.ItemsSource = new object[] { "All library books" }.Concat(library.Lists.Cast<object>()).ToArray();
-        savedLists.SelectedIndex = 0;
+        var previous=(savedLists.SelectedItem as SavedComicList)?.Id;
+        savedLists.ItemsSource=new object[]{"All library books"}.Concat(library.Lists.Cast<object>()).ToArray();
+        savedLists.SelectedItem=library.Lists.FirstOrDefault(l=>l.Id==previous)??(object)"All library books";
     }
     private void ShowDetails()
     {
