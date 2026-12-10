@@ -378,6 +378,33 @@ try
     try{MetadataSync.Write(missingSync.Path,MetadataSync.Prepare(missingSync));}catch(IOException){missingWriteFailed=true;}
     Check(missingWriteFailed&&missingSync.LocalOverrides["Title"]=="Pending","Failed synchronization retains pending overrides");
 
+    string backupFolder=Path.Combine(directory,"library-recovery");
+    var recoveryBook=new LibraryBook{Path=first,Series="Recovery",Number="1"};
+    var recoveryLibrary=new LocalLibrary{Books=new(){recoveryBook},Lists=new(){new SavedComicList{Name="Recovery list",BookIds=new(){recoveryBook.Id}}}};
+    string snapshot=LibraryRecovery.CreateBackup(recoveryLibrary,backupFolder);
+    string corruptLive=Path.Combine(directory,"corrupt-library.json");
+    File.WriteAllText(corruptLive,"corrupt data");
+    var recovered=LibraryRecovery.Restore(snapshot,corruptLive,backupFolder);
+    Check(recovered.Books.Single().Id==recoveryBook.Id&&recovered.Lists.Single().Resolve(recovered.Books).Single().Id==recoveryBook.Id,"Restore snapshot with stable IDs and reading lists");
+    Check(Directory.GetFiles(backupFolder,"before-restore-*.json").Any(p=>File.ReadAllText(p)=="corrupt data"),"Recovery preserves raw corrupted database");
+    string invalidSnapshot=Path.Combine(directory,"invalid-snapshot.json");File.WriteAllText(invalidSnapshot,"{\"Books\":null}");
+    bool restoreBlocked=false;var liveBytes=File.ReadAllBytes(corruptLive);
+    try{LibraryRecovery.Restore(invalidSnapshot,corruptLive,backupFolder);}catch(InvalidDataException){restoreBlocked=true;}
+    Check(restoreBlocked&&File.ReadAllBytes(corruptLive).SequenceEqual(liveBytes),"Invalid snapshot cannot replace live database");
+    string legacyScript=Path.Combine(directory,"legacy.py");
+    File.WriteAllText(legacyScript,"#@Name Test\n#@Hook Books\ndef update(books):\n    pass\n#@Hook Startup\ndef init():\n    pass\n");
+    var discovered=PluginCatalog.Discover(legacyScript);
+    Check(discovered.Count==2&&discovered[0].Supported&&!discovered[1].Supported,"Discover supported legacy Books annotation without execution");
+    var scriptInput=ScriptPlans.Snapshot(discovered[0],new[]{recoveryBook});
+    var modified=scriptInput.Books.Select(b=>b with{Fields=new Dictionary<string,string?>(b.Fields){["Publisher"]="Script publisher"}}).ToArray();
+    var scriptPlans=ScriptPlans.Preview(scriptInput,modified,new[]{recoveryBook});
+    Check(scriptPlans.Count==1&&recoveryBook.Publisher=="","Script plan preview does not mutate library");
+    DataManager.ApplyLocal(recoveryBook,scriptPlans[0]);
+    Check(recoveryBook.Publisher=="Script publisher","Validated script plan can apply locally");
+    bool scriptPathBlocked=false;
+    try{ScriptPlans.Preview(scriptInput,modified.Select(b=>b with{Path="different"}),new[]{recoveryBook});}catch(InvalidDataException){scriptPathBlocked=true;}
+    Check(scriptPathBlocked,"Script preview rejects identity/path changes");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
