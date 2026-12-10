@@ -81,7 +81,8 @@ internal static class ScriptWorker
             runtime.IO.SetErrorOutput(Console.OpenStandardError(),System.Text.Encoding.UTF8);
             var engine=Python.GetEngine(runtime);
             var dir=Path.GetDirectoryName(command.Path)!;
-            engine.SetSearchPaths(engine.GetSearchPaths().Append(dir).Distinct().ToArray());
+            var stdlib=Path.Combine(AppContext.BaseDirectory,"Lib");
+            engine.SetSearchPaths(new[]{dir,stdlib}.Concat(engine.GetSearchPaths()).Where(Directory.Exists).Distinct().ToArray());
             engine.Runtime.LoadAssembly(typeof(ScriptComicBook).Assembly);
             var scope=engine.CreateScope();
             scope.SetVariable("ScriptPath",dir);
