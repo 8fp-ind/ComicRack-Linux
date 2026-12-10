@@ -61,7 +61,7 @@ public sealed class MainWindow : Window
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),
             Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -786,6 +786,28 @@ public sealed class MainWindow : Window
         status.Text=$"Synced {saved}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
     }
 
+    private string PluginRoot=>Path.Combine(Path.GetDirectoryName(libraryPath)!,"plugins");
+    private async Task InstallPlugin()
+    {
+        RequireWritable();
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose a trusted ComicRack plugin package",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("ComicRack plugin"){Patterns=new[]{"*.crplugin","*.zip"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            var plugin=await Task.Run(()=>PluginPackages.Install(path,PluginRoot,active.Token),active.Token);
+            status.Text=$"Installed {plugin.Name}; {plugin.Commands.Count(c=>c.Supported)} supported Books commands. Nothing executed.";
+        }finally{active.Dispose();active=null;}
+    }
+    private async Task RunInstalledPlugin()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+        var packages=await Task.Run(()=>PluginPackages.List(PluginRoot));
+        var commands=packages.SelectMany(p=>p.Commands).ToArray();
+        await ChooseAndRunScript(selected,commands);
+    }
     private async Task RunScript()
     {
         RequireWritable();
@@ -795,6 +817,10 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local script.");
         var commands=PluginCatalog.Discover(path);
+        await ChooseAndRunScript(selected,commands);
+    }
+    private async Task ChooseAndRunScript(LibraryBook[] selected,IReadOnlyList<ScriptCommand> commands)
+    {
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
