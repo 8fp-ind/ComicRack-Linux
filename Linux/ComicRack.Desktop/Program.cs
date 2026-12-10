@@ -14,9 +14,36 @@ internal static class Program
     public static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--script-worker")return ScriptWorker.Execute(args[1],args[2]);
+        if(args.Contains("--smoke-cache"))return SmokeCache();
         if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    private static int SmokeCache()
+    {
+        string directory=Directory.CreateTempSubdirectory("comicrack-cache-test-").FullName;
+        try{
+            string source=Path.Combine(directory,"fixture.cbz"),cacheDir=Path.Combine(directory,"cache");
+            using(var archive=ZipFile.Open(source,ZipArchiveMode.Create))
+            using(var stream=archive.CreateEntry("p1.png").Open())
+                stream.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAJ0lEQVR4nGOUjNrCQA3ARBVTRg0aNWjUoFGDRg0aNWjUoFGDBtwgAK68AWcr1CRtAAAAAElFTkSuQmCC"));
+            var cache=new CoverCache(cacheDir);
+            var first=cache.Load(source,160)??throw new InvalidOperationException("No thumbnail.");
+            string firstFile=Directory.GetFiles(cacheDir,"*.png").Single();
+            var again=new CoverCache(cacheDir).Load(source,160);
+            if(again==null||!again.SequenceEqual(first)||Directory.GetFiles(cacheDir,"*.png").Length!=1)
+                throw new InvalidOperationException("Persistent cache hit failed.");
+            File.WriteAllBytes(firstFile,new byte[]{1,2,3});
+            if(!(cache.Load(source,160)??[]).SequenceEqual(first))throw new InvalidOperationException("Corrupt cache did not recover.");
+            File.SetLastWriteTimeUtc(source,DateTime.UtcNow.AddMinutes(-10));
+            if(cache.Load(source,160)==null||Directory.GetFiles(cacheDir,"*.png").Length!=2)
+                throw new InvalidOperationException("Changed source did not invalidate cache key.");
+            var tiny=new CoverCache(cacheDir,0);tiny.Prune();
+            if(Directory.GetFiles(cacheDir,"*.png").Length!=0)throw new InvalidOperationException("Cache pruning failed.");
+            Console.WriteLine("Persistent cover cache, corruption recovery, source invalidation and pruning passed.");
+            return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        finally{Directory.Delete(directory,true);}
     }
     private static int SmokePixels()
     {
