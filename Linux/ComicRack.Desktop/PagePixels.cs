@@ -16,6 +16,7 @@ internal static class PagePixels
             throw new ArgumentException("Use nonnegative crop margins and a right-angle rotation.");
         using var data=SKData.CreateCopy(bytes);
         using var codec=SKCodec.Create(data)??throw new InvalidDataException("Unsupported image encoding.");
+        if(codec.FrameCount>1)throw new NotSupportedException("Animated images cannot be edited without losing frames. Export the original instead.");
         int w=codec.Info.Width,h=codec.Info.Height;
         if(w<=0||h<=0||(long)w*h>40_000_000)throw new InvalidDataException("Image exceeds the 40 megapixel editing limit.");
         long cw=(long)w-edit.Left-edit.Right,ch=(long)h-edit.Top-edit.Bottom;
