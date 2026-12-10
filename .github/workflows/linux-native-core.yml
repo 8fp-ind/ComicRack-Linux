@@ -76,6 +76,11 @@ jobs:
           mkdir -p /tmp/cr-artifacts
           dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
           tar -czf /tmp/cr-artifacts/comicrack-linux-preview-linux-x64.tar.gz -C /tmp/comicrack-publish .
+      - name: Install and launch generated Debian package
+        run: |
+          sudo apt-get install -y /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
+          timeout 45s xvfb-run -a comicrack-linux --smoke-ui
+          timeout 60s xvfb-run -a comicrack-linux --smoke-covers
       - name: Store development build artifacts
         uses: actions/upload-artifact@v4
         with:
