@@ -467,6 +467,15 @@ try
     Check(preservedImport.Books.Single().Publisher=="Imported publisher","Rescan preserves original database metadata");
     Check(new ComicRule{Field="Year",Operator="Numeric equals",Value="02020"}.Matches(backupImport.Books.Single()),"Numeric equality normalizes numeric values");
 
+    string exportedCbl=Path.Combine(directory,"exported-reading.cbl");
+    var exportedList=new SavedComicList{Name="Ordered export",BookIds=new(){backupImport.Books.Single().Id}};
+    ComicRackImport.ExportReadingList(exportedCbl,exportedList,backupImport.Books);
+    var roundtripList=ComicRackImport.ImportReadingList(exportedCbl,backupImport.Books);
+    Check(roundtripList.List.Name=="Ordered export"&&roundtripList.List.BookIds.SequenceEqual(exportedList.BookIds)&&roundtripList.Warnings.Count==0,"CBL export and reimport preserve issue IDs");
+    bool exportCollision=false;
+    try{ComicRackImport.ExportReadingList(exportedCbl,exportedList,backupImport.Books);}catch(IOException){exportCollision=true;}
+    Check(exportCollision,"CBL export refuses overwrite");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
