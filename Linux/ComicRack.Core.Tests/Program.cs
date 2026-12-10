@@ -899,6 +899,23 @@ try
     Check(expandedMatcherImport.Warnings.Count==0&&expandedMatcherImport.Lists.Count==4&&expandedMatcherImport.Lists.All(l=>l.Resolve(expandedMatcherImport.Books).Single().Id==expandedMatcherId),"Original custom values, yes/no, missing file, numeric issue and filename matcher import");
     Check(!new ComicRule{Field="IsMissing",Operator="Equals",Value="Yes"}.Matches(new LibraryBook{Path="unlinked:"+Guid.NewGuid()}),"Fileless record is not a missing linked comic");
 
+    string namedCustomProfile=Path.Combine(directory,"named-custom-profile.dat");
+    File.WriteAllText(namedCustomProfile,"""
+        <collection version="2"><ruleset name="Custom fields" rulesetmode="AND">
+          <rule field="Custom(Status)" modifier="Is" value="Reviewed"/>
+          <action field="Custom(Note)" modifier="SetValue" value="{Series} — {Custom(Status)}"/>
+          <action field="Custom(Status)" modifier="SetValue" value="Complete"/>
+        </ruleset></collection>
+        """);
+    var namedCustomRules=LegacyDataManagerImport.Import(namedCustomProfile);
+    var namedCustomBook=expandedMatcherImport.Books.Single();
+    var namedCustomPlans=DataManager.Preview(new[]{namedCustomBook},namedCustomRules);
+    Check(namedCustomPlans.Count==1&&namedCustomPlans[0].Error==null,"Original explicit custom Data Manager profile previews");
+    DataManager.ApplyLocal(namedCustomBook,namedCustomPlans[0]);
+    Check(CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Status")=="Complete"&&CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Note")=="Fixture — Reviewed","Custom rule conditions, references and ordered actions");
+    DataManager.UndoLocal(namedCustomBook,namedCustomPlans[0]);
+    Check(CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Status")=="Reviewed"&&CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Note")==null,"Undo named custom rule changes");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
