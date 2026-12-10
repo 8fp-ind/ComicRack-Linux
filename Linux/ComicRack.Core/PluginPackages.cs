@@ -41,7 +41,7 @@ public static class PluginPackages
                 if(size!=entry.Length)throw new InvalidDataException("Plugin entry size mismatch.");
             }
             var installed=Read(staging);
-            if(installed.Commands.Count==0)throw new InvalidDataException("No annotated Python commands or C# source markers found. This package may need unsupported APIs.");
+            if(installed.Commands.Count==0)throw new InvalidDataException("No recognized Python XML/annotated commands, C# source markers or managed plugins found. This package may need unsupported APIs.");
             Directory.Move(staging,target);
             return Read(target);
         }finally{if(Directory.Exists(staging))Directory.Delete(staging,true);}
@@ -49,15 +49,16 @@ public static class PluginPackages
     public static InstalledPlugin Read(string folder)
     {
         var options=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=true};
-        var manifests=Directory.EnumerateFiles(folder,"package.ini",options).Take(2).ToArray();
+        var manifests=Directory.EnumerateFiles(folder,"*",options).Where(p=>Path.GetFileName(p).Equals("package.ini",StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         string name=Path.GetFileName(folder);
         if(manifests.Length==1&&new FileInfo(manifests[0]).Length<=65536)
             foreach(string line in File.ReadLines(manifests[0])){
                 var pair=line.Split('=',2);if(pair.Length==2&&pair[0].Trim().Equals("Name",StringComparison.OrdinalIgnoreCase)){name=pair[1].Trim();break;}
             }
         var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover)
+            .Concat(Directory.EnumerateFiles(folder,"*.xml",options).SelectMany(p=>{try{return PluginCatalog.DiscoverXml(p);}catch(System.Xml.XmlException){return Array.Empty<ScriptCommand>();}}))
             .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate source plugin hook; actual interface verified during compilation."))))
-            .Concat(Directory.EnumerateFiles(folder,"*.dll",options).Where(PluginCatalog.IsCompiledCandidate).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate portable compiled plugin; compatibility verified only on explicit execution.")))).ToArray();
+            .Concat(Directory.EnumerateFiles(folder,"*.dll",options).Where(PluginCatalog.IsCompiledCandidate).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate portable compiled plugin; compatibility verified only on explicit execution.")))).DistinctBy(c=>(c.Path,c.Method,c.Hook)).ToArray();
         return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
     }
     public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
