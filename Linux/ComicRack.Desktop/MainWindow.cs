@@ -14,7 +14,7 @@ namespace ComicRack.Linux.Desktop;
 public sealed class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
-    private readonly TextBox search = new() { Watermark = "Search series, title, publisher, issue…" };
+    private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
     private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=220};
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private bool restoringSelection;
@@ -56,7 +56,7 @@ public sealed class MainWindow : Window
             return item;
         }
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
-        Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),
+        Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
@@ -183,6 +183,10 @@ public sealed class MainWindow : Window
     }
     private LibraryBook[] Selected() => list.SelectedItems?.OfType<LibraryBook>().ToArray() ?? [];
     private void Refresh()
+    {
+        try{RefreshCore();}catch(System.Text.RegularExpressions.RegexMatchTimeoutException){status.Text="Smart-list regular expression timed out. Edit the rule to simplify it.";}
+    }
+    private void RefreshCore()
     {
         var items = library.Search(search.Text ?? "", filter.SelectedItem as string ?? "All");
         if (savedLists.SelectedItem is SavedComicList selected)
@@ -520,6 +524,27 @@ public sealed class MainWindow : Window
         return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
 
+    private async Task ManageScanFolders()
+    {
+        RequireWritable();
+        var window=new Window{Title="Managed scan folders",Width=780,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var pending=library.ScanRoots.ToList();
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var note=new TextBlock{Text="Removing a scan folder stops future rescans of that folder. It does not remove comic records or delete files.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(note,Dock.Top);dock.Children.Add(note);
+        var paths=new ListBox{SelectionMode=SelectionMode.Multiple,ItemsSource=pending.ToArray()};
+        var bar=new WrapPanel{Orientation=Orientation.Horizontal};
+        var remove=new Button{Content="Remove selected folders",Margin=new Thickness(4)};
+        remove.Click+=(_,_)=>{foreach(var path in paths.SelectedItems?.OfType<string>().ToArray()??[])pending.Remove(path);paths.ItemsSource=pending.ToArray();};
+        var save=new Button{Content="Save folder list",Margin=new Thickness(4)};
+        save.Click+=(_,_)=>window.Close(true);
+        bar.Children.Add(remove);bar.Children.Add(save);
+        DockPanel.SetDock(bar,Dock.Bottom);dock.Children.Add(bar);dock.Children.Add(paths);window.Content=dock;
+        if(!await window.ShowDialog<bool>(this))return;
+        RequireWritable();var old=library.ScanRoots;library.ScanRoots=pending;
+        try{Save();}catch{library.ScanRoots=old;throw;}
+        status.Text=$"{pending.Count} scan folders configured.";
+    }
     private async Task Scan()
     {
         RequireWritable();
