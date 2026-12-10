@@ -59,7 +59,7 @@ public sealed class MainWindow : Window
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),
             Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
-            Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
+            Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folders",Scan));
         toolbar.Children.Add(ActionButton("Rescan",()=>Rescan(false)));
@@ -545,6 +545,29 @@ public sealed class MainWindow : Window
         RequireWritable();LibraryRecovery.CreateBackup(library,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery"));
         int count=LibraryMaintenance.RemoveRecords(library,selected.Select(b=>b.Id));Save();Refresh();status.Text=$"Removed {count} records. Files unchanged.";
     }
+    private async Task VerifyArchives()
+    {
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
+        var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics to verify.");
+        active=new CancellationTokenSource();
+        try{
+            var results=new List<ArchiveVerificationResult>();
+            foreach(var book in selected){
+                active.Token.ThrowIfCancellationRequested();
+                status.Text=$"Verifying {results.Count+1:N0} / {selected.Length:N0}: {Path.GetFileName(book.Path)}";
+                results.Add(await Task.Run(()=>ArchiveVerification.Verify(book.Path,active.Token),active.Token));
+            }
+            var report=new Window{Title="Archive integrity report",Width=920,Height=620,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new DockPanel{Margin=new Thickness(12)};
+            var header=new TextBlock{Text=$"{results.Count(r=>r.Success):N0} readable; {results.Count(r=>!r.Success):N0} failed. ZIP and RAR CRCs checked, other archive lengths checked, PDF pages rendered. No files modified.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
+            panel.Children.Add(new ListBox{ItemsSource=results.Select(r=>r.Success?$"OK — {r.Path} — {r.Entries} entries, {r.Bytes:N0} bytes":$"FAILED — {r.Path} — {r.Error}").ToArray()});
+            report.Content=panel;await report.ShowDialog(this);
+            status.Text=$"Verification finished: {results.Count(r=>!r.Success)} failure(s).";
+        }finally{active.Dispose();active=null;}
+    }
+
     private async Task FindMissing()
     {
         RequireWritable();active=new CancellationTokenSource();
