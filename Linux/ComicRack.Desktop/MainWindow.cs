@@ -254,7 +254,7 @@ public sealed class MainWindow : Window
             var go=new Button{Content="Restore library and preserve current database"};go.Click+=(_,_)=>confirm.Close(true);
             panel.Children.Add(go);confirm.Content=panel;
             if(!await confirm.ShowDialog<bool>(this))return;
-            library=await Task.Run(()=>LibraryRecovery.Restore(path,libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery")));
+            library=await Task.Run(()=>LibraryRecovery.Restore(candidate,libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery")));
             loadFailed=false;ReloadLists();RebuildFacets();Refresh();
             status.Text=$"Restored {library.Books.Count:N0} comics. Previous database preserved in recovery folder.";
         }finally{active.Dispose();active=null;}
