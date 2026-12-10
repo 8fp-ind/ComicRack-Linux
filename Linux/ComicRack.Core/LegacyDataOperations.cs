@@ -9,18 +9,19 @@ public static class LegacyDataOperations
     internal static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
     private static readonly Regex Reference=new(@"\{([^},]{3,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
+    internal static string? CustomName(string field)=>field.StartsWith("Custom(",StringComparison.Ordinal)&&field.EndsWith(")",StringComparison.Ordinal)&&field.Length>8?field[7..^1]:null;
     internal static void ValidateTemplate(string value)
     {
         foreach(Match match in Reference.Matches(value)){
             string name=match.Groups[1].Value;
-            if(name is not ("newline" or "tab")&&!MetadataFields.All.Contains(name))
+            if(name is not ("newline" or "tab")&&!MetadataFields.All.Contains(name)&&CustomName(name)==null)
                 throw new NotSupportedException("Unknown legacy field reference: "+name);
         }
     }
     internal static string Expand(string value,Func<string,string?> get)
     {
         ValidateTemplate(value);
-        string expanded=Reference.Replace(value,m=>m.Groups[1].Value switch{"newline"=>Environment.NewLine,"tab"=>"    ",var field=>get(field)??""});
+        string expanded=Reference.Replace(value,m=>m.Groups[1].Value switch{"newline"=>Environment.NewLine,"tab"=>"    ",var field=>CustomName(field) is string name?CustomMetadata.Get(get(CustomMetadata.Field),name)??"":get(field)??""});
         if(expanded.Length>1024*1024)throw new ArgumentException("Expanded metadata exceeds limit.");
         return expanded;
     }
@@ -44,10 +45,10 @@ public static class LegacyDataOperations
         if(!valid)throw new NotSupportedException("Unsupported legacy condition: "+field+"."+modifier);
         if(op=="Range"&&Params(value).Length!=2)throw new ArgumentException("Invalid legacy range.");
     }
-    internal static bool Match(string field,string modifier,string value,LibraryBook book)
+    internal static bool Match(string field,string modifier,string value,LibraryBook book,string? customName=null)
     {
         ValidateCondition(field,modifier,value);
-        string actual=book.Field(field)??"",expected=Expand(value,book.Field);
+        string actual=(customName==null?book.Field(field):CustomMetadata.Get(book.Field(CustomMetadata.Field),customName))??"",expected=Expand(value,book.Field);
         bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
         string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
         bool Equal(string left,string right)=>numeric?Number(left)==Number(right):left.Equals(right,Compare);
