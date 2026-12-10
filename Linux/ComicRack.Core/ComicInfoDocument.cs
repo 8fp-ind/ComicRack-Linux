@@ -84,6 +84,32 @@ public sealed class ComicInfoDocument
         page.SetAttributeValue("DoublePage",value.DoublePage?"True":"False");
     }
 
+    // Retain all attributes on selected page records while remapping their image indexes.
+    public void RemapPages(IReadOnlyList<int> order,int originalCount)
+    {
+        if(order.Count==0||order.Distinct().Count()!=order.Count||order.Any(i=>i<0||i>=originalCount))
+            throw new ArgumentException("Invalid page sequence.");
+        _=GetPages();
+        var container=Root.Element("Pages");
+        if(container==null){container=new XElement("Pages");Root.Add(container);}
+        var original=container.Elements("Page").ToDictionary(p=>(int)p.Attribute("Image")!);
+        if(original.Keys.Any(i=>i>=originalCount))throw new InvalidDataException("Metadata page index exceeds source page count.");
+        foreach(var p in container.Elements("Page").ToArray())p.Remove();
+        for(int index=0;index<order.Count;index++)
+        {
+            var page=original.TryGetValue(order[index],out var previous)?new XElement(previous):new XElement("Page",new XAttribute("Type",order[index]==0?"FrontCover":"Story"));
+            page.SetAttributeValue("Image",index);
+            container.Add(page);
+        }
+        Set("PageCount",order.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // A preferred cover index refers to the original image index.
+        if(int.TryParse(Get("PreferredFrontCover"),out int cover))
+        {
+            int mapped=Array.IndexOf(order.ToArray(),cover);
+            Set("PreferredFrontCover",mapped<0?null:mapped.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
     public void Write(Stream output) => document.Save(output, SaveOptions.DisableFormatting);
 }
 
