@@ -1,0 +1,183 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ComicRack.Linux.Core;
+
+namespace ComicRack.Linux.Desktop;
+
+internal sealed class DataManagerWindow : Window
+{
+    private readonly LocalLibrary library;
+    private readonly LibraryBook[] books;
+    private readonly Action saveLibrary;
+    private readonly ComboBox presets=new();
+    private readonly TextBox name=new(){Watermark="Preset name"};
+    private readonly CheckBox matchAny=new(){Content="Match any condition (OR)"};
+    private readonly StackPanel conditions=new(){Spacing=5};
+    private readonly StackPanel actions=new(){Spacing=5};
+    private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly ListBox preview=new(){Height=200};
+    private readonly List<(ComboBox Field,ComboBox Op,TextBox A,TextBox B,CheckBox Not,Grid Row)> conditionRows=new();
+    private readonly List<(ComboBox Field,ComboBox Op,TextBox A,TextBox B,Grid Row)> actionRows=new();
+    private readonly List<Button> buttons=new();
+    private IReadOnlyList<DataPlan> plan=[];
+    private bool busy,changed;
+    private CancellationTokenSource? cancellation;
+    public DataManagerWindow(LocalLibrary library,IEnumerable<LibraryBook> books,Action saveLibrary)
+    {
+        this.library=library;this.books=books.DistinctBy(b=>b.Id).ToArray();this.saveLibrary=saveLibrary;
+        Width=1050;Height=800;MinWidth=720;MinHeight=500;Title="Data Manager — metadata rules";
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var body=new StackPanel{Spacing=10,Margin=new Thickness(16)};
+        body.Children.Add(new TextBlock{Text=$"{this.books.Length:N0} selected comics. Rules run only on these comics. Changes stay in the local library; comic archives are not modified.",TextWrapping=TextWrapping.Wrap});
+        var bar=new WrapPanel{Orientation=Orientation.Horizontal};
+        bar.Children.Add(presets);
+        AddButton(bar,"New preset",()=>{Load(null);return Task.CompletedTask;});
+        AddButton(bar,"Save preset",SavePreset);
+        AddButton(bar,"Delete preset",DeletePreset);
+        body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);
+        body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
+        body.Children.Add(conditions);
+        AddButton(body,"Add condition",()=>{AddCondition(new());return Task.CompletedTask;});
+        body.Children.Add(new TextBlock{Text="Actions — evaluated in order",FontWeight=FontWeight.SemiBold});
+        body.Children.Add(new TextBlock{Text="For replacement, enter search text and replacement. For Copy field, enter the source field name in Value.",TextWrapping=TextWrapping.Wrap});
+        body.Children.Add(actions);
+        AddButton(body,"Add action",()=>{AddAction(new());return Task.CompletedTask;});
+        var run=new WrapPanel{Orientation=Orientation.Horizontal};
+        AddButton(run,"Preview changes",BuildPreview);
+        AddButton(run,"Apply preview to library",Apply);
+        AddButton(run,"Undo last Data Manager batch",Undo);
+        var cancel=new Button{Content="Cancel preview",Margin=new Thickness(3)};
+        cancel.Click+=(_,_)=>cancellation?.Cancel();run.Children.Add(cancel);
+        body.Children.Add(run);body.Children.Add(status);body.Children.Add(preview);
+        Content=new ScrollViewer{Content=body};
+        presets.SelectionChanged+=(_,_)=>{if(!busy&&presets.SelectedItem is DataRuleSet rule)Load(rule);};
+        Closing+=(_,e)=>{if(busy){e.Cancel=true;cancellation?.Cancel();}};
+        Closed+=(_,_)=>cancellation?.Cancel();
+        ReloadPresets(null);Load(null);
+    }
+    private void AddButton(Panel panel,string label,Func<Task> action)
+    {
+        var button=new Button{Content=label,Margin=new Thickness(3)};
+        buttons.Add(button);panel.Children.Add(button);
+        button.Click+=async(_,_)=>{
+            if(busy)return;
+            try{await action();}
+            catch(OperationCanceledException){status.Text="Preview cancelled.";}
+            catch(Exception ex){status.Text=ex.Message;}
+        };
+    }
+    private void Invalidate()
+    {
+        changed=true;plan=[];preview.ItemsSource=null;
+        status.Text="Rules changed. Generate a new preview before applying.";
+    }
+    private void ReloadPresets(DataRuleSet? selected)
+    {
+        presets.ItemsSource=library.DataRules.ToArray();presets.SelectedItem=selected;
+    }
+    private void Load(DataRuleSet? rule)
+    {
+        name.Text=rule?.Name??"";matchAny.IsChecked=rule?.MatchAny==true;
+        conditions.Children.Clear();actions.Children.Clear();conditionRows.Clear();actionRows.Clear();
+        if(rule?.Conditions.Any(c=>c.Children!=null)==true)
+        {status.Text="This preset contains nested conditions that this editor cannot edit.";plan=[];return;}
+        foreach(var c in rule?.Conditions??[])AddCondition(c);
+        foreach(var a in rule?.Actions??new List<MetadataAction>{new()})AddAction(a);
+        Invalidate();
+        name.TextChanged-=NameChanged;name.TextChanged+=NameChanged;
+        matchAny.IsCheckedChanged-=NameChanged;matchAny.IsCheckedChanged+=NameChanged;
+    }
+    private void NameChanged(object? sender,Avalonia.Interactivity.RoutedEventArgs e)=>Invalidate();
+    private static Grid MakeRow(params Control[] controls)
+    {
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions(string.Join(",",controls.Select((_,i)=>i==0?"150":i==1?"145":i>=controls.Length-1?"80":i==controls.Length-2&&controls.Length==6?"65":"*")))};
+        for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i);row.Children.Add(controls[i]);}
+        return row;
+    }
+    private void AddCondition(ComicRule rule)
+    {
+        var field=new ComboBox{ItemsSource=ComicRule.Fields,SelectedItem=rule.Field};
+        var op=new ComboBox{ItemsSource=ComicRule.Operators,SelectedItem=rule.Operator};
+        var a=new TextBox{Text=rule.Value,Watermark="Value"};
+        var b=new TextBox{Text=rule.Value2,Watermark="Upper bound"};
+        var not=new CheckBox{Content="Not",IsChecked=rule.Negate};
+        var remove=new Button{Content="Remove"};
+        var row=MakeRow(field,op,a,b,not,remove);
+        var entry=(field,op,a,b,not,row);conditionRows.Add(entry);conditions.Children.Add(row);
+        field.SelectionChanged+=(_,_)=>Invalidate();op.SelectionChanged+=(_,_)=>Invalidate();
+        a.TextChanged+=(_,_)=>Invalidate();b.TextChanged+=(_,_)=>Invalidate();not.IsCheckedChanged+=(_,_)=>Invalidate();
+        remove.Click+=(_,_)=>{conditionRows.Remove(entry);conditions.Children.Remove(row);Invalidate();};
+        Invalidate();
+    }
+    private void AddAction(MetadataAction action)
+    {
+        var field=new ComboBox{ItemsSource=MetadataFields.All,SelectedItem=action.Field};
+        var op=new ComboBox{ItemsSource=MetadataAction.Operations,SelectedItem=action.Operation};
+        var a=new TextBox{Text=action.Value,Watermark="Value / search"};
+        var b=new TextBox{Text=action.Replacement,Watermark="Replacement"};
+        var remove=new Button{Content="Remove"};
+        var row=MakeRow(field,op,a,b,remove);
+        var entry=(field,op,a,b,row);actionRows.Add(entry);actions.Children.Add(row);
+        field.SelectionChanged+=(_,_)=>Invalidate();op.SelectionChanged+=(_,_)=>Invalidate();
+        a.TextChanged+=(_,_)=>Invalidate();b.TextChanged+=(_,_)=>Invalidate();
+        remove.Click+=(_,_)=>{actionRows.Remove(entry);actions.Children.Remove(row);Invalidate();};Invalidate();
+    }
+    private DataRuleSet ReadRules()
+    {
+        var result=new DataRuleSet{Name=string.IsNullOrWhiteSpace(name.Text)?"Untitled preset":name.Text,MatchAny=matchAny.IsChecked==true};
+        foreach(var r in conditionRows)result.Conditions.Add(new ComicRule{Field=(string)r.Field.SelectedItem!,Operator=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Value2=r.B.Text??"",Negate=r.Not.IsChecked==true});
+        foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
+        result.Validate();return result;
+    }
+    private Task SavePreset()
+    {
+        var rule=ReadRules();
+        if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a preset name.");
+        if(presets.SelectedItem is DataRuleSet old){rule.Id=old.Id;library.DataRules.Remove(old);}
+        library.DataRules.Add(rule);saveLibrary();ReloadPresets(rule);status.Text="Preset saved.";return Task.CompletedTask;
+    }
+    private Task DeletePreset()
+    {
+        if(presets.SelectedItem is not DataRuleSet rule)throw new InvalidOperationException("Select a preset.");
+        library.DataRules.Remove(rule);saveLibrary();ReloadPresets(null);Load(null);status.Text="Preset deleted.";return Task.CompletedTask;
+    }
+    private async Task BuildPreview()
+    {
+        var rule=ReadRules();busy=true;changed=false;cancellation=new();
+        foreach(var button in buttons)button.IsEnabled=false;
+        conditions.IsEnabled=false;actions.IsEnabled=false;name.IsEnabled=false;matchAny.IsEnabled=false;presets.IsEnabled=false;
+        try{
+            plan=await Task.Run(()=>DataManager.Preview(books,rule,cancellation.Token),cancellation.Token);
+            preview.ItemsSource=plan.SelectMany(p=>p.Error!=null?new[]{p.Path+": "+p.Error}:p.Changes.Select(c=>Path.GetFileName(p.Path)+" | "+c.Field+": "+(c.Before??"(empty)")+" → "+(c.After??"(clear)"))).ToArray();
+            status.Text=$"{plan.Count(p=>p.Error==null)} comics with changes; {plan.Count(p=>p.Error!=null)} errors. Review before applying.";
+        }finally{
+            busy=false;cancellation.Dispose();cancellation=null;
+            foreach(var button in buttons)button.IsEnabled=true;
+            conditions.IsEnabled=true;actions.IsEnabled=true;name.IsEnabled=true;matchAny.IsEnabled=true;presets.IsEnabled=true;
+        }
+    }
+    private Task Apply()
+    {
+        if(changed||plan.Count==0)throw new InvalidOperationException("Generate and review a preview first.");
+        var index=books.ToDictionary(b=>b.Id);
+        var applied=new List<DataPlan>();int failed=0;
+        foreach(var p in plan.Where(p=>p.Error==null)){
+            try{DataManager.ApplyLocal(index[p.BookId],p);applied.Add(p);}
+            catch(InvalidOperationException){failed++;}
+        }
+        if(applied.Count>0){library.LastDataEdits=applied;saveLibrary();}
+        plan=[];changed=true;status.Text=$"{applied.Count} updated; {failed} stale plans skipped. Use Undo last batch to restore.";return Task.CompletedTask;
+    }
+    private Task Undo()
+    {
+        if(library.LastDataEdits.Count==0)throw new InvalidOperationException("No Data Manager batch to undo.");
+        var index=library.Books.ToDictionary(b=>b.Id);var remaining=new List<DataPlan>();int count=0;
+        foreach(var p in library.LastDataEdits){
+            try{if(!index.TryGetValue(p.BookId,out var book))throw new InvalidOperationException();DataManager.UndoLocal(book,p);count++;}
+            catch(InvalidOperationException){remaining.Add(p);}
+        }
+        library.LastDataEdits=remaining;saveLibrary();Invalidate();status.Text=$"{count} restored; {remaining.Count} changed or missing records were left untouched.";return Task.CompletedTask;
+    }
+}
