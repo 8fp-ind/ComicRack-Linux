@@ -38,7 +38,33 @@ internal static class Program
             bool blocked=false;
             try{await ScriptWorker.RunAsync(request);}catch(InvalidOperationException){blocked=true;}
             if(!blocked)throw new InvalidOperationException("Invalid C# source was accepted.");
-            Console.WriteLine("Native C# compilation, worker, preview, apply, undo and compiler errors passed.");return 0;
+            string legacy=Path.Combine(directory,"legacy");Directory.CreateDirectory(legacy);
+            string marker=Path.Combine(legacy,"Fixture.csplugin");
+            File.WriteAllText(marker,"[Plugin]\nLangVersion=13\n");
+            File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
+                using cYo.Projects.ComicRack.Engine;
+                using cYo.Projects.ComicRack.Plugins;
+                public sealed class Fixture : DotNetPlugin, IBooks {
+                    public override string Key { get; set; } = "fixture";
+                    protected override void OnLoad() { Log("Loaded"); }
+                    void IBooks.Execute(ComicBook[] books) {
+                        foreach(var book in books) { book.Publisher = Helper.Name; book.Number = book.ShadowNumber + "A"; }
+                    }
+                }
+                """);
+            File.WriteAllText(Path.Combine(legacy,"Helper.cs"),"public static class Helper { public const string Name = \"Legacy Publisher\"; }");
+            book.Number="1";
+            var legacyRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","Books",""),new[]{book});
+            var legacyOutput=await ScriptWorker.RunAsync(legacyRequest);
+            var legacyPlans=ScriptPlans.Preview(legacyRequest,legacyOutput,new[]{book});
+            if(DataManager.CommitBatch(library,legacyPlans,()=>{}).Updated!=1||book.Publisher!="Legacy Publisher"||book.Number!="1A")
+                throw new InvalidOperationException("Original-style IBooks source plugin failed.");
+            DataManager.UndoBatch(library,()=>{});
+            File.WriteAllText(marker,"[Plugin]\nReferences=missing.dll\n");
+            bool dependencyBlocked=false;
+            try{await ScriptWorker.RunAsync(legacyRequest);}catch(InvalidOperationException){dependencyBlocked=true;}
+            if(!dependencyBlocked)throw new InvalidOperationException("Unsupported dependency was silently ignored.");
+            Console.WriteLine("Native C# and original-style multi-file IBooks source compilation, preview, apply, undo and error handling passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
