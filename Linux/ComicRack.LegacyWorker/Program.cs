@@ -154,6 +154,25 @@ internal static class ScriptWorker
             engine.Execute(source.ToString(),scope);
             engine.ExecuteFile(command.Path,scope);
             source.Clear();
+            if(request.Hook=="ParseComicPath"){
+                foreach(var book in request.Books){
+                    var proposed=book.Proposed??throw new InvalidDataException("Missing filename proposal.");
+                    var parser=new System.Text.StringBuilder("class _CRProposal:\n    pass\n_cr_proposed = _CRProposal()\n");
+                    foreach(var field in proposed)
+                        parser.AppendLine("_cr_proposed."+field.Key+" = "+(field.Key=="CoverCount"?field.Value:Literal(field.Key,field.Value)));
+                    parser.AppendLine(command.Method+"("+Quote(book.Path)+", _cr_proposed)");
+                    parser.AppendLine("_cr_values = [getattr(_cr_proposed, f) for f in ["+string.Join(",",proposed.Keys.Select(Quote))+"]]");
+                    engine.Execute(parser.ToString(),scope);
+                    var values=((System.Collections.IEnumerable)scope.GetVariable("_cr_values")).Cast<object?>().Select(x=>Convert.ToString(x,CultureInfo.InvariantCulture)).ToArray();
+                    int i=0;
+                    foreach(var field in proposed){
+                        string? value=values[i++];
+                        if(field.Key=="CoverCount"){if(value!=field.Value)throw new NotSupportedException("CoverCount is not editable through the metadata adapter.");}
+                        else if(value!=field.Value)book.Fields[field.Key]=value;
+                    }
+                }
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(request.Books));return 0;
+            }
             if(request.Hook=="NetSearch"){
                 engine.Execute("_cr_links = "+command.Method+"("+Quote(request.ParameterA)+","+Quote(request.ParameterB)+","+request.ResultLimit.ToString(CultureInfo.InvariantCulture)+")",scope);
                 engine.Execute("_cr_link_pairs = list(_cr_links.items())[:100]",scope);
