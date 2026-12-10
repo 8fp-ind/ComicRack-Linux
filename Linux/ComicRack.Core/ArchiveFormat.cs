@@ -24,7 +24,7 @@ public static class ArchiveDetector
     {
         using var stream = File.OpenRead(path);
         Span<byte> header = stackalloc byte[8];
-        int count = stream.ReadAtLeast(header, header.Length, throwIfEndOfStream: false);
+        int count = stream.ReadAtLeast(header, header.Length, false);
         return Detect(header[..count]);
     }
 }
