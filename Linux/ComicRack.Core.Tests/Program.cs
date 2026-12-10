@@ -260,6 +260,59 @@ try
     try{ArchiveConverter.ConvertToCbz(unsafeZip,blockedOutput);}catch(InvalidDataException){unsafeBlocked=true;}
     Check(unsafeBlocked&&!File.Exists(blockedOutput),"Conversion rejects traversal and cleans incomplete output");
 
+    // A valid two-page PDF fixture, with explicit xref offsets.
+    string pdf=Path.Combine(directory,"fixture.pdf");
+    var pdfText=new StringBuilder("%PDF-1.4\n");
+    var offsets=new List<int>{0};
+    string pageContent="0 0 1 rg 20 20 100 100 re f\n";
+    string[] objects={
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Resources << >> /Contents 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << >> /Contents 5 0 R >>",
+        $"<< /Length {pageContent.Length} >>\nstream\n{pageContent}endstream"
+    };
+    for(int i=0;i<objects.Length;i++){
+        offsets.Add(pdfText.Length);pdfText.Append($"{i+1} 0 obj\n{objects[i]}\nendobj\n");
+    }
+    int xref=pdfText.Length;
+    pdfText.Append($"xref\n0 {offsets.Count}\n0000000000 65535 f \n");
+    foreach(int offset in offsets.Skip(1))pdfText.Append(offset.ToString("D10")+" 00000 n \n");
+    pdfText.Append($"trailer\n<< /Size {offsets.Count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    File.WriteAllText(pdf,pdfText.ToString(),Encoding.ASCII);
+    var pdfPages=ComicArchive.ListPages(pdf);
+    Check(pdfPages.Count==2 && ComicArchive.ReadMetadata(pdf)?.Get("PageCount")=="2","Real PDF page enumeration and metadata");
+    Check(ComicArchive.ReadPage(pdf,pdfPages[1]).AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}),"Real PDF page rendered to PNG");
+    Check(LocalLibrary.Inspect(pdf).ScanError==null,"PDF library inspection");
+
+    var sevenFolder=Path.Combine(directory,"7z-fixture");
+    Directory.CreateDirectory(sevenFolder);
+    File.WriteAllText(Path.Combine(sevenFolder,"page1.jpg"),"seven zip test");
+    File.WriteAllText(Path.Combine(sevenFolder,"ComicInfo.xml"),"<ComicInfo><Series>Seven Zip</Series></ComicInfo>");
+    string seven=Path.Combine(directory,"fixture.cb7");
+    var sevenStart=new System.Diagnostics.ProcessStartInfo("7z"){UseShellExecute=false,WorkingDirectory=sevenFolder};
+    foreach(string arg in new[]{"a","-t7z",seven,"page1.jpg","ComicInfo.xml"})sevenStart.ArgumentList.Add(arg);
+    using(var process=System.Diagnostics.Process.Start(sevenStart)!){
+        if(!process.WaitForExit(30000)){process.Kill(true);throw new Exception("7z fixture creation timed out");}
+        Check(process.ExitCode==0,"Generate real 7-Zip fixture");
+    }
+    var sevenPages=ComicArchive.ListPages(seven);
+    Check(sevenPages.Count==1 && Encoding.UTF8.GetString(ComicArchive.ReadPage(seven,sevenPages[0]))=="seven zip test","Read real 7-Zip page");
+    Check(ComicArchive.ReadMetadata(seven)?.Get("Series")=="Seven Zip","Read real 7-Zip metadata");
+    string sevenCbz=Path.Combine(directory,"seven-converted.cbz");
+    ArchiveConverter.ConvertToCbz(seven,sevenCbz);
+    Check(ComicArchive.ReadMetadata(sevenCbz)?.Get("Series")=="Seven Zip","Convert actual 7-Zip to CBZ");
+
+    var stackBooks=new[]{
+        new LibraryBook{Series="Batman",Publisher="DC",Volume="1",Number="10"},
+        new LibraryBook{Series="batman",Publisher="dc",Volume="1",Number="2"},
+        new LibraryBook{Series="Batman",Publisher="DC",Volume="2",Number="1"},
+        new LibraryBook{Series="Batman",Publisher="Other",Volume="1",Number="1"}
+    };
+    var stacks=BrowserGroups.Create(stackBooks,true);
+    Check(stacks.Count==3 && stacks[0].Books.Count==2 && stacks[0].Cover.Number=="2","Stack by series, volume and publisher; use earliest issue");
+    Check(BrowserGroups.Create(stackBooks,false).Count==4,"Individual cover browser preserves all issues");
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
