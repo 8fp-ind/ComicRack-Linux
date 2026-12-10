@@ -98,6 +98,47 @@ public static class DataManager
             else book.LocalOverrides.Remove(change.Field);
         }
     }
+    // A failed persistence callback rolls back every applied field and the undo journal.
+    public static (int Updated,int Skipped) CommitBatch(LocalLibrary library,IEnumerable<DataPlan> plans,Action save)
+    {
+        var index=library.Books.ToDictionary(b=>b.Id);
+        var previous=library.LastDataEdits;
+        var applied=new List<DataPlan>();int skipped=0;
+        foreach(var plan in plans)
+        {
+            if(!index.TryGetValue(plan.BookId,out var book)||plan.Error!=null){skipped++;continue;}
+            try{ApplyLocal(book,plan);applied.Add(plan);}catch(InvalidOperationException){skipped++;}
+        }
+        if(applied.Count==0)return(0,skipped);
+        library.LastDataEdits=applied;
+        try{save();}
+        catch{
+            foreach(var plan in applied.AsEnumerable().Reverse())UndoLocal(index[plan.BookId],plan);
+            library.LastDataEdits=previous;
+            throw;
+        }
+        return(applied.Count,skipped);
+    }
+    public static (int Updated,int Skipped) UndoBatch(LocalLibrary library,Action save)
+    {
+        var index=library.Books.ToDictionary(b=>b.Id);
+        var previous=library.LastDataEdits;
+        var undone=new List<DataPlan>();var remaining=new List<DataPlan>();
+        foreach(var plan in previous)
+        {
+            if(!index.TryGetValue(plan.BookId,out var book)){remaining.Add(plan);continue;}
+            try{UndoLocal(book,plan);undone.Add(plan);}catch(InvalidOperationException){remaining.Add(plan);}
+        }
+        if(undone.Count==0)return(0,remaining.Count);
+        library.LastDataEdits=remaining;
+        try{save();}
+        catch{
+            foreach(var plan in undone.AsEnumerable().Reverse())ApplyLocal(index[plan.BookId],plan);
+            library.LastDataEdits=previous;
+            throw;
+        }
+        return(undone.Count,remaining.Count);
+    }
     private static void Verify(LibraryBook book,DataPlan plan,bool undo)
     {
         if(plan.Error!=null||book.Id!=plan.BookId||book.Path!=plan.Path)throw new InvalidOperationException("Plan is invalid or book changed.");
