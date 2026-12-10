@@ -14,7 +14,29 @@ internal static class Program
     public static int Main(string[] args)
     {
         if(args.Length==3&&args[0]=="--script-worker")return ScriptWorker.Execute(args[1],args[2]);
+        if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    private static async Task<int> SmokeScripts()
+    {
+        string directory=Directory.CreateTempSubdirectory("comicrack-script-test-").FullName;
+        try{
+            string script=Path.Combine(directory,"fixture.py");
+            File.WriteAllText(script,"#@Name Legacy metadata script\n#@Hook Books\ndef update(books):\n    for book in books:\n        print book.Series\n        book.Publisher = 'Test Publisher'\n        book.Year = 2020\n#@Name Unsupported\n#@Hook ComicInfoUI\ndef other():\n    pass\n");
+            var commands=PluginCatalog.Discover(script);
+            if(commands.Count!=2||!commands[0].Supported||commands[1].Supported)throw new InvalidOperationException("Script discovery failed.");
+            var book=new LibraryBook{Series="Fixture",Publisher="Original",Year="2000"};
+            var request=ScriptPlans.Snapshot(commands[0],new[]{book});
+            var output=await ScriptWorker.RunAsync(request);
+            var plans=ScriptPlans.Preview(request,output,new[]{book});
+            if(book.Publisher!="Original"||plans.Single().Changes.Count!=2)throw new InvalidOperationException("Script preview failed.");
+            DataManager.ApplyLocal(book,plans.Single());
+            if(book.Publisher!="Test Publisher"||book.Year!="2020")throw new InvalidOperationException("Script apply failed.");
+            DataManager.UndoLocal(book,plans.Single());
+            if(book.Publisher!="Original"||book.Year!="2000")throw new InvalidOperationException("Script undo failed.");
+            Console.WriteLine("Legacy Python 2 Books script worker, preview and undo passed.");return 0;
+        }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        finally{Directory.Delete(directory,true);}
     }
 }
 public sealed class App : Application
