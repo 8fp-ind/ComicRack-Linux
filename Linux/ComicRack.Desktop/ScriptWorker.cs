@@ -87,9 +87,58 @@ internal static class ScriptWorker
             scope.SetVariable("ScriptPath",dir);
             scope.SetVariable("__file__",command.Path);
             engine.ExecuteFile(command.Path,scope);
-            var function=scope.GetVariable(command.Method);
-            var books=request.Books.Select(b=>new ScriptComicBook(b)).ToArray();
-            engine.Operations.Invoke(function,(object)books);
+            // Python-native objects avoid the DLR's Windows COM binder for CLR members.
+            var numbers=new HashSet<string>(StringComparer.Ordinal){"Count","Volume","AlternateCount","Year","Month","Day","PageCount","PreferredFrontCover"};
+            string Quote(string? s)=>"u"+JsonSerializer.Serialize(s??"");
+            string Literal(string field,string? value)
+            {
+                if(numbers.Contains(field))return int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n.ToString(CultureInfo.InvariantCulture):"-1";
+                if(field=="CommunityRating")return decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating.ToString(CultureInfo.InvariantCulture):"0.0";
+                return Quote(value);
+            }
+            var source=new System.Text.StringBuilder("class _CRBook(object):\n    pass\n_cr_books = []\n");
+            foreach(var book in request.Books)
+            {
+                source.AppendLine("_cr_book = _CRBook()");
+                source.AppendLine("_cr_book.Id = "+Quote(book.Id.ToString()));
+                source.AppendLine("_cr_book.FilePath = "+Quote(book.Path));
+                source.AppendLine("_cr_book.FileName = "+Quote(Path.GetFileName(book.Path)));
+                source.AppendLine("_cr_book.FileDirectory = "+Quote(Path.GetDirectoryName(book.Path)));
+                foreach(string field in MetadataFields.All)
+                    source.AppendLine("_cr_book."+field+" = "+Literal(field,book.Fields.GetValueOrDefault(field)));
+                source.AppendLine("_cr_books.append(_cr_book)");
+            }
+            source.AppendLine(command.Method+"(_cr_books)");
+            // Read fields in Python, then return ordinary Python tuples to the host.
+            source.AppendLine("_cr_result = [(b.Id, b.FilePath, [getattr(b, f) for f in ["+
+                string.Join(",",MetadataFields.All.Select(Quote))+"]]) for b in _cr_books]");
+            engine.Execute(source.ToString(),scope);
+            var outputRows=(System.Collections.IEnumerable)scope.GetVariable("_cr_result");
+            int index=0;
+            foreach(var value in outputRows)
+            {
+                var row=((System.Collections.IEnumerable)value!).Cast<object?>().ToArray();
+                if(index>=request.Books.Count||row.Length!=3)throw new InvalidDataException("Unexpected script records.");
+                var book=request.Books[index++];
+                if(Convert.ToString(row[0],CultureInfo.InvariantCulture)!=book.Id.ToString()||Convert.ToString(row[1],CultureInfo.InvariantCulture)!=book.Path)
+                    throw new InvalidDataException("Script changed identity or path.");
+                var fields=((System.Collections.IEnumerable)row[2]!).Cast<object?>().ToArray();
+                if(fields.Length!=MetadataFields.All.Length)throw new InvalidDataException("Unexpected script metadata fields.");
+                for(int i=0;i<fields.Length;i++){
+                    string field=MetadataFields.All[i];
+                    string? before=book.Fields.GetValueOrDefault(field);
+                    string? after=fields[i]==null?null:Convert.ToString(fields[i],CultureInfo.InvariantCulture);
+                    if(numbers.Contains(field)){
+                        int baseline=int.TryParse(before,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:-1;
+                        if(after==baseline.ToString(CultureInfo.InvariantCulture))continue;
+                    }else if(field=="CommunityRating"){
+                        decimal baseline=decimal.TryParse(before,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating:0;
+                        if(decimal.TryParse(after,NumberStyles.Number,CultureInfo.InvariantCulture,out var actual)&&actual==baseline)continue;
+                    }else if(after==(before??""))continue;
+                    book.Fields[field]=after;
+                }
+            }
+            if(index!=request.Books.Count)throw new InvalidDataException("Script removed book records.");
             File.WriteAllText(outputPath,JsonSerializer.Serialize(request.Books));
             return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
