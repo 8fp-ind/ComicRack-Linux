@@ -173,6 +173,18 @@ public static class ScriptPlans
         }
         return books;
     }
+    public static (int Updated,int Skipped,int Created) CommitNewBooks(LocalLibrary library,IReadOnlyList<DataPlan> plans,IReadOnlyList<LibraryBook> created,Action persist)
+    {
+        if(created.Any(b=>library.Books.Any(x=>x.Id==b.Id||x.Path==b.Path)))throw new InvalidOperationException("New record identity is no longer available.");
+        bool appended=false;
+        void SaveWithNew(){
+            library.Books.AddRange(created);appended=true;
+            try{persist();}catch{foreach(var book in created)library.Books.Remove(book);appended=false;throw;}
+        }
+        var result=DataManager.CommitBatch(library,plans,SaveWithNew);
+        if(!appended&&created.Count>0)SaveWithNew();
+        return(result.Updated,result.Skipped,created.Count);
+    }
     public static IReadOnlyList<DataPlan> Preview(ScriptInput input,IEnumerable<ScriptBook> result,IEnumerable<LibraryBook> books)
     {
         var original=input.Books.ToDictionary(b=>b.Id);
