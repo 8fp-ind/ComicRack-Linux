@@ -40,6 +40,8 @@ public sealed class LibraryBook
     public string Publisher { get; set; } = "";
     public string Year { get; set; } = "";
     public int LastPage { get; set; }
+    public List<int> Bookmarks { get; set; } = new();
+    public bool RightToLeft { get; set; }
     public bool Read { get; set; }
     public string? ScanError { get; set; }
     public override string ToString() => $"{Series}  #{Number}  {Title}  {Year}  {Publisher}" +
@@ -128,6 +130,8 @@ public sealed class LocalLibrary
                 book.Id = old.Id;
                 book.OriginalXml ??= old.OriginalXml;
                 book.LastPage = old.LastPage;
+                book.Bookmarks = old.Bookmarks.ToList();
+                book.RightToLeft = old.RightToLeft;
                 book.Read = old.Read;
                 if (book.ScanError != null && old.ScanError == null)
                 {
