@@ -96,7 +96,9 @@ internal sealed class CoverBrowserWindow : Window
                     var pages=ComicArchive.ListPages(book.Path,token);
                     if(pages.Count==0)return null;
                     if(ArchiveDetector.DetectFile(book.Path)==ArchiveFormat.Pdf)return PdfComic.Render(book.Path,0,token,320);
-                    return ComicArchive.ReadPage(book.Path,pages[0],token);
+                    int index=0;
+                    try{index=ReaderLayout.CoverIndex(ComicArchive.ReadMetadata(book.Path,token),pages.Count);}catch(Exception ex) when(ex is not OperationCanceledException){}
+                    return ComicArchive.ReadPage(book.Path,pages[index],token);
                 },token);
                 if(token.IsCancellationRequested||closed||bytes==null)return;
                 using var stream=new MemoryStream(bytes);
