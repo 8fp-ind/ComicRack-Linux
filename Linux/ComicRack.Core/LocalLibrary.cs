@@ -158,12 +158,14 @@ public sealed class LocalLibrary
         }
         Books = index.Values.ToList();
     }
-    public IEnumerable<LibraryBook> Search(string query, string filter) =>
+    public IEnumerable<LibraryBook> Filter(string query, string filter) =>
         Books.Where(b => (filter == "All" || (filter == "Unread" && !b.Read) ||
             (filter == "Read" && b.Read) || (filter == "Errors" && b.ScanError != null)) &&
             (string.IsNullOrWhiteSpace(query) || new[] { b.Series, b.Title, b.Publisher, b.Number, b.Year, b.Path }
                 .Concat(b.Metadata.Values.OfType<string>())
-                .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))))
-            .OrderBy(b => b.Series, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.Year)
-            .ThenBy(b => b.Number, NaturalNameComparer.Instance);
+                .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))));
+    public IEnumerable<LibraryBook> Search(string query,string filter)=>SortDefault(Filter(query,filter));
+    public static IEnumerable<LibraryBook> SortDefault(IEnumerable<LibraryBook> books)=>
+        books.OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Year)
+            .ThenBy(b=>b.Number,NaturalNameComparer.Instance);
 }
