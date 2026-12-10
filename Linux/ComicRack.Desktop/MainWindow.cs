@@ -41,30 +41,35 @@ public sealed class MainWindow : Window
             try { library = File.Exists(libraryPath) ? LibraryRecovery.ReadValidated(libraryPath) : new LocalLibrary(); }
             catch (Exception ex) { loadFailed = true; status.Text = "Library load failed; writes disabled: " + ex.Message; }
         }
+        var menu = new Menu();
+        MenuItem Item(string label,Func<Task> action)
+        {
+            var item=new MenuItem{Header=label};
+            item.Click+=async(_,_)=>await Guard(action);
+            return item;
+        }
+        void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
+        Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),
+            Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+            Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
+        Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
+            Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
+            Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),
+            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
+            Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
-        toolbar.Children.Add(ActionButton("Add folder", Scan));
-        toolbar.Children.Add(ActionButton("Rescan library", () => Rescan(false)));
-        toolbar.Children.Add(ActionButton("Full rescan", () => Rescan(true)));
-        toolbar.Children.Add(ActionButton("Backup library", BackupLibrary));
-        toolbar.Children.Add(ActionButton("Restore library", RestoreLibrary));
-        toolbar.Children.Add(ActionButton("Import ComicRack", ImportDatabase));
-        toolbar.Children.Add(ActionButton("Import reading list", ImportList));
-        toolbar.Children.Add(ActionButton("New reading list", () => NewList(false)));
-        toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
-        toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
-        toolbar.Children.Add(ActionButton("Edit metadata", Edit));
-        toolbar.Children.Add(ActionButton("Data Manager", ManageData));
-        toolbar.Children.Add(ActionButton("Run Python script", RunScript));
-        toolbar.Children.Add(ActionButton("Write local metadata to files", SyncMetadata));
-        toolbar.Children.Add(ActionButton("Browse covers / stacks", BrowseCovers));
-        toolbar.Children.Add(ActionButton("Organize copies", Organize));
-        toolbar.Children.Add(ActionButton("Convert to CBZ", ConvertArchives));
-        toolbar.Children.Add(ActionButton("Find exact duplicates", Duplicates));
-        toolbar.Children.Add(ActionButton("Read comic", Read));
-        toolbar.Children.Add(ActionButton("Fetch Comic Vine metadata", Scrape));
-        toolbar.Children.Add(ActionButton("Mark read", () => Mark(true)));
-        toolbar.Children.Add(ActionButton("Mark unread", () => Mark(false)));
-        toolbar.Children.Add(ActionButton("Cancel operation", () => { active?.Cancel(); return Task.CompletedTask; }));
+        toolbar.Children.Add(ActionButton("Add folders",Scan));
+        toolbar.Children.Add(ActionButton("Rescan",()=>Rescan(false)));
+        toolbar.Children.Add(ActionButton("Read",Read));
+        toolbar.Children.Add(ActionButton("Metadata",Edit));
+        toolbar.Children.Add(ActionButton("Comic Vine",Scrape));
+        toolbar.Children.Add(ActionButton("Covers / stacks",BrowseCovers));
+        toolbar.Children.Add(ActionButton("Data Manager",ManageData));
+        toolbar.Children.Add(ActionButton("Organizer",Organize));
+        toolbar.Children.Add(ActionButton("Cancel",()=>{active?.Cancel();return Task.CompletedTask;}));
         var sidebar = new StackPanel { Spacing = 8, Margin = new Thickness(10) };
         sidebar.Children.Add(new TextBlock { Text = "Library", FontSize = 20 });
         sidebar.Children.Add(filter);
@@ -101,6 +106,7 @@ public sealed class MainWindow : Window
         sort.SelectionChanged += (_,_) => Refresh();
         Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); };
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
+        DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
         DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
         DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
@@ -109,6 +115,7 @@ public sealed class MainWindow : Window
         filter.SelectionChanged += (_, _) => Refresh();
         list.SelectionChanged += (_, _) => ShowDetails();
         list.DoubleTapped += async (_, _) => await Guard(Read);
+        KeyDown += async (_,e)=>{if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key==Key.F){search.Focus();e.Handled=true;}else if(e.Key==Key.F2){e.Handled=true;await Guard(Edit);}else if(e.Key==Key.F5){e.Handled=true;await Guard(()=>Rescan(false));}};
         RebuildFacets(); Refresh();
     }
 
@@ -478,6 +485,83 @@ public sealed class MainWindow : Window
             Save();
         }finally{active.Dispose();active=null;Refresh();}
         if(report!=null)status.Text=$"Scan complete: {report.Progress.Seen:N0} comics; {report.Progress.Reused:N0} unchanged; {report.Progress.Inspected:N0} inspected. Missing records retained.";
+    }
+
+    private Task SelectAllVisible()
+    {
+        if(list.SelectedItems!=null)
+        {
+            list.SelectedItems.Clear();
+            foreach(var item in list.ItemsSource?.OfType<LibraryBook>()??[])list.SelectedItems.Add(item);
+        }
+        return Task.CompletedTask;
+    }
+    private async Task ShowStatistics()
+    {
+        var books=library.Books;
+        var lines=new List<string>{
+            $"Comics: {books.Count:N0}",$"Read: {books.Count(b=>b.Read):N0}",$"Unread: {books.Count(b=>!b.Read):N0}",
+            $"Series / volume groups: {BrowserGroups.Create(books,true).Count:N0}",$"Saved lists: {library.Lists.Count:N0}",
+            $"Library folders: {library.ScanRoots.Count:N0}",$"Scan errors: {books.Count(b=>b.ScanError!=null):N0}","", "Archive extensions:"};
+        lines.AddRange(books.GroupBy(b=>Path.GetExtension(b.Path).ToLowerInvariant()).OrderByDescending(g=>g.Count()).Select(g=>$"{g.Key}: {g.Count():N0}"));
+        var window=new Window{Title="Library statistics",Width=550,Height=520,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=new ScrollViewer{Content=new TextBlock{Text=string.Join("\n",lines),Margin=new Thickness(18),TextWrapping=TextWrapping.Wrap}}};
+        await window.ShowDialog(this);
+    }
+    private async Task RemoveSelectedRecords()
+    {
+        RequireWritable();var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics to remove from the library.");
+        var dialog=new Window{Title="Remove library records",Width=580,Height=220,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
+        panel.Children.Add(new TextBlock{Text=$"Remove {selected.Length:N0} records and their reading-list references? Comic files will NOT be deleted. Scanning again may add them back. A library backup will be created first.",TextWrapping=TextWrapping.Wrap});
+        var go=new Button{Content="Remove records only"};go.Click+=(_,_)=>dialog.Close(true);panel.Children.Add(go);dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();LibraryRecovery.CreateBackup(library,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery"));
+        int count=LibraryMaintenance.RemoveRecords(library,selected.Select(b=>b.Id));Save();Refresh();status.Text=$"Removed {count} records. Files unchanged.";
+    }
+    private async Task FindMissing()
+    {
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            status.Text="Checking library paths…";
+            var missing=await LibraryMaintenance.FindMissingAsync(library.Books,active.Token);
+            if(missing.Count==0){status.Text="No inaccessible or missing comic paths found.";return;}
+            var report=new Window{Title="Missing or inaccessible comics",Width=850,Height=580,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new DockPanel{Margin=new Thickness(12)};
+            var heading=new TextBlock{Text=$"{missing.Count:N0} paths are missing or inaccessible. Offline drives can cause this. No records will be removed automatically.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(heading,Dock.Top);panel.Children.Add(heading);
+            var locate=new Button{Content="Search a replacement folder"};locate.Click+=(_,_)=>report.Close(true);
+            DockPanel.SetDock(locate,Dock.Bottom);panel.Children.Add(locate);
+            panel.Children.Add(new ListBox{ItemsSource=missing.Select(b=>b.Path).ToArray()});report.Content=panel;
+            if(!await report.ShowDialog<bool>(this))return;
+            var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{Title="Search for relocated comics",AllowMultiple=false});
+            if(folders.Count==0)return;
+            var root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+            var plans=await LibraryMaintenance.PlanRelocationAsync(missing,root,active.Token);
+            var review=new Window{Title="Review candidate paths",Width=1000,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dock=new DockPanel{Margin=new Thickness(12)};
+            var note=new TextBlock{Text="Candidates match by unique filename only, not by content hash. Select only paths you recognize as the correct comics. No files are modified.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(note,Dock.Top);dock.Children.Add(note);
+            var choices=new ListBox{SelectionMode=SelectionMode.Multiple,ItemsSource=plans.Where(p=>p.Error==null).Select(p=>new RelocationChoice(p)).ToArray()};
+            var go=new Button{Content="Relink selected candidates",IsEnabled=false};
+            choices.SelectionChanged+=(_,_)=>go.IsEnabled=(choices.SelectedItems?.Count??0)>0;
+            go.Click+=(_,_)=>review.Close(true);
+            DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+            var unresolved=new TextBlock{Text=$"{plans.Count(p=>p.Error!=null):N0} unresolved/ambiguous matches excluded.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(unresolved,Dock.Bottom);dock.Children.Add(unresolved);dock.Children.Add(choices);review.Content=dock;
+            if(!await review.ShowDialog<bool>(this))return;
+            LibraryRecovery.CreateBackup(library,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery"));
+            int count=0;var errors=new List<string>();
+            foreach(var choice in choices.SelectedItems?.OfType<RelocationChoice>()??[]){
+                try{LibraryMaintenance.ApplyRelocation(library,choice.Plan);count++;}
+                catch(Exception ex){errors.Add(ex.Message);}
+            }
+            Save();Refresh();status.Text=$"Relinked {count}; {errors.Count} failed. "+string.Join(" | ",errors.Take(3));
+        }finally{active.Dispose();active=null;}
+    }
+    private sealed record RelocationChoice(Relocation Plan)
+    {
+        public override string ToString()=>Plan.OldPath+" → "+Plan.NewPath;
     }
 
     private async Task BrowseCovers()
