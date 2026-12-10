@@ -159,6 +159,17 @@ internal sealed class DataManagerWindow : Window
             conditions.IsEnabled=true;actions.IsEnabled=true;name.IsEnabled=true;matchAny.IsEnabled=true;presets.IsEnabled=true;
         }
     }
+    internal async Task SmokeCheck()
+    {
+        Load(new DataRuleSet{Name="Smoke preset",Actions=new(){new MetadataAction{Field="Publisher",Operation="Set",Value="Test Publisher"}}});
+        await BuildPreview();
+        if(plan.Count!=books.Length||plan.Any(p=>p.Error!=null))throw new InvalidOperationException("Data Manager preview failed.");
+        await Apply();
+        if(books.Any(b=>b.Publisher!="Test Publisher"))throw new InvalidOperationException("Data Manager apply failed.");
+        await Undo();
+        if(books.Any(b=>b.Publisher!="Original"))throw new InvalidOperationException("Data Manager undo failed.");
+        Console.WriteLine("Data Manager preview, apply and undo succeeded.");
+    }
     private Task Apply()
     {
         if(changed||plan.Count==0)throw new InvalidOperationException("Generate and review a preview first.");
