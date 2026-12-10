@@ -104,6 +104,35 @@ internal static class ScriptWorker
                         if self.__dict__.get('_cr_ready', False) and name not in _cr_fields:
                             raise NotImplementedError('Unsupported or read-only comic property: ' + name)
                         self.__dict__[name] = value
+                    def _custom(self):
+                        values={}
+                        for entry in self.CustomValuesStore.split(','):
+                            if not entry:
+                                continue
+                            key,value=entry.split('=')
+                            key=key.replace('&#61;','=').replace('&#44;',',')
+                            value=value.replace('&#61;','=').replace('&#44;',',')
+                            values[key.lower()]=(key,value)
+                        return values
+                    def GetCustomValue(self,key):
+                        value=self._custom().get(key.lower())
+                        return value[1] if value is not None else None
+                    def SetCustomValue(self,key,value):
+                        if not key:
+                            return
+                        values=self._custom()
+                        if not value:
+                            values.pop(key.lower(),None)
+                        else:
+                            key,value=unicode(key),unicode(value)
+                            if any(token in key or token in value for token in ('&#61;','&#44;')):
+                                raise ValueError('Literal legacy escape tokens cannot roundtrip')
+                            values[key.lower()]=(key,value)
+                        def encode(x):
+                            return x.replace('=','&#61;').replace(',','&#44;')
+                        self.CustomValuesStore=u''.join(u','+encode(k)+u'='+encode(v) for k,v in sorted(values.values()))
+                    def DeleteCustomValue(self,key):
+                        self.SetCustomValue(key,None)
                     def __getattr__(self, name):
                         if name.startswith('Shadow') and name[6:] in self.__dict__:
                             return getattr(self, name[6:])
