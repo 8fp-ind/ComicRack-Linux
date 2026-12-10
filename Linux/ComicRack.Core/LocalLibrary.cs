@@ -54,6 +54,8 @@ public sealed class LocalLibrary
         { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar", ".pdf" };
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
+    public List<DataRuleSet> DataRules { get; set; } = new();
+    public List<DataPlan> LastDataEdits { get; set; } = new();
 
     public static LocalLibrary Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<LocalLibrary>(File.ReadAllText(path))
