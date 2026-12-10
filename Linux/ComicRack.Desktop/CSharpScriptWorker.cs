@@ -82,7 +82,7 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
                 if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
@@ -90,6 +90,10 @@ internal static class CSharpScriptWorker
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
                     var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
                     plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,new LegacyEnvironment(books,request.Hook));
+                    if(request.Hook=="CreateBookList"){
+                        var ids=((ICreateBookList)plugin).Execute(books,request.ParameterA,request.ParameterB).Take(books.Length+1).Select(b=>b.Id).ToArray();
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(ids));return 0;
+                    }
                     switch(request.Hook){case "Books":((IBooks)plugin).Execute(books);break;case "Library":((ILibrary)plugin).Execute(books);break;case "Editor":((IEditor)plugin).Execute(books);break;}
                 }finally{if(plugin is IDisposable disposable)disposable.Dispose();}
             }else{
