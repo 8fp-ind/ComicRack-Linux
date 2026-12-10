@@ -50,6 +50,11 @@ public sealed class MainWindow : Window
         sidebar.Children.Add(filter);
         sidebar.Children.Add(new TextBlock { Text = "Saved lists" });
         sidebar.Children.Add(savedLists);
+        sidebar.Children.Add(ActionButton("Add selected to list", AddToList));
+        sidebar.Children.Add(ActionButton("Remove from list", RemoveFromList));
+        sidebar.Children.Add(ActionButton("Move selected up", () => MoveInList(-1)));
+        sidebar.Children.Add(ActionButton("Move selected down", () => MoveInList(1)));
+        sidebar.Children.Add(ActionButton("Delete saved list", DeleteList));
         ReloadLists();
         savedLists.SelectionChanged += (_, _) => Refresh();
         sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
@@ -174,6 +179,61 @@ public sealed class MainWindow : Window
         var result = await Task.Run(() => ComicRackImport.ImportReadingList(path, library.Books.ToArray()));
         library.Lists.Add(result.List); Save(); ReloadLists(); savedLists.SelectedItem = result.List;
         status.Text = $"Imported {result.List.BookIds.Count} list entries; {result.Warnings.Count} warnings. " + string.Join(" | ", result.Warnings.Take(3));
+    }
+
+    private async Task AddToList()
+    {
+        RequireWritable();
+        var selected = Selected();
+        if (selected.Length == 0) throw new InvalidOperationException("Select comics first.");
+        var lists = library.Lists.Where(l => !l.Smart && l.UnsupportedReason == null).ToArray();
+        if (lists.Length == 0) throw new InvalidOperationException("Create a reading list first.");
+        var choice = new ComboBox { ItemsSource = lists, SelectedIndex = 0 };
+        var button = new Button { Content = "Add comics" };
+        var dialog = new Window { Title = "Add to reading list", Width = 400, Height = 160, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
+        panel.Children.Add(choice); panel.Children.Add(button); dialog.Content = panel;
+        button.Click += (_, _) => dialog.Close(true);
+        if (!await dialog.ShowDialog<bool>(this) || choice.SelectedItem is not SavedComicList target) return;
+        foreach (var book in selected) if (!target.BookIds.Contains(book.Id)) target.BookIds.Add(book.Id);
+        Save(); Refresh();
+    }
+    private SavedComicList RequireStaticList() =>
+        savedLists.SelectedItem is SavedComicList { Smart: false, UnsupportedReason: null } target ?
+            target : throw new InvalidOperationException("Select a regular reading list first.");
+    private Task RemoveFromList()
+    {
+        RequireWritable();
+        var target = RequireStaticList();
+        var ids = Selected().Select(b => b.Id).ToHashSet();
+        target.BookIds.RemoveAll(ids.Contains);
+        Save(); Refresh(); return Task.CompletedTask;
+    }
+    private Task MoveInList(int direction)
+    {
+        RequireWritable();
+        var target = RequireStaticList();
+        var selected = Selected();
+        if (selected.Length != 1) throw new InvalidOperationException("Select exactly one comic to move.");
+        int old = target.BookIds.IndexOf(selected[0].Id), next = old + direction;
+        if (old >= 0 && next >= 0 && next < target.BookIds.Count)
+        {
+            (target.BookIds[old],target.BookIds[next]) = (target.BookIds[next],target.BookIds[old]);
+            Save(); Refresh(); list.SelectedItem = selected[0];
+        }
+        return Task.CompletedTask;
+    }
+    private async Task DeleteList()
+    {
+        RequireWritable();
+        if (savedLists.SelectedItem is not SavedComicList target) throw new InvalidOperationException("Select a saved list.");
+        var confirm = new Window { Title = "Delete list", Width = 460, Height = 170, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
+        panel.Children.Add(new TextBlock { Text = "Delete the list " + target.Name + "? Comic files will not be deleted.", TextWrapping = TextWrapping.Wrap });
+        var button = new Button { Content = "Delete list only" };
+        button.Click += (_, _) => confirm.Close(true); panel.Children.Add(button); confirm.Content = panel;
+        if (!await confirm.ShowDialog<bool>(this)) return;
+        library.Lists.Remove(target); Save(); ReloadLists(); Refresh();
     }
 
     private async Task NewList(bool smart)
