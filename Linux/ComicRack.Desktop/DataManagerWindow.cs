@@ -25,6 +25,8 @@ internal sealed class DataManagerWindow : Window
     private readonly List<Button> buttons=new();
     private IReadOnlyList<DataPlan> plan=[];
     private bool busy,changed;
+    private DataRuleSet? loadedProfile;
+    private readonly TextBlock profileSummary=new(){TextWrapping=TextWrapping.Wrap};
     private CancellationTokenSource? cancellation;
     public DataManagerWindow(LocalLibrary library,IEnumerable<LibraryBook> books,Action saveLibrary)
     {
@@ -39,8 +41,9 @@ internal sealed class DataManagerWindow : Window
         AddButton(bar,"Save preset",SavePreset);
         AddButton(bar,"Delete preset",DeletePreset);
         AddButton(bar,"Import presets",ImportPresets);
+        AddButton(bar,"Import original Data Manager XML",ImportLegacy);
         AddButton(bar,"Export saved presets",ExportPresets);
-        body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);
+        body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);body.Children.Add(profileSummary);
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
         body.Children.Add(conditions);
         AddButton(body,"Add condition",()=>{AddCondition(new());return Task.CompletedTask;});
@@ -84,10 +87,21 @@ internal sealed class DataManagerWindow : Window
     }
     private void Load(DataRuleSet? rule)
     {
+        loadedProfile=rule?.Steps!=null?rule:null;
         name.Text=rule?.Name??"";matchAny.IsChecked=rule?.MatchAny==true;
         conditions.Children.Clear();actions.Children.Clear();conditionRows.Clear();actionRows.Clear();
-        foreach(var c in rule?.Conditions??[])AddCondition(c);
-        foreach(var a in rule?.Actions??new List<MetadataAction>{new()})AddAction(a);
+        if(loadedProfile==null){
+            foreach(var c in rule?.Conditions??[])AddCondition(c);
+            foreach(var a in rule?.Actions??new List<MetadataAction>{new()})AddAction(a);
+            profileSummary.Text="";
+        }else{
+            IEnumerable<string> Describe(DataRuleSet node,int depth){
+                yield return new string(' ',depth*2)+node.Name+$" — {node.Conditions.Count} conditions, {node.Actions.Count} actions";
+                foreach(var step in node.Steps??[])foreach(var line in Describe(step,depth+1))yield return line;
+            }
+            profileSummary.Text="Imported ordered profile (read-only structure). Preview executes the complete hierarchy; edit the original XML and reimport to change it.\n"+string.Join("\n",Describe(loadedProfile,0));
+        }
+        name.IsEnabled=loadedProfile==null;matchAny.IsEnabled=loadedProfile==null;
         Invalidate();
         name.TextChanged-=NameChanged;name.TextChanged+=NameChanged;
         matchAny.IsCheckedChanged-=NameChanged;matchAny.IsCheckedChanged+=NameChanged;
@@ -101,6 +115,7 @@ internal sealed class DataManagerWindow : Window
     }
     private void AddCondition(ComicRule rule)
     {
+        if(loadedProfile!=null)throw new InvalidOperationException("Imported profile structure is read-only. Choose New preset to edit native rules.");
         var editor=BuildCondition(rule,0);
         var row=new DockPanel();
         var remove=new Button{Content="Remove",Margin=new Thickness(3)};
@@ -150,6 +165,7 @@ internal sealed class DataManagerWindow : Window
     }
     private void AddAction(MetadataAction action)
     {
+        if(loadedProfile!=null)throw new InvalidOperationException("Imported profile structure is read-only. Choose New preset to edit native rules.");
         var field=new ComboBox{ItemsSource=MetadataFields.All,SelectedItem=action.Field};
         var op=new ComboBox{ItemsSource=MetadataAction.Operations,SelectedItem=action.Operation};
         var a=new TextBox{Text=action.Value,Watermark="Value / search"};
@@ -163,10 +179,22 @@ internal sealed class DataManagerWindow : Window
     }
     private DataRuleSet ReadRules()
     {
+        if(loadedProfile!=null){loadedProfile.Validate();return loadedProfile;}
         var result=new DataRuleSet{Name=string.IsNullOrWhiteSpace(name.Text)?"Untitled preset":name.Text,MatchAny=matchAny.IsChecked==true};
         foreach(var r in conditionRows)result.Conditions.Add(r.Read());
         foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
         result.Validate();return result;
+    }
+    private async Task ImportLegacy()
+    {
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Import original Data Manager 2 XML profile",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Original Data Manager profile"){Patterns=new[]{"*.dat","*.xml"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+        var profile=await Task.Run(()=>LegacyDataManagerImport.Import(path));
+        library.DataRules.Add(profile);
+        try{saveLibrary();}catch{library.DataRules.Remove(profile);throw;}
+        ReloadPresets(profile);Load(profile);
+        status.Text="Imported full supported profile. No metadata has been changed. Generate and review a preview.";
     }
     private async Task ImportPresets()
     {
@@ -189,6 +217,7 @@ internal sealed class DataManagerWindow : Window
     }
     private Task SavePreset()
     {
+        if(loadedProfile!=null)throw new InvalidOperationException("Imported profile structure is read-only; it is already saved.");
         var rule=ReadRules();
         if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a preset name.");
         var before=library.DataRules.ToList();
@@ -217,7 +246,7 @@ internal sealed class DataManagerWindow : Window
         }finally{
             busy=false;cancellation.Dispose();cancellation=null;
             foreach(var button in buttons)button.IsEnabled=true;
-            conditions.IsEnabled=true;actions.IsEnabled=true;name.IsEnabled=true;matchAny.IsEnabled=true;presets.IsEnabled=true;
+            conditions.IsEnabled=true;actions.IsEnabled=true;name.IsEnabled=loadedProfile==null;matchAny.IsEnabled=loadedProfile==null;presets.IsEnabled=true;
         }
     }
     internal async Task SmokeCheck()
