@@ -603,6 +603,19 @@ try
     try{PluginPackages.Install(unsafePlugin,pluginRoot);}catch(InvalidDataException){blockedPlugin=true;}
     Check(blockedPlugin&&PluginPackages.List(pluginRoot).Count==1&&!Directory.EnumerateDirectories(pluginRoot,".pending-*").Any(),"Reject path traversal and clean failed package staging");
 
+    var batchBook=new LibraryBook{Path=first,Series="Transaction",Publisher="Original"};
+    var batchLibrary=new LocalLibrary{Books=new(){batchBook}};
+    var batchRule=new DataRuleSet{Name="Transactional test",Actions=new(){new MetadataAction{Field="Publisher",Operation="Set",Value="Updated"}}};
+    var batchPlans=DataManager.Preview(batchLibrary.Books,batchRule);
+    bool failedBatch=false;
+    try{DataManager.CommitBatch(batchLibrary,batchPlans,()=>throw new IOException("fixture save failure"));}catch(IOException){failedBatch=true;}
+    Check(failedBatch&&batchBook.Publisher=="Original"&&!batchBook.LocalOverrides.ContainsKey("Publisher")&&batchLibrary.LastDataEdits.Count==0,"Failed batch save rolls back metadata and journal");
+    Check(DataManager.CommitBatch(batchLibrary,batchPlans,()=>{}).Updated==1&&batchBook.Publisher=="Updated","Successful transactional batch");
+    bool failedUndo=false;
+    try{DataManager.UndoBatch(batchLibrary,()=>throw new IOException("fixture undo save failure"));}catch(IOException){failedUndo=true;}
+    Check(failedUndo&&batchBook.Publisher=="Updated"&&batchLibrary.LastDataEdits.Count==1,"Failed undo save restores applied state");
+    Check(DataManager.UndoBatch(batchLibrary,()=>{}).Updated==1&&batchBook.Publisher=="Original","Successful transactional undo");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
