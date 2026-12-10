@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public sealed record ScriptCommand(string Path,string Method,string Name,string Hook,string Description)
 {
-    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList" or "NewBooks" or "Startup" or "Shutdown" or "ConfigScript" or "BookOpened" or "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml";
+    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList" or "NewBooks" or "Startup" or "Shutdown" or "ConfigScript" or "BookOpened" or "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml" or "ParseComicPath";
     public bool IsEvent=>Hook is "Startup" or "Shutdown" or "BookOpened";
     public bool DefaultEnabled {get;init;}=true;
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
