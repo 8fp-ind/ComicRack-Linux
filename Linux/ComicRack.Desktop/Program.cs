@@ -44,7 +44,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
@@ -57,6 +57,7 @@ internal static class Program
                     System.Collections.Generic.Dictionary<string,string> ISearch.Execute(string hint,string text,int limit) => new() {{hint, "https://example.com/"+text}};
                     string IComicInfoHtml.Execute(ComicBook[] books) => "<p>"+books[0].Series+"</p>";
                     string IQuickOpenHtml.Execute(ComicBook[] books) => "<b>"+books[0].Number+"</b>";
+                    void IParseComicPath.Execute(string path,ComicNameInfo proposed) { proposed.Series="Parsed fixture"; proposed.Number="8"; }
                     public int PCount {get;set;}=2;
                     System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
@@ -105,6 +106,11 @@ internal static class Program
                 string html=await ScriptWorker.RunHtmlAsync(htmlRequest);
                 if(html!=(hook=="ComicInfoHtml"?"<p>Fixture</p>":"<b>1</b>"))throw new InvalidOperationException("C# HTML hook failed: "+hook);
             }
+            var parsedBook=new LibraryBook{Path="/fixture/Original 2.cbz",Series="Original",Number="2"};
+            var parseRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","ParseComicPath",""),new[]{parsedBook});
+            var parsePlan=ScriptPlans.Preview(parseRequest,await ScriptWorker.RunAsync(parseRequest),new[]{parsedBook});
+            DataManager.ApplyLocal(parsedBook,parsePlan.Single());
+            if(parsedBook.Series!="Parsed fixture"||parsedBook.Number!="8")throw new InvalidOperationException("C# original filename parser failed.");
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -264,7 +270,13 @@ internal static class Program
                 var htmlRequest=ScriptPlans.Snapshot(providers.Single(c=>c.Hook==hook),new[]{book});
                 if(await ScriptWorker.RunHtmlAsync(htmlRequest)!=(hook=="ComicInfoHtml"?"<p>Fixture</p>":"<b>1</b>"))throw new InvalidOperationException("Python HTML provider failed: "+hook);
             }
-            Console.WriteLine("Python metadata, list, lifecycle, config, search and HTML hooks passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook ParseComicPath\ndef parse(path,proposed):\n    assert path.endswith('.cbz')\n    proposed.Series='Parsed fixture'\n    proposed.Number='8'\n");
+            var parsedBook=new LibraryBook{Path="/fixture/Original 2.cbz",Series="Original",Number="2"};
+            var parseRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),new[]{parsedBook});
+            var parsePlans=ScriptPlans.Preview(parseRequest,await ScriptWorker.RunAsync(parseRequest),new[]{parsedBook});
+            DataManager.ApplyLocal(parsedBook,parsePlans.Single());
+            if(parsedBook.Series!="Parsed fixture"||parsedBook.Number!="8")throw new InvalidOperationException("Python original filename parser failed.");
+            Console.WriteLine("Python metadata, list, lifecycle, config, search, HTML and filename parser hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
