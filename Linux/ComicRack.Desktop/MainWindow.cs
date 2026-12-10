@@ -46,6 +46,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("Import reading list", ImportList));
         toolbar.Children.Add(ActionButton("New reading list", () => NewList(false)));
         toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
+        toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
         toolbar.Children.Add(ActionButton("Find exact duplicates", Duplicates));
@@ -337,25 +338,75 @@ public sealed class MainWindow : Window
     private async Task NewList(bool smart)
     {
         RequireWritable();
+        if (smart) { await EditSmartList(null); return; }
         var selected = Selected();
-        if (!smart && selected.Length == 0) throw new InvalidOperationException("Select comics for the reading list.");
+        if (selected.Length == 0) throw new InvalidOperationException("Select comics for the reading list.");
         var name = new TextBox { Watermark = "List name" };
-        var field = new ComboBox { ItemsSource = new[] { "Series", "Title", "Publisher", "Number", "Year", "Volume", "Format", "Read", "Path" }, SelectedIndex = 0 };
-        var op = new ComboBox { ItemsSource = new[] { "Contains", "Equals", "Starts with", "Ends with" }, SelectedIndex = 0 };
-        var value = new TextBox { Watermark = "Match value" };
-        var negate = new CheckBox { Content = "Negate rule" };
         var go = new Button { Content = "Create list" };
-        var dialog = new Window { Title = smart ? "New smart list" : "New reading list", Width = 420, Height = smart ? 350 : 160, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var dialog = new Window { Title = "New reading list", Width = 420, Height = 160, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
-        panel.Children.Add(name);
-        if (smart) { panel.Children.Add(field); panel.Children.Add(op); panel.Children.Add(value); panel.Children.Add(negate); }
-        panel.Children.Add(go); dialog.Content = panel; go.Click += (_, _) => dialog.Close(true);
+        panel.Children.Add(name); panel.Children.Add(go); dialog.Content = panel;
+        go.Click += (_,_)=>dialog.Close(true);
         if (!await dialog.ShowDialog<bool>(this)) return;
         if (string.IsNullOrWhiteSpace(name.Text)) throw new ArgumentException("List name required.");
-        var entry = new SavedComicList { Name = name.Text, Smart = smart };
-        if (smart) entry.Rules.Add(new ComicRule { Field = (string)field.SelectedItem!, Operator = (string)op.SelectedItem!, Value = value.Text ?? "", Negate = negate.IsChecked == true });
-        else entry.BookIds = selected.Select(x => x.Id).ToList();
+        var entry = new SavedComicList { Name = name.Text, BookIds = selected.Select(x=>x.Id).ToList() };
         library.Lists.Add(entry); Save(); ReloadLists(); savedLists.SelectedItem = entry;
+    }
+    private async Task EditSmartList(SavedComicList? existing)
+    {
+        RequireWritable();
+        if (existing != null && (!existing.Smart || existing.UnsupportedReason != null))
+            throw new InvalidOperationException("Choose a supported smart list.");
+        if (existing?.Rules.Any(r=>r.Children!=null)==true)
+            throw new NotSupportedException("Nested imported groups are supported by the engine but not this editor yet.");
+        var name = new TextBox { Text = existing?.Name ?? "", Watermark="List name" };
+        var mode = new ComboBox { ItemsSource = new[]{"Match all rules (AND)","Match any rule (OR)"}, SelectedIndex = existing?.MatchAny==true?1:0 };
+        var limit = new TextBox { Text=(existing?.MaxResults??0).ToString(), Watermark="Maximum results (0 = unlimited)" };
+        var rulesPanel=new StackPanel { Spacing=8 };
+        var editors = new List<(ComboBox Field,ComboBox Op,TextBox V1,TextBox V2,CheckBox Not,CheckBox Case,Grid Row)>();
+        void AddRule(ComicRule rule)
+        {
+            var field=new ComboBox { ItemsSource=ComicRule.Fields, SelectedItem=rule.Field };
+            var op=new ComboBox { ItemsSource=ComicRule.Operators, SelectedItem=rule.Operator };
+            var v1=new TextBox { Text=rule.Value,Watermark="Value" };
+            var v2=new TextBox { Text=rule.Value2,Watermark="Upper bound" };
+            var neg=new CheckBox { Content="Not",IsChecked=rule.Negate };
+            var cs=new CheckBox { Content="Case",IsChecked=!rule.IgnoreCase };
+            var remove=new Button { Content="Remove" };
+            var row=new Grid { ColumnDefinitions=new ColumnDefinitions("150,145,*,*,65,65,80") };
+            Control[] controls=[field,op,v1,v2,neg,cs,remove];
+            for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i); row.Children.Add(controls[i]);}
+            var item=(field,op,v1,v2,neg,cs,row);
+            editors.Add(item); rulesPanel.Children.Add(row);
+            remove.Click+=(_,_)=>{editors.Remove(item);rulesPanel.Children.Remove(row);};
+        }
+        foreach(var rule in existing?.Rules??new List<ComicRule>{new()}) AddRule(rule);
+        var add=new Button { Content="Add rule" }; add.Click+=(_,_)=>AddRule(new());
+        var message=new TextBlock { TextWrapping=TextWrapping.Wrap };
+        var save=new Button { Content="Save smart list" };
+        var dialog=new Window { Title=existing==null?"New smart list":"Edit smart list",Width=1000,Height=620,WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        SavedComicList? result=null;
+        save.Click+=(_,_)=>
+        {
+            try {
+                if(string.IsNullOrWhiteSpace(name.Text)||editors.Count==0)throw new ArgumentException("Enter a name and at least one rule.");
+                if(!int.TryParse(limit.Text,out int max)||max<0)throw new ArgumentException("Maximum results must be a nonnegative integer.");
+                var entry=new SavedComicList { Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=mode.SelectedIndex==1,MaxResults=max };
+                foreach(var e in editors){
+                    var rule=new ComicRule { Field=(string)e.Field.SelectedItem!,Operator=(string)e.Op.SelectedItem!,Value=e.V1.Text??"",Value2=e.V2.Text??"",Negate=e.Not.IsChecked==true,IgnoreCase=e.Case.IsChecked!=true };
+                    rule.Validate(); entry.Rules.Add(rule);
+                }
+                result=entry;dialog.Close(true);
+            }catch(Exception ex){message.Text=ex.Message;}
+        };
+        var panel=new StackPanel { Margin=new Thickness(16),Spacing=10 };
+        panel.Children.Add(name); panel.Children.Add(mode);
+        panel.Children.Add(new TextBlock { Text="Maximum results (0 = unlimited; ordered by series, volume and issue)" });
+        panel.Children.Add(limit);panel.Children.Add(rulesPanel);panel.Children.Add(add);panel.Children.Add(message);panel.Children.Add(save);
+        dialog.Content=new ScrollViewer { Content=panel };
+        if(!await dialog.ShowDialog<bool>(this)||result==null)return;
+        if(existing!=null)library.Lists.Remove(existing);
+        library.Lists.Add(result); Save(); ReloadLists(); savedLists.SelectedItem=result;
     }
 
     private async Task Scan()
