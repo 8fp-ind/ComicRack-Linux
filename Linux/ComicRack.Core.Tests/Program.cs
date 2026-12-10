@@ -853,6 +853,35 @@ try
     bool invalidNewPath=false;try{ScriptPlans.PreviewNewBooks(newBooksRequest,new[]{newBookRow with{Path="/fixture/file.cbz"}},Array.Empty<LibraryBook>());}catch(InvalidDataException){invalidNewPath=true;}
     Check(invalidNewPath,"NewBooks cannot assign an arbitrary existing archive path");
 
+    var customStore=CustomMetadata.Set(null,"Review,Status","yes=done");
+    Check(CustomMetadata.Get(customStore,"review,status")=="yes=done","Original custom values escape punctuation and match case-insensitively");
+    customStore=CustomMetadata.Set(customStore,"Other","value");
+    var customBook=new LibraryBook{Path="/fixture/custom.cbz"};
+    customBook.ApplyFields(MetadataFields.Validate(new Dictionary<string,string?>{{CustomMetadata.Field,customStore},{"Title","Local"}}),true);
+    var customRequest=ScriptPlans.Snapshot(new ScriptCommand("/fixture/custom.py","update","Custom","Books",""),new[]{customBook});
+    var customResult=customRequest.Books.Select(b=>b with{Fields=new Dictionary<string,string?>(b.Fields)}).ToArray();
+    customResult[0].Fields[CustomMetadata.Field]=CustomMetadata.Set(customStore,"OTHER",null);
+    var customPlans=ScriptPlans.Preview(customRequest,customResult,new[]{customBook});
+    var customLib=new LocalLibrary{Books=new(){customBook}};
+    Check(DataManager.CommitBatch(customLib,customPlans,()=>{}).Updated==1&&CustomMetadata.Get(customBook.Field(CustomMetadata.Field),"Other")==null,"Custom values are reviewed and applied");
+    Check(DataManager.UndoBatch(customLib,()=>{}).Updated==1&&CustomMetadata.Get(customBook.Field(CustomMetadata.Field),"Other")=="value","Custom metadata transactional undo");
+    var syncPatch=MetadataSync.Prepare(customBook);
+    Check(syncPatch.Count==1&&syncPatch.ContainsKey("Title"),"Custom fields never sync to ComicInfo.xml");
+    MetadataSync.Complete(customBook,new Dictionary<string,string?>(customBook.LocalOverrides),syncPatch);
+    Check(customBook.LocalOverrides.ContainsKey(CustomMetadata.Field)&&!customBook.LocalOverrides.ContainsKey("Title"),"Archive sync preserves local custom values");
+    customLib.Merge(new[]{new LibraryBook{Path=customBook.Path}});
+    Check(CustomMetadata.Get(customLib.Books.Single().Field(CustomMetadata.Field),"Other")=="value","Rescan preserves library-only custom data");
+    var batchA=new LibraryBook{Series="Batman",Volume="1",Number="001",Title="Original"};
+    var batchB=new LibraryBook{Series=" batman ",Volume="1",Number="2"};
+    var batchC=new LibraryBook{Series="Batman",Volume="2",Number="1"};
+    var batchD=new LibraryBook{Series="Superman",Volume="1",Number="1"};
+    var runGroups=ComicVineBatch.Group(new[]{batchA,batchB,batchC,batchD,batchA});
+    Check(runGroups.Count==3&&runGroups.Single(g=>g.Books.Count==2).Books.Select(b=>b.Id).ToHashSet().SetEquals(new[]{batchA.Id,batchB.Id}),"Multi-series batch groups separately by series and volume and deduplicates selection");
+    var issueIndex=ComicVineBatch.UniqueIndex(new[]{new OnlineIssue("1","New","2020-01-01","","",1),new OnlineIssue("02","A","","","",2),new OnlineIssue("2.0","B","","","",3),new OnlineIssue("","Invalid","","","",4)});
+    Check(issueIndex.Count==1&&issueIndex.ContainsKey(ComicVineClient.NormalizeIssue(batchA.Number)),"Unique issue index rejects ambiguous and missing online issue numbers");
+    var batchPatch=ComicVineBatch.Changes(batchA,issueIndex["1"],new OnlineVolume(123,"Online Batman","2020","DC",5),true);
+    Check(!batchPatch.ContainsKey("Series")&&!batchPatch.ContainsKey("Number")&&!batchPatch.ContainsKey("Title")&&batchPatch["Publisher"]=="DC","Batch only-empty patch preserves local identity and existing metadata");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
