@@ -39,7 +39,7 @@ public sealed class MainWindow : Window
     private bool closingApproved,closingEvents;
     private string EventTrustPath=>Path.Combine(Path.GetDirectoryName(libraryPath)!,"plugin-event-approvals.json");
 
-    public MainWindow(bool smoke = false)
+    public MainWindow(bool smoke = false,IEnumerable<string>? launchPaths=null)
     {
         Title = "ComicRack Linux — development preview";
         Width = 1200; Height = 800; MinWidth = 760; MinHeight = 450;
@@ -61,7 +61,7 @@ public sealed class MainWindow : Window
             return item;
         }
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
-        Group("_File",Item("New fileless book series…",CreateFilelessSeries),Item("Link fileless comic…",LinkFilelessComic),Item("Export comic list to CSV…",ExportCsv),Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
+        Group("_File",Item("Open comic file…",OpenComicFiles),Item("New fileless book series…",CreateFilelessSeries),Item("Link fileless comic…",LinkFilelessComic),Item("Export comic list to CSV…",ExportCsv),Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
@@ -134,7 +134,10 @@ public sealed class MainWindow : Window
             }catch(Exception ex){status.Text="Shutdown hook failed: "+ex.Message+". Use Exit without plugin hooks to override.";}
             finally{closingEvents=false;}
         };
-        if(!smoke)Opened+=async(_,_)=>{if(!loadFailed&&!lockFailed)await Guard(async()=>{await RunPluginEvents("Startup",null);});};
+        if(!smoke)Opened+=async(_,_)=>{
+            if(!loadFailed&&!lockFailed)await Guard(async()=>{await RunPluginEvents("Startup",null);});
+            if(launchPaths!=null)foreach(string path in launchPaths.Take(100))await Guard(()=>OpenExternal(path));
+        };
         Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); session?.Dispose(); };
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
         DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
@@ -1672,10 +1675,30 @@ public sealed class MainWindow : Window
     }
     private async Task Read()
     {
-        RequireWritable();
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
         var selected = Selected();
         if (selected.Length != 1) throw new InvalidOperationException("Select exactly one comic to read.");
-        var book = selected[0];
+        await ReadBook(selected[0],!lockFailed&&!loadFailed);
+    }
+    private async Task OpenComicFiles()
+    {
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Open comic file",AllowMultiple=true,FileTypeFilter=new[]{new FilePickerFileType("Comic archives"){Patterns=new[]{"*.cbz","*.cbr","*.cb7","*.cbt","*.zip","*.rar","*.7z","*.tar","*.pdf"}}}});
+        foreach(var file in files)if(file.TryGetLocalPath() is string path)await OpenExternal(path);
+    }
+    private async Task OpenExternal(string path)
+    {
+        if(active!=null)throw new InvalidOperationException("Another operation is running.");
+        path=Path.GetFullPath(path);
+        if(!LocalLibrary.IsComicPath(path)||!File.Exists(path))throw new IOException("Comic file is unavailable: "+path);
+        var existing=library.Books.FirstOrDefault(b=>b.Path==path);
+        var book=existing??await Task.Run(()=>LocalLibrary.Inspect(path));
+        await ReadBook(book,existing!=null&&!lockFailed&&!loadFailed);
+        if(existing==null)status.Text="Standalone comic opened. Add its folder to save reading progress in the library.";
+    }
+    private async Task ReadBook(LibraryBook book,bool persist)
+    {
+        if(!persist)book=new LibraryBook{Id=book.Id,Path=book.Path,Series=book.Series,Number=book.Number,Title=book.Title,Volume=book.Volume,Year=book.Year,LastPage=book.LastPage,Read=book.Read,RightToLeft=book.RightToLeft,Bookmarks=book.Bookmarks.ToList(),Metadata=new(book.Metadata)};
         var snapshot=await Task.Run(()=>{
             var pages=ComicArchive.ListPages(book.Path);
             IReadOnlyList<PageMetadata> annotations=[];
@@ -1683,10 +1706,10 @@ public sealed class MainWindow : Window
             return(pages,annotations);
         });
         if(snapshot.pages.Count==0)throw new InvalidDataException("No image pages found.");
-        await RunPluginEvents("BookOpened",book);
-        var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations,RunReaderResizeEvents);
+        if(persist)await RunPluginEvents("BookOpened",book);
+        var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations,persist?RunReaderResizeEvents:null);
         await reader.ShowDialog(this);
-        Save(); Refresh();
+        if(persist){Save();Refresh();}
     }
 }
 
