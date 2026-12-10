@@ -751,6 +751,25 @@ try
     bool unknownReference=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(NotSupportedException){unknownReference=true;}
     Check(unknownReference,"Reject unresolved custom field references explicitly");
 
+    File.WriteAllText(legacyProfileFile,"""
+        #@ GROUP Batman @ FILTERSANDDEFAULTS <Series.Is:Batman> => <Publisher.SetValue:Legacy publisher>
+        #@ NAME Child rule
+        <Publisher.Is:Original> => <Imprint.SetValue:Child>
+        #@ END_GROUP
+        #@ NAME Subsequent rule
+        |<Publisher.Is:Legacy publisher> <Year.Is:2020> => <Title.SetValue:{Series} #1>
+        #@ END_RULES
+        """);
+    var textProfile=LegacyDataManagerImport.Import(legacyProfileFile);
+    var textBook=new LibraryBook{Path="/fixture/text.cbz",Series="Batman",Publisher="Original",Year="2019"};
+    var textPlans=DataManager.Preview(new[]{textBook},textProfile);
+    Check(textPlans.Count==1&&textPlans[0].Error==null,"Import original text profile with group and OR rule");
+    DataManager.ApplyLocal(textBook,textPlans[0]);
+    Check(textBook.Publisher=="Legacy publisher"&&textBook.Field("Imprint")=="Child"&&textBook.Title=="Batman #1","Original text profile executes group defaults and subsequent rules in order");
+    File.WriteAllText(legacyProfileFile,"#@ GROUP broken\n<Series.Is:Batman> => <Publisher.SetValue:DC>");
+    bool incompleteText=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(InvalidDataException){incompleteText=true;}
+    Check(incompleteText,"Reject unclosed legacy text group");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
