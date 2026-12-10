@@ -1,0 +1,30 @@
+name: Linux native core
+on:
+  push:
+    branches: [linux-port]
+    paths:
+      - 'Linux/**'
+      - 'ComicRack.Engine/ComicNameInfo.cs'
+      - 'ComicRack.Engine/YesNo.cs'
+      - 'ComicRack.Engine/MangaYesNo.cs'
+      - '.github/workflows/linux-native-core.yml'
+  pull_request:
+    paths:
+      - 'Linux/**'
+      - '.github/workflows/linux-native-core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build native core
+        run: dotnet build Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release
+      - name: Run compatibility smoke tests
+        run: dotnet run --project Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release --no-build
