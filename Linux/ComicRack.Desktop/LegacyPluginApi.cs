@@ -16,6 +16,7 @@ namespace cYo.Projects.ComicRack.Plugins
     using cYo.Projects.ComicRack.Engine;
     public interface IDotNetCommand {}
     public interface IBooks : IDotNetCommand { void Execute(ComicBook[] books); }
+    public interface ICreateBookList : IDotNetCommand { int PCount {get;set;} IEnumerable<ComicBook> Execute(ComicBook[] books,string a,string b); }
     public interface ILibrary : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface IEditor : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface IPluginEnvironment
@@ -26,7 +27,7 @@ namespace cYo.Projects.ComicRack.Plugins
     public sealed class LegacyApplication(ComicBook[] books,string hook)
     {
         public string ProductVersion=>"0.1.0-linux-preview";
-        public IEnumerable<ComicBook> GetLibraryBooks()=>hook=="Library"?books:throw new NotSupportedException("Full library snapshot is available only for Library commands.");
+        public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList"?books:throw new NotSupportedException("Full library snapshot is available only for Library commands.");
         public ComicBook? GetBook(string path)=>books.FirstOrDefault(b=>b.FilePath==path);
         public IDictionary<string,string> GetComicFields()=>MetadataFields.All.ToDictionary(f=>f,f=>f);
     }
