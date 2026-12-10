@@ -428,6 +428,21 @@ try
     incrementalLibrary.Merge(new[]{new LibraryBook{Path=incrementalFile,ScanError="second error"}});
     Check(incrementalLibrary.Books.Single().Publisher=="Preserve this","Repeated scan failure retains metadata");
 
+    string repairRoot=Path.Combine(directory,"repair");
+    Directory.CreateDirectory(repairRoot);
+    string repairFile=Path.Combine(repairRoot,"Repair 1.cbz");File.Copy(first,repairFile);
+    var lost=new LibraryBook{Path=Path.Combine(directory,"old","Repair 1.cbz"),Series="Repair",Number="1",LastPage=4};
+    var repairLibrary=new LocalLibrary{Books=new(){lost},Lists=new(){new SavedComicList{Name="Repair list",BookIds=new(){lost.Id}}}};
+    var missing=await LibraryMaintenance.FindMissingAsync(repairLibrary.Books);
+    Check(missing.Count==1&&missing[0].Id==lost.Id,"Missing path detection");
+    var relocation=(await LibraryMaintenance.PlanRelocationAsync(missing,repairRoot)).Single();
+    Check(relocation.Error==null&&relocation.NewPath==repairFile,"Unique replacement filename");
+    string other=Path.Combine(repairRoot,"other");Directory.CreateDirectory(other);File.Copy(first,Path.Combine(other,"Repair 1.cbz"));
+    Check((await LibraryMaintenance.PlanRelocationAsync(missing,repairRoot)).Single().Error!=null,"Ambiguous candidate is not automatically matched");
+    LibraryMaintenance.ApplyRelocation(repairLibrary,relocation);
+    Check(lost.Path==repairFile&&lost.LastPage==4&&repairLibrary.Lists[0].BookIds.Single()==lost.Id,"Relocate preserves record identity and reading state");
+    Check(LibraryMaintenance.RemoveRecords(repairLibrary,new[]{lost.Id})==1&&repairLibrary.Lists[0].BookIds.Count==0&&File.Exists(repairFile),"Remove library records without deleting comic archives");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
