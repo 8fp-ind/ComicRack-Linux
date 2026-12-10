@@ -82,14 +82,20 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),"ReaderResized"=>typeof(IReaderResized),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
                 if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
                 try{
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
                     var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
-                    plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,new LegacyEnvironment(books,request.Hook));
+                    var environment=new LegacyEnvironment(books,request.Hook);
+                    environment.ComicDisplay.TwoPageDisplay=request.TwoPageDisplay;
+                    plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,environment);
+                    if(request.Hook=="ReaderResized"){
+                        ((IReaderResized)plugin).Execute(request.ReaderWidth,request.ReaderHeight);
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{environment.ComicDisplay.TwoPageDisplay}));return 0;
+                    }
                     if(request.Hook=="ParseComicPath"){
                         foreach(var record in request.Books){
                             var proposed=ComicNameInfo.FromFilePath(record.Path);
