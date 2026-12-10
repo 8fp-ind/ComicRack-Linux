@@ -50,6 +50,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
         toolbar.Children.Add(ActionButton("Data Manager", ManageData));
+        toolbar.Children.Add(ActionButton("Write local metadata to files", SyncMetadata));
         toolbar.Children.Add(ActionButton("Browse covers / stacks", BrowseCovers));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
         toolbar.Children.Add(ActionButton("Convert to CBZ", ConvertArchives));
@@ -483,28 +484,58 @@ public sealed class MainWindow : Window
     private async Task Organize()
     {
         RequireWritable();
-        var books = Selected();
-        if (books.Length == 0) throw new InvalidOperationException("Select comics to organize.");
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a destination for organized copies" });
-        if (folders.Count == 0) return;
-        string root = folders[0].TryGetLocalPath() ?? throw new IOException("Choose a local folder.");
-        var plan = LibraryOrganizer.Plan(books,root);
-        var preview = new Window { Title = "Preview organized copies", Width = 850, Height = 550, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var dock = new DockPanel { Margin = new Thickness(12) };
-        var header = new TextBlock { Text = "Copy only: originals will not be moved or deleted. Existing destinations will not be overwritten.", TextWrapping = TextWrapping.Wrap };
-        DockPanel.SetDock(header,Dock.Top); dock.Children.Add(header);
-        var go = new Button { Content = "Copy valid entries" }; go.Click += (_,_)=>preview.Close(true);
-        DockPanel.SetDock(go,Dock.Bottom); dock.Children.Add(go);
-        dock.Children.Add(new ListBox { ItemsSource = plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error == null ? "" : " ["+x.Error+"]")).ToArray() });
-        preview.Content = dock;
-        if (!await preview.ShowDialog<bool>(this)) return;
-        RequireWritable(); active = new CancellationTokenSource();
+        var books=Selected();
+        if(books.Length==0)throw new InvalidOperationException("Select comics to organize.");
+        var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{AllowMultiple=false,Title="Choose a destination for organized copies"});
+        if(folders.Count==0)return;
+        string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+        var template=new TextBox{Text=LibraryOrganizer.DefaultTemplate};
+        var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
+        var next=new Button{Content="Preview destinations"};
+        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=280,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
+        form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title} or {FileName}. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
+        form.Children.Add(template);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
+        next.Click+=(_,_)=>settings.Close(true);
+        if(!await settings.ShowDialog<bool>(this))return;
+        var plan=LibraryOrganizer.Plan(books,root,template.Text??"");
+        var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var header=new TextBlock{Text=relink.IsChecked==true?"Copies will be verified before relinking library records. Originals are retained; existing destinations are not overwritten.":"Copy only: originals and library links stay unchanged.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+        var go=new Button{Content="Copy valid entries"};go.Click+=(_,_)=>preview.Close(true);
+        DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+        dock.Children.Add(new ListBox{ItemsSource=plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error==null?"":" ["+x.Error+"]")).ToArray()});
+        preview.Content=dock;
+        if(!await preview.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        int copied=0,linked=0,failed=0;var errors=new List<string>();
         try
         {
-            var result = await LibraryOrganizer.CopyAsync(plan,new Progress<OrganizeResult>(x=>status.Text=(x.Success?"Copied ":"Skipped ")+Path.GetFileName(x.Plan.Source)),active.Token);
-            status.Text = $"{result.Count(x=>x.Success)} copied; {result.Count(x=>!x.Success)} skipped. Originals retained.";
+            // One operation at a time preserves the completed record updates even if cancelled.
+            foreach(var item in plan)
+            {
+                active.Token.ThrowIfCancellationRequested();
+                var result=(await LibraryOrganizer.CopyAsync(new[]{item},token:active.Token)).Single();
+                if(!result.Success){failed++;errors.Add(Path.GetFileName(item.Source)+": "+result.Error);continue;}
+                copied++;
+                if(relink.IsChecked==true)
+                {
+                    try{
+                        await Task.Run(()=>LibraryOrganizer.Relink(library,result),active.Token);
+                        linked++;
+                    }catch(OperationCanceledException){throw;}
+                    catch(Exception ex){failed++;errors.Add("Relink failed: "+ex.Message);}
+                }
+                status.Text=$"{copied} copied; {linked} relinked; {failed} skipped or failed.";
+            }
         }
-        finally { active.Dispose(); active=null; }
+        finally
+        {
+            try{if(linked>0)Save();}
+            finally{active.Dispose();active=null;Refresh();}
+        }
+        status.Text=$"{copied} copied; {linked} relinked; {failed} skipped or failed. Originals retained. "+string.Join(" | ",errors.Take(3));
     }
 
     private async Task Duplicates()
@@ -524,6 +555,40 @@ public sealed class MainWindow : Window
         panel.Children.Add(new ListBox { ItemsSource = groups.SelectMany((g,i)=>g.Select(b=>$"Group {i+1}: {b.Path}")).ToArray() });
         report.Content=panel; await report.ShowDialog(this);
         status.Text=$"{groups.Count} duplicate groups found.";
+    }
+
+    private async Task SyncMetadata()
+    {
+        RequireWritable();
+        var selected=Selected().Where(b=>b.LocalOverrides.Count>0).ToArray();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics with library-only metadata changes.");
+        var dialog=new Window{Title="Synchronize library metadata to files",Width=800,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var header=new TextBlock{Text="Only ZIP-based archives are writable. A backup is kept for every changed file. Successful writes clear the corresponding library overrides; unsupported files retain them.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+        var commit=new Button{Content="Write overrides with backups"};commit.Click+=(_,_)=>dialog.Close(true);
+        DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
+        dock.Children.Add(new ListBox{ItemsSource=selected.Select(b=>b.Path+" — "+string.Join(", ",b.LocalOverrides.Keys)).ToArray()});dialog.Content=dock;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        int saved=0;var errors=new List<string>();
+        try{
+            foreach(var book in selected){
+                active.Token.ThrowIfCancellationRequested();
+                var patch=MetadataFields.Validate(book.LocalOverrides);
+                try{
+                    await Task.Run(()=>ZipMetadataWriter.Edit(book.Path,patch,true,active.Token),active.Token);
+                    foreach(string field in patch.Keys)book.LocalOverrides.Remove(field);
+                    book.ApplyFields(patch,local:false);saved++;
+                }catch(OperationCanceledException){throw;}
+                catch(Exception ex){errors.Add(Path.GetFileName(book.Path)+": "+ex.Message);}
+                status.Text=$"Synced {saved}; failed {errors.Count}.";
+            }
+        }finally{
+            try{if(saved>0){library.LastDataEdits.Clear();Save();}}
+            finally{active.Dispose();active=null;Refresh();}
+        }
+        status.Text=$"Synced {saved}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
     }
 
     private async Task ManageData()
