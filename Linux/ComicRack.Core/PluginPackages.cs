@@ -56,7 +56,7 @@ public static class PluginPackages
                 var pair=line.Split('=',2);if(pair.Length==2&&pair[0].Trim().Equals("Name",StringComparison.OrdinalIgnoreCase)){name=pair[1].Trim();break;}
             }
         var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover)
-            .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).Select(p=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),"Books","Candidate original-style C# source plugin; compilation and API checks occur only on explicit execution."))).ToArray();
+            .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).SelectMany(p=>new[]{"Books","Library","Editor"}.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate source plugin hook; actual interface verified during compilation.")))).ToArray();
         return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
     }
     public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
