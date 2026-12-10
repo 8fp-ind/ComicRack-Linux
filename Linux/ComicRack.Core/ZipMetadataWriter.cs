@@ -13,13 +13,24 @@ public static class ZipMetadataWriter
     public static string? Edit(string path, IReadOnlyDictionary<string, string?> changes,
         bool keepBackup = true, CancellationToken cancellationToken = default)
     {
+        if(changes.Count==0)return null;
+        return EditDocument(path,info=>{foreach(var change in changes)info.Set(change.Key,change.Value);},keepBackup,cancellationToken);
+    }
+
+    public static string? EditPages(string path,IReadOnlyList<PageMetadata> changes,CancellationToken token=default)
+    {
+        if(changes.Count==0)return null;
+        return EditDocument(path,info=>{foreach(var page in changes)info.SetPage(page);},true,token);
+    }
+
+    private static string? EditDocument(string path,Action<ComicInfoDocument> edit,bool keepBackup,CancellationToken cancellationToken)
+    {
         path = Path.GetFullPath(path);
         var original = new FileInfo(path);
         if (original.LinkTarget != null) throw new IOException("Symbolic links cannot be edited.");
         if (ArchiveDetector.DetectFile(path) != ArchiveFormat.Zip)
             throw new NotSupportedException("Only ZIP-based archives can be edited in place.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (changes.Count == 0) return null;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         string? backup = keepBackup ? path + "." + Guid.NewGuid().ToString("N") + ".bak" : null;
         bool replaced = false;
@@ -43,7 +54,7 @@ public static class ZipMetadataWriter
                     if (entries[0].Length > 8 * 1024 * 1024) throw new InvalidDataException("Metadata exceeds size limit.");
                     using (var input = entries[0].Open()) info = ComicInfoDocument.Read(input);
                 }
-                foreach (var change in changes) info.Set(change.Key, change.Value);
+                edit(info);
                 cancellationToken.ThrowIfCancellationRequested();
                 using var metadata = new MemoryStream();
                 info.Write(metadata);
