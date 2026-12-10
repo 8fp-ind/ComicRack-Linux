@@ -64,7 +64,7 @@ public sealed class MainWindow : Window
         Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
-        Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
+        Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
@@ -985,12 +985,12 @@ public sealed class MainWindow : Window
     {
         RequireWritable();
         var selected=Selected();
-        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+
         var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted C# script or source plugin",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source or plugin marker"){Patterns=new[]{"*.cs","*.csplugin"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1008,15 +1008,16 @@ public sealed class MainWindow : Window
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Books uses selected comics, Library uses the entire library, and Editor requires one selected comic. Only explicit metadata hooks and limited scoped host methods are supported; Windows Forms is unavailable.",TextWrapping=TextWrapping.Wrap};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Books uses selected comics, Library uses the entire library, and Editor requires one selected comic. CreateBookList generates an ordered snapshot from the whole library. Only explicit hooks and limited scoped host methods are supported; Windows Forms is unavailable.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook=="Library"?library.Books.Count>0:candidate.Hook=="Editor"?selected.Length==1:selected.Length>0);
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Library" or "CreateBookList"?library.Books.Count>0:candidate.Hook=="Editor"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
         if(command==null)return;
+        if(command.Hook=="CreateBookList"){await GenerateScriptList(command,null);return;}
         RequireWritable();active=new CancellationTokenSource();
         try{
             var targets=command.Hook=="Library"?library.Books.ToArray():selected;
@@ -1036,6 +1037,47 @@ public sealed class MainWindow : Window
             if(!await preview.ShowDialog<bool>(this))return;
             var result=DataManager.CommitBatch(library,plans,Save);
             status.Text=$"Applied script metadata to {result.Updated} comics; {result.Skipped} skipped. Undo via Data Manager.";
+        }finally{active.Dispose();active=null;Refresh();}
+    }
+
+    private Task RefreshScriptList()
+    {
+        if(savedLists.SelectedItem is not SavedComicList {ScriptSource:not null} target)
+            throw new InvalidOperationException("Select a script-generated reading list.");
+        return GenerateScriptList(target.ScriptSource.Command,target);
+    }
+    private async Task GenerateScriptList(ScriptCommand command,SavedComicList? existing)
+    {
+        RequireWritable();
+        if(!File.Exists(command.Path))throw new FileNotFoundException("Script is missing or its package is disabled.",command.Path);
+        var window=new Window{Title="Generate trusted script reading list",Width=690,Height=430,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var form=new StackPanel{Margin=new Thickness(14),Spacing=8};
+        form.Children.Add(new TextBlock{Text="Run this trusted script against the entire library. It has your account permissions. Results are a saved snapshot; nothing runs automatically. Only returned book identities are used.",TextWrapping=TextWrapping.Wrap});
+        var name=new TextBox{Text=existing?.Name??command.Name,Watermark="List name"};
+        var a=new TextBox{Text=existing?.ScriptSource?.ParameterA??"",Watermark="First parameter"};
+        var b=new TextBox{Text=existing?.ScriptSource?.ParameterB??"",Watermark="Second parameter"};
+        form.Children.Add(new TextBlock{Text=command.Path,TextWrapping=TextWrapping.Wrap});form.Children.Add(name);form.Children.Add(a);form.Children.Add(b);
+        var run=new Button{Content="Run trusted list command"};run.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))window.Close(true);};
+        form.Children.Add(run);window.Content=form;
+        if(!await window.ShowDialog<bool>(this))return;
+        active=new CancellationTokenSource();
+        try{
+            var request=ScriptPlans.Snapshot(command,library.Books) with {ParameterA=a.Text??"",ParameterB=b.Text??""};
+            var ids=ScriptPlans.ValidateList(request,await ScriptWorker.RunListAsync(request,active.Token),library.Books);
+            var byId=library.Books.ToDictionary(x=>x.Id);
+            var preview=new Window{Title="Review generated list",Width=820,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dock=new DockPanel{Margin=new Thickness(12)};
+            var save=new Button{Content=$"Save {ids.Count:N0} books in returned order"};save.Click+=(_,_)=>preview.Close(true);
+            DockPanel.SetDock(save,Dock.Bottom);dock.Children.Add(save);
+            dock.Children.Add(new ListBox{ItemsSource=ids.Select(id=>byId[id].Series+" #"+byId[id].Number+" — "+byId[id].Title).ToArray()});
+            preview.Content=dock;
+            if(!await preview.ShowDialog<bool>(this))return;
+            var result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text!,BookIds=ids.ToList(),ScriptSource=new(command,request.ParameterA,request.ParameterB)};
+            var before=library.Lists.ToList();
+            if(existing!=null)library.Lists.Remove(existing);
+            library.Lists.Add(result);
+            try{Save();}catch{library.Lists=before;throw;}
+            ReloadLists();savedLists.SelectedItem=result;status.Text=$"Saved {ids.Count:N0} script-generated reading-list entries.";
         }finally{active.Dispose();active=null;Refresh();}
     }
 
