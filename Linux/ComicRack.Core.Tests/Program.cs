@@ -540,6 +540,50 @@ try
     Check(ReaderLayout.Previous(4,7,true,annotationLayout)==3&&ReaderLayout.Previous(3,7,true,annotationLayout)==1,"Reverse navigation respects variable spread sizes");
     Check(ReaderLayout.CoverIndex(reorderedInfo,2)==1,"Reordered comic cover selected using preserved metadata");
 
+    Check(ArchiveVerification.Verify(pageArchive).Success,"ZIP integrity checks all stored entries");
+    Check(ArchiveVerification.Verify(pdf).Success,"PDF integrity renders all pages");
+    string corruptRar=Path.Combine(directory,"corrupt-rar.cbr");
+    RarFixtures.WriteRar4(corruptRar,("page.jpg",Encoding.UTF8.GetBytes("unique integrity fixture")));
+    Check(ArchiveVerification.Verify(corruptRar).Success,"Valid stored RAR integrity");
+    byte[] corruptRarBytes=File.ReadAllBytes(corruptRar);
+    int corruptPosition=corruptRarBytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes("unique integrity fixture"));
+    Check(corruptPosition>=0,"Locate stored corruption fixture");
+    corruptRarBytes[corruptPosition]^=0x20;File.WriteAllBytes(corruptRar,corruptRarBytes);
+    Check(!ArchiveVerification.Verify(corruptRar).Success,"Detect corrupted stored RAR CRC");
+    string? fixtureRoot=Environment.GetEnvironmentVariable("COMICRACK_RAR_FIXTURES");
+    if(!string.IsNullOrEmpty(fixtureRoot))
+    {
+        foreach(string fixture in new[]{"Rar.rar","Rar5.rar","Rar.solid.rar","Rar5.solid.rar"})
+        {
+            string fixturePath=Path.Combine(fixtureRoot,fixture);
+            var verified=ArchiveVerification.Verify(fixturePath);
+            Check(verified.Success&&verified.Entries>0,"Compressed RAR integrity: "+fixture+" "+verified.Error);
+            var fixturePages=ComicArchive.ListPages(fixturePath);
+            foreach(var page in fixturePages)Check(ComicArchive.ReadPage(fixturePath,page).LongLength==page.Size,"Read compressed RAR image: "+fixture);
+            string fixtureCbz=Path.Combine(directory,fixture+".cbz");
+            ArchiveConverter.ConvertToCbz(fixturePath,fixtureCbz);
+            Check(ArchiveVerification.Verify(fixtureCbz).Success,"Compressed RAR conversion: "+fixture);
+        }
+    }
+    string sessionDir=Path.Combine(directory,"session");
+    string sessionPath=Path.Combine(sessionDir,"library.json");
+    Directory.CreateDirectory(sessionDir);
+    var sessionLibrary=new LocalLibrary{Books=new(){new LibraryBook{Path=first,Series="Snapshot"}}};
+    sessionLibrary.Save(sessionPath);
+    using(var session=LibrarySession.Open(sessionPath))
+    {
+        bool secondSessionBlocked=false;
+        try{using var otherSession=LibrarySession.Open(sessionPath);}catch(IOException){secondSessionBlocked=true;}
+        Check(secondSessionBlocked,"Second application session cannot acquire library lock");
+        string daily=Path.Combine(sessionDir,"automatic-backups");
+        LibraryRecovery.CreateDailyBackup(sessionPath,daily);
+        sessionLibrary.Books[0].Series="Changed";
+        sessionLibrary.Save(sessionPath);
+        LibraryRecovery.CreateDailyBackup(sessionPath,daily);
+        Check(Directory.GetFiles(daily,"auto-*.json").Length==1&&LibraryRecovery.ReadValidated(Directory.GetFiles(daily,"auto-*.json").Single()).Books[0].Series=="Snapshot","Daily backup retains original committed state");
+    }
+    using(var reopened=LibrarySession.Open(sessionPath))Check(true,"Library session lock released on close");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
