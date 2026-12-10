@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public sealed record ScriptCommand(string Path,string Method,string Name,string Hook,string Description)
 {
-    public bool Supported=>Hook is "Books" or "Library" or "Editor";
+    public bool Supported=>Hook is "Books" or "Library" or "Editor" or "CreateBookList";
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
 }
 public static class PluginCatalog
@@ -34,4 +34,4 @@ public static class PluginCatalog
     }
 }
 public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books");
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="");
