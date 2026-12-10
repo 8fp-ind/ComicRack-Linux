@@ -3,11 +3,16 @@ using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
 
-public sealed class ScriptComicBook
+public class ScriptComicBook
 {
     private readonly ScriptBook data;
     public ScriptComicBook(ScriptBook data)=>this.data=data;
     public Guid Id=>data.Id;
+    public string ShadowSeries=>Series;
+    public string ShadowNumber=>Number;
+    public string ShadowTitle=>Title;
+    public int ShadowVolume=>Volume;
+    public int ShadowYear=>Year;
     public string FilePath=>data.Path;
     public string FileName=>Path.GetFileName(data.Path);
     public string FileDirectory=>Path.GetDirectoryName(data.Path)??"";
