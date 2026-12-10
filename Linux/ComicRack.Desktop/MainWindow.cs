@@ -1288,7 +1288,7 @@ public sealed class MainWindow : Window
         RequireWritable();
         var selected=Selected();
         if(selected.Length==0)throw new InvalidOperationException("Select comics for Data Manager processing.");
-        await new DataManagerWindow(library,selected,Save).ShowDialog(this);
+        await new DataManagerWindow(library,selected,Persist).ShowDialog(this);
         Refresh();
     }
 
