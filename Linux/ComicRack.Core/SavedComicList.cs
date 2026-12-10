@@ -14,7 +14,7 @@ public sealed class ComicRule
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
     public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path"}).ToArray();
-    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Greater than","Less than","Between","Is empty"];
+    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty"];
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
     public void Validate(int depth = 0)
@@ -28,7 +28,7 @@ public sealed class ComicRule
         }
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
-        if(Operator is "Greater than" or "Less than" or "Between")
+        if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
         {
             if(!Numeric(Value,out var min)) throw new ArgumentException("Numeric rule requires a number.");
             if(Operator=="Between" && (!Numeric(Value2,out var max)||max<min)) throw new ArgumentException("Enter a valid numeric range.");
@@ -56,6 +56,7 @@ public sealed class ComicRule
             "Contains all" => tokens.All(x=>actual.Contains(x,comparison)),
             "List contains" => actual.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Any(x=>x.Equals(Value.Trim(),comparison)),
             "Regex" => Regex.IsMatch(actual,Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100)),
+            "Numeric equals" => Numeric(actual,out var equal) && Numeric(Value,out var target) && equal==target,
             "Greater than" => Numeric(actual,out var a) && Numeric(Value,out var x) && a>x,
             "Less than" => Numeric(actual,out var b1) && Numeric(Value,out var y) && b1<y,
             "Between" => Numeric(actual,out var c) && Numeric(Value,out var lo) && Numeric(Value2,out var hi) && c>=lo && c<=hi,
