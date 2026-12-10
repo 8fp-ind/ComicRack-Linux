@@ -35,11 +35,9 @@ public static class LibraryOrganizer
             string publisher = Component(book.Publisher, "Unknown publisher");
             string issue = Component(book.Number,"Unknown issue");
             string volume = Component(book.Volume,"Unknown volume");
-            string destination = Path.Combine(root,publisher,series,"Volume " + volume,
-                series + " #" + issue + Component(Path.GetExtension(book.Path), "").Replace(".","") );
-            // Keep the real original file extension; never infer or transcode the format.
+            // Keep the original extension; never infer or transcode the format.
             string extension = Path.GetExtension(book.Path);
-            destination = Path.Combine(Path.GetDirectoryName(destination)!,series + " #" + issue + extension);
+            string destination = Path.Combine(root,publisher,series,"Volume " + volume,series + " #" + issue + extension);
             string? error = null;
             if (!File.Exists(book.Path)) error = "Source missing";
             else if (Path.GetFullPath(book.Path) == destination) error = "Already organized";
