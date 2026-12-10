@@ -73,7 +73,13 @@ internal static class ScriptWorker
                 ??throw new InvalidDataException("Supported script hook not found.");
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             System.Text.Encoding.RegisterProvider(new LegacyDefaultEncoding());
-            var engine=Python.CreateEngine();
+            Console.InputEncoding=new System.Text.UTF8Encoding(false);
+            Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+            var runtime=Python.CreateRuntime();
+            runtime.IO.SetInput(Console.OpenStandardInput(),System.Text.Encoding.UTF8);
+            runtime.IO.SetOutput(Console.OpenStandardOutput(),System.Text.Encoding.UTF8);
+            runtime.IO.SetErrorOutput(Console.OpenStandardError(),System.Text.Encoding.UTF8);
+            var engine=Python.GetEngine(runtime);
             var dir=Path.GetDirectoryName(command.Path)!;
             engine.SetSearchPaths(engine.GetSearchPaths().Append(dir).Distinct().ToArray());
             engine.Runtime.LoadAssembly(typeof(ScriptComicBook).Assembly);
