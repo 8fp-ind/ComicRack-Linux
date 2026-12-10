@@ -33,7 +33,7 @@ internal sealed class DataManagerWindow : Window
         body.Children.Add(new TextBlock{Text=$"{this.books.Length:N0} selected comics. Rules run only on these comics. Changes stay in the local library; comic archives are not modified.",TextWrapping=TextWrapping.Wrap});
         var bar=new WrapPanel{Orientation=Orientation.Horizontal};
         bar.Children.Add(presets);
-        AddButton(bar,"New preset",()=>{Load(null);return Task.CompletedTask;});
+        AddButton(bar,"New preset",()=>{presets.SelectedItem=null;Load(null);return Task.CompletedTask;});
         AddButton(bar,"Save preset",SavePreset);
         AddButton(bar,"Delete preset",DeletePreset);
         body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);
@@ -145,11 +145,12 @@ internal sealed class DataManagerWindow : Window
     }
     private async Task BuildPreview()
     {
-        var rule=ReadRules();busy=true;changed=false;cancellation=new();
+        var rule=ReadRules();busy=true;changed=true;plan=[];preview.ItemsSource=null;cancellation=new();
         foreach(var button in buttons)button.IsEnabled=false;
         conditions.IsEnabled=false;actions.IsEnabled=false;name.IsEnabled=false;matchAny.IsEnabled=false;presets.IsEnabled=false;
         try{
             plan=await Task.Run(()=>DataManager.Preview(books,rule,cancellation.Token),cancellation.Token);
+            changed=false;
             preview.ItemsSource=plan.SelectMany(p=>p.Error!=null?new[]{p.Path+": "+p.Error}:p.Changes.Select(c=>Path.GetFileName(p.Path)+" | "+c.Field+": "+(c.Before??"(empty)")+" → "+(c.After??"(clear)"))).ToArray();
             status.Text=$"{plan.Count(p=>p.Error==null)} comics with changes; {plan.Count(p=>p.Error!=null)} errors. Review before applying.";
         }finally{
