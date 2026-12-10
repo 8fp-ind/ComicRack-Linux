@@ -476,6 +476,27 @@ try
     try{ComicRackImport.ExportReadingList(exportedCbl,exportedList,backupImport.Books);}catch(IOException){exportCollision=true;}
     Check(exportCollision,"CBL export refuses overwrite");
 
+    string pageArchive=Path.Combine(directory,"page-metadata.cbz");
+    using(var archive=ZipFile.Open(pageArchive,ZipArchiveMode.Create)){
+        using(var imageWriter=new StreamWriter(archive.CreateEntry("page1.jpg").Open()))imageWriter.Write("original page one");
+        using(var imageWriter=new StreamWriter(archive.CreateEntry("page2.jpg").Open()))imageWriter.Write("original page two");
+        using(var xmlWriter=new StreamWriter(archive.CreateEntry("ComicInfo.xml").Open()))
+            xmlWriter.Write("<ComicInfo><Series>Page test</Series><Unknown>keep</Unknown><Pages><Page Image=\"0\" Type=\"FrontCover\" Custom=\"retain\"/><Page Image=\"1\" Type=\"Story\" Bookmark=\"old\"/></Pages></ComicInfo>");
+    }
+    byte[] beforePageEdit=File.ReadAllBytes(pageArchive);
+    var pageBackup=ZipMetadataWriter.EditPages(pageArchive,new[]{new PageMetadata(1,"Advertisement","Bonus",true)});
+    var updatedPages=ComicArchive.ReadMetadata(pageArchive)!.GetPages();
+    Check(updatedPages.Count==2&&updatedPages[0].Type=="FrontCover"&&updatedPages[1]==new PageMetadata(1,"Advertisement","Bonus",true),"Edit structured page metadata without disturbing other pages");
+    Check(pageBackup!=null&&File.ReadAllBytes(pageBackup).SequenceEqual(beforePageEdit),"Page edit preserves original backup");
+    Check(Encoding.UTF8.GetString(ComicArchive.ReadPage(pageArchive,ComicArchive.ListPages(pageArchive)[1]))=="original page two","Page metadata edit preserves image bytes");
+    using(var archive=ZipFile.OpenRead(pageArchive))
+    using(var reader=new StreamReader(archive.GetEntry("ComicInfo.xml")!.Open())){
+        string xml=reader.ReadToEnd();Check(xml.Contains("Custom=\"retain\"")&&xml.Contains("<Unknown>keep</Unknown>"),"Page edit preserves unknown XML");
+    }
+    bool badPageBlocked=false;var validPageBytes=File.ReadAllBytes(pageArchive);
+    try{ZipMetadataWriter.EditPages(pageArchive,new[]{new PageMetadata(-1,"Story","",false)});}catch(ArgumentException){badPageBlocked=true;}
+    Check(badPageBlocked&&File.ReadAllBytes(pageArchive).SequenceEqual(validPageBytes),"Invalid page metadata cannot replace archive");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
