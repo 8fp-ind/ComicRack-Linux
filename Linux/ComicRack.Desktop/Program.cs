@@ -70,6 +70,24 @@ internal static class Program
                 if(book.Title!=hook+" hook"||(hook=="Library"&&book.Field("BlackAndWhite")!="Yes"))throw new InvalidOperationException("C# explicit hook dispatch failed: "+hook);
                 DataManager.UndoBatch(library,()=>{});
             }
+            // Compile a real separate managed dependency and require the plugin to call it.
+            string dependency=Path.Combine(legacy,"FixtureDependency.dll");
+            var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+            var depCompilation=Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("FixtureDependency",
+                new[]{Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public static class ExternalHelper { public static string Value() => \"Dependency publisher\"; }")},
+                platform.Select(p=>Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)),
+                new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+            using(var stream=File.Create(dependency)){
+                var emitted=depCompilation.Emit(stream);
+                if(!emitted.Success)throw new InvalidOperationException("Fixture dependency build failed.");
+            }
+            File.WriteAllText(Path.Combine(legacy,"Helper.cs"),"public static class Helper { public static string Name => ExternalHelper.Value(); }");
+            File.WriteAllText(marker,"[Plugin]\nReferences=FixtureDependency.dll\nFrameworkReferences=System.Runtime\nLangVersion=13\n");
+            var depOutput=await ScriptWorker.RunAsync(legacyRequest);
+            var depPlans=ScriptPlans.Preview(legacyRequest,depOutput,new[]{book});
+            DataManager.CommitBatch(library,depPlans,()=>{});
+            if(book.Publisher!="Dependency publisher")throw new InvalidOperationException("External managed reference execution failed.");
+            DataManager.UndoBatch(library,()=>{});
             File.WriteAllText(marker,"[Plugin]\nReferences=missing.dll\n");
             bool dependencyBlocked=false;
             try{await ScriptWorker.RunAsync(legacyRequest);}catch(InvalidOperationException){dependencyBlocked=true;}
