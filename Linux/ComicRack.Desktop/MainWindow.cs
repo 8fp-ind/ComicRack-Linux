@@ -15,7 +15,9 @@ public sealed class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
-    private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=220};
+    private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=260};
+    private readonly HashSet<Guid> collapsedFolders=new();
+    private readonly Dictionary<Guid,int> listDepths=new();
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private bool restoringSelection;
     private bool detailsDeferred;
@@ -82,7 +84,14 @@ public sealed class MainWindow : Window
         sidebar.Children.Add(new TextBlock { Text = "Library", FontSize = 20 });
         sidebar.Children.Add(filter);
         sidebar.Children.Add(new TextBlock { Text = "Saved lists" });
+        savedLists.ItemTemplate=new FuncDataTemplate<object>((item,_)=>{
+            if(item is not SavedComicList saved)return new TextBlock{Text=item?.ToString()??""};
+            int depth=listDepths.GetValueOrDefault(saved.Id);
+            var label=new TextBlock{Text=(saved.FolderMode!=null?(collapsedFolders.Contains(saved.Id)?"▸ ":"▾ "):"")+saved.ToString(),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(depth*12,0,0,0)};
+            return label;
+        });
         sidebar.Children.Add(savedLists);
+        sidebar.Children.Add(ActionButton("Expand / collapse selected folder",ToggleListFolder));
         sidebar.Children.Add(ActionButton("Add selected to list", AddToList));
         sidebar.Children.Add(ActionButton("Remove from list", RemoveFromList));
         sidebar.Children.Add(ActionButton("Move selected up", () => MoveInList(-1)));
@@ -224,11 +233,35 @@ public sealed class MainWindow : Window
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
             status.Text = unsupported.UnsupportedReason;
     }
+    private Task ToggleListFolder()
+    {
+        if(savedLists.SelectedItem is not SavedComicList {FolderMode:not null} folder)
+            throw new InvalidOperationException("Select a reading-list folder.");
+        if(!collapsedFolders.Add(folder.Id))collapsedFolders.Remove(folder.Id);
+        ReloadLists();
+        return Task.CompletedTask;
+    }
     private void ReloadLists()
     {
         var previous=(savedLists.SelectedItem as SavedComicList)?.Id;
-        savedLists.ItemsSource=new object[]{"All library books"}.Concat(library.Lists.Cast<object>()).ToArray();
-        savedLists.SelectedItem=library.Lists.FirstOrDefault(l=>l.Id==previous)??(object)"All library books";
+        var index=library.Lists.ToDictionary(l=>l.Id);
+        var children=library.Lists.SelectMany(l=>l.ChildListIds).ToHashSet();
+        var visited=new HashSet<Guid>();
+        var visible=new List<object>{"All library books"};
+        listDepths.Clear();
+        void Add(SavedComicList item,int depth,bool hidden)
+        {
+            if(depth>64||!visited.Add(item.Id))return;
+            if(!hidden){listDepths[item.Id]=depth;visible.Add(item);}
+            bool descendantsHidden=hidden||collapsedFolders.Contains(item.Id);
+            foreach(var id in item.ChildListIds)
+                if(index.TryGetValue(id,out var child))Add(child,depth+1,descendantsHidden);
+        }
+        foreach(var root in library.Lists.Where(l=>!children.Contains(l.Id)))Add(root,0,false);
+        // Preserve access to malformed orphan/cyclic records rather than losing them from the sidebar.
+        foreach(var orphan in library.Lists.Where(l=>!visited.Contains(l.Id)))Add(orphan,0,false);
+        savedLists.ItemsSource=visible;
+        savedLists.SelectedItem=visible.OfType<SavedComicList>().FirstOrDefault(l=>l.Id==previous)??(object)"All library books";
     }
     private void ShowDetails()
     {
