@@ -154,6 +154,21 @@ internal static class ScriptWorker
             engine.Execute(source.ToString(),scope);
             engine.ExecuteFile(command.Path,scope);
             source.Clear();
+            if(request.Hook=="NetSearch"){
+                engine.Execute("_cr_links = "+command.Method+"("+Quote(request.ParameterA)+","+Quote(request.ParameterB)+","+request.ResultLimit.ToString(CultureInfo.InvariantCulture)+")",scope);
+                engine.Execute("_cr_link_pairs = list(_cr_links.items())[:100]",scope);
+                var links=((System.Collections.IEnumerable)scope.GetVariable("_cr_link_pairs")).Cast<object>().Select(pair=>{
+                    var fields=((System.Collections.IEnumerable)pair).Cast<object>().ToArray();
+                    return new ScriptSearchLink(Convert.ToString(fields[0],CultureInfo.InvariantCulture)??"",Convert.ToString(fields[1],CultureInfo.InvariantCulture)??"");
+                }).ToArray();
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(links));return 0;
+            }
+            if(request.Hook is "ComicInfoHtml" or "QuickOpenHtml"){
+                engine.Execute("_cr_html = "+command.Method+"(_cr_books)",scope);
+                var html=Convert.ToString(scope.GetVariable("_cr_html"),CultureInfo.InvariantCulture)??"";
+                if(html.Length>1024*1024)throw new InvalidDataException("HTML result too large.");
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{html}));return 0;
+            }
             if(request.Hook=="CreateBookList"){
                 engine.Execute("_cr_ids = [b.Id for b in "+command.Method+"(_cr_books,"+Quote(request.ParameterA)+","+Quote(request.ParameterB)+")]",scope);
                 var ids=((System.Collections.IEnumerable)scope.GetVariable("_cr_ids")).Cast<object>().Select(x=>Guid.Parse(Convert.ToString(x,CultureInfo.InvariantCulture)!)).Take(request.Books.Count+1).ToArray();
