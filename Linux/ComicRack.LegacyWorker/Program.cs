@@ -114,7 +114,7 @@ internal static class ScriptWorker
                         raise AttributeError(name)
                 class _CRApplication:
                     def GetLibraryBooks(self):
-                        if _cr_hook not in ('Library','CreateBookList'):
+                        if _cr_hook not in ('Library','CreateBookList','NewBooks'):
                             raise NotImplementedError('Full library snapshot available only in Library hook')
                         return list(_cr_books)
                     def GetBook(self, path):
@@ -159,7 +159,13 @@ internal static class ScriptWorker
                 var ids=((System.Collections.IEnumerable)scope.GetVariable("_cr_ids")).Cast<object>().Select(x=>Guid.Parse(Convert.ToString(x,CultureInfo.InvariantCulture)!)).Take(request.Books.Count+1).ToArray();
                 File.WriteAllText(outputPath,JsonSerializer.Serialize(ids));return 0;
             }
-            source.AppendLine(command.Method+"(_cr_books)");
+            if(request.Hook is "Startup" or "ConfigScript" or "Shutdown"){
+                string call=command.Method+(request.Hook=="Shutdown"?"("+(request.UserClosing?"True":"False")+")":"()");
+                engine.Execute("_cr_event_result = "+call,scope);
+                bool allow=request.Hook!="Shutdown"||Convert.ToBoolean(scope.GetVariable("_cr_event_result"),CultureInfo.InvariantCulture);
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{allow}));return 0;
+            }
+            source.AppendLine(command.Method+(request.Hook=="BookOpened"?"(_cr_books[0])":"(_cr_books)"));
             // Read fields in Python, then return ordinary Python tuples to the host.
             source.AppendLine("_cr_result = [(b.Id, b.FilePath, [getattr(b, f) for f in ["+
                 string.Join(",",MetadataFields.All.Select(Quote))+"]]) for b in _cr_books]");
