@@ -22,6 +22,7 @@ internal sealed class PageExportWindow : Window
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};
     private CancellationTokenSource? pending;
     private bool closed;
+    private readonly HashSet<int> invalidEdits=new();
     public PageExportWindow(string source,IReadOnlyList<ComicPage> pages)
     {
         this.source=source;this.pages=pages;order=Enumerable.Range(0,pages.Count).ToList();
@@ -53,21 +54,24 @@ internal sealed class PageExportWindow : Window
             int[] values=margins.Select(m=>int.Parse(m.Text!)).ToArray();
             var edit=new PixelEdit((int)(rotation.SelectedItem??0),values[0],values[1],values[2],values[3]);
             int sourceIndex=order[list.SelectedIndex];
-            if(edit.IsIdentity)edits.Remove(sourceIndex);else edits[sourceIndex]=edit;
+            if(edit.IsIdentity){edits.Remove(sourceIndex);invalidEdits.Remove(sourceIndex);}
+            else{edits[sourceIndex]=edit;invalidEdits.Add(sourceIndex);}
             await Preview();
         };
         panel.Children.Add(stage);
         var clear=new Button{Content="Reset highlighted image edits"};
         clear.Click+=async(_,_)=>{
             if(list.SelectedIndex<0)return;
-            edits.Remove(order[list.SelectedIndex]);LoadControls();await Preview();
+            edits.Remove(order[list.SelectedIndex]);invalidEdits.Remove(order[list.SelectedIndex]);LoadControls();await Preview();
         };
         panel.Children.Add(clear);
         var export=new Button{Content="Export ordered pages as new CBZ"};
-        export.Click+=(_,_)=>{if(order.Count>0)Close(new PageExportRequest(order.ToArray(),false,new(edits)));};
+        export.Click+=(_,_)=>{if(order.Any(invalidEdits.Contains)){status.Text="Fix or reset invalid or unverified staged image edits before exporting.";return;}if(order.Count>0)Close(new PageExportRequest(order.ToArray(),false,new(edits)));};
         panel.Children.Add(export);
         var single=new Button{Content="Export highlighted image"};
-        single.Click+=(_,_)=>{if(list.SelectedIndex>=0)Close(new PageExportRequest(new[]{order[list.SelectedIndex]},true,new(edits)));};
+        single.Click+=(_,_)=>{if(list.SelectedIndex<0)return;
+            if(invalidEdits.Contains(order[list.SelectedIndex])){status.Text="Fix or reset the staged edit before exporting.";return;}
+            Close(new PageExportRequest(new[]{order[list.SelectedIndex]},true,new(edits)));};
         panel.Children.Add(single);panel.Children.Add(status);
         var scroll=new ScrollViewer{Content=panel};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);Content=grid;
         list.SelectionChanged+=async(_,_)=>{LoadControls();await Preview();};
@@ -110,6 +114,7 @@ internal sealed class PageExportWindow : Window
             },request.Token);
             if(closed||request.IsCancellationRequested)return;
             using var stream=new MemoryStream(bytes);preview.Source=Bitmap.DecodeToWidth(stream,480);
+            invalidEdits.Remove(sourceIndex);
             status.Text=$"{order.Count} pages included; {edits.Count} staged pixel edit(s).";
         }catch(OperationCanceledException){}
         catch(Exception ex){if(!closed&&!request.IsCancellationRequested)status.Text="Preview unavailable: "+ex.Message;}
