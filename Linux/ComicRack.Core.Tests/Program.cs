@@ -341,6 +341,27 @@ try
     var invalidSet=new DataRuleSet{Name="Bad transform",Actions=new(){new MetadataAction{Field="Year",Operation="Copy field",Value="Series"}}};
     Check(DataManager.Preview(new[]{managed},invalidSet).Single().Error!=null,"Invalid transformed values reported without edits");
 
+    var originalLinkBook=new LibraryBook{Path=first,Series="Batman",Number="1",Year="2020"};
+    originalLinkBook.LastPage=3;originalLinkBook.Bookmarks.Add(2);
+    var linkLibrary=new LocalLibrary{Books=new(){originalLinkBook},Lists=new(){new SavedComicList{Name="Run",BookIds=new(){originalLinkBook.Id}}}};
+    string newRoot=Path.Combine(directory,"custom-organized");
+    var linkPlan=LibraryOrganizer.Plan(linkLibrary.Books,newRoot,"{Year}/{Series}/{Series} - {Number}").Single();
+    Check(linkPlan.Destination==Path.Combine(newRoot,"2020","Batman","Batman - 1.cbr"),"Custom organizer naming template");
+    var linkResult=(await LibraryOrganizer.CopyAsync(new[]{linkPlan})).Single();
+    LibraryOrganizer.Relink(linkLibrary,linkResult);
+    Check(originalLinkBook.Path==linkPlan.Destination&&File.Exists(first)&&originalLinkBook.LastPage==3&&linkLibrary.Lists[0].Resolve(linkLibrary.Books).Single().Id==originalLinkBook.Id,"Verified relink retains original and library identity");
+    bool badTemplate=false;
+    try{LibraryOrganizer.BuildRelativePath(originalLinkBook,"../{Series}");}catch(ArgumentException){badTemplate=true;}
+    Check(badTemplate,"Reject organizer template traversal");
+    string tampered=Path.Combine(directory,"tampered.cbz");File.WriteAllText(tampered,"different");
+    bool badRelink=false;
+    try{LibraryOrganizer.Relink(linkLibrary,new OrganizeResult(new OrganizePlan(originalLinkBook.Path,tampered,null),true,null));}catch(IOException){badRelink=true;}
+    Check(badRelink&&originalLinkBook.Path==linkPlan.Destination,"Refuse relink to mismatching archive");
+    if(!OperatingSystem.IsWindows()){
+        string symlinkRoot=Path.Combine(directory,"linked-destination");
+        Directory.CreateSymbolicLink(symlinkRoot,newRoot);
+        Check(LibraryOrganizer.Plan(linkLibrary.Books,symlinkRoot,"{Series}/{Number}").Single().Error!=null,"Reject symlinked destination folders");
+    }
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
