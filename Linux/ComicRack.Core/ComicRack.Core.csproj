@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Keep the original parser and enum sources, rather than maintaining copies. -->
+    <Compile Include="../../ComicRack.Engine/ComicNameInfo.cs" Link="Upstream/ComicNameInfo.cs" />
+    <Compile Include="../../ComicRack.Engine/YesNo.cs" Link="Upstream/YesNo.cs" />
+    <Compile Include="../../ComicRack.Engine/MangaYesNo.cs" Link="Upstream/MangaYesNo.cs" />
+  </ItemGroup>
+</Project>
