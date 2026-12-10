@@ -14,11 +14,16 @@ public static class LegacyDataManagerImport
     {
         using var stream=File.OpenRead(path);
         if(stream.Length>16*1024*1024)throw new InvalidDataException("Legacy profile exceeds size limit.");
-        using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=16*1024*1024});
-        var root=XDocument.Load(reader).Root??throw new InvalidDataException("Empty legacy profile.");
+        using var input=new StreamReader(stream,detectEncodingFromByteOrderMarks:true);
+        string source=input.ReadToEnd();
+        XElement root;
+        if(source.TrimStart().StartsWith("<")&&!source.TrimStart().StartsWith("<Series.",StringComparison.Ordinal)&&!source.TrimStart().StartsWith("<Publisher.",StringComparison.Ordinal)&&!Regex.IsMatch(source.TrimStart(),@"^<[A-Za-z][A-Za-z0-9]*\.[A-Za-z]+:")){
+            using var reader=XmlReader.Create(new StringReader(source),new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=16*1024*1024});
+            root=XDocument.Load(reader).Root??throw new InvalidDataException("Empty legacy profile.");
+        }else root=ParseText(source,Path.GetFileNameWithoutExtension(path));
         if(root.Name.Namespace!=XNamespace.None||root.Attribute("version")==null||
             !root.Elements().Any(e=>e.Name.LocalName is "group" or "ruleset"))
-            throw new InvalidDataException("Expected original Data Manager 2 XML profile. Legacy text files are not supported yet.");
+            throw new InvalidDataException("Expected original Data Manager XML or text profile.");
         int nodes=0;
         void Check(XElement e,int depth){
             if(depth>16||++nodes>5000)throw new InvalidDataException("Legacy profile exceeds nesting or node limit.");
@@ -57,9 +62,57 @@ public static class LegacyDataManagerImport
             return result;
         }
         var profile=Container(root,0,true);
-        profile.LegacySource=root.ToString(SaveOptions.DisableFormatting);
+        profile.LegacySource=source;
         profile.Validate();
         return profile;
+    }
+
+    private static XElement ParseText(string source,string name)
+    {
+        var root=new XElement("collection",new XAttribute("version","1.24"),new XAttribute("name",name));
+        var stack=new Stack<XElement>();stack.Push(root);
+        string? pendingName=null;bool ended=false;int lines=0;
+        XElement ParseRules(string text,string kind,string label)
+        {
+            bool any=text.StartsWith('|');if(any)text=text[1..];
+            int split=text.IndexOf("=>",StringComparison.Ordinal);
+            if(split<0)throw new InvalidDataException("Expected => between legacy conditions and actions.");
+            var node=new XElement(kind,new XAttribute("name",label),new XAttribute("rulesetmode",any?"OR":"AND"));
+            void Add(string part,string tag){
+                if(string.IsNullOrWhiteSpace(part))return;
+                foreach(string raw in part.Trim().Split("> <",StringSplitOptions.None)){
+                    string item=raw.Trim().TrimStart('<').TrimEnd('>');
+                    int dot=item.IndexOf('.'),colon=item.IndexOf(':');
+                    if(dot<=0||colon<=dot+1)throw new InvalidDataException("Invalid legacy "+tag+": "+item);
+                    node.Add(new XElement(tag,new XAttribute("field",item[..dot]),new XAttribute("modifier",item[(dot+1)..colon]),new XAttribute("value",item[(colon+1)..])));
+                }
+            }
+            Add(text[..split],"rule");Add(text[(split+2)..],"action");return node;
+        }
+        using var reader=new StringReader(source);
+        while(reader.ReadLine() is string line){
+            if(++lines>10000)throw new InvalidDataException("Legacy text profile has too many lines.");
+            line=line.Trim();if(line.Length==0)continue;
+            if(line.StartsWith("#@ END_RULES")){if(stack.Count!=1||pendingName!=null)throw new InvalidDataException("Unclosed legacy group or rule.");ended=true;break;}
+            if(line.StartsWith("#@ Invalid Ruleset"))throw new NotSupportedException("Legacy profile includes an invalid ruleset.");
+            if(line.StartsWith("#@ GROUP ")){
+                if(pendingName!=null||stack.Count>=16)throw new InvalidDataException("Invalid legacy group nesting.");
+                var headers=line[3..].Split("@ ",StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Trim()).ToArray();
+                var group=new XElement("group",new XAttribute("name",headers[0][6..].Trim()));
+                foreach(var header in headers.Skip(1)){
+                    if(header.StartsWith("FILTERSANDDEFAULTS "))group.Add(ParseRules(header["FILTERSANDDEFAULTS ".Length..].Trim(),"filtersanddefaults","Group defaults"));
+                    else if(!header.StartsWith("COMMENT "))throw new NotSupportedException("Unknown legacy group header: "+header);
+                }
+                stack.Peek().Add(group);stack.Push(group);continue;
+            }
+            if(line.StartsWith("#@ END_GROUP")){if(stack.Count<=1||pendingName!=null)throw new InvalidDataException("Unexpected group end.");stack.Pop();continue;}
+            if(line.StartsWith("#@ NAME ")){if(pendingName!=null)throw new InvalidDataException("Missing ruleset body.");pendingName=line[8..].Split("@ ",2,StringSplitOptions.None)[0].Trim();continue;}
+            if(line.StartsWith("#"))continue;
+            stack.Peek().Add(ParseRules(line,"ruleset",pendingName??"Imported rule "+lines));pendingName=null;
+        }
+        if(stack.Count!=1||pendingName!=null)throw new InvalidDataException("Unclosed legacy group or rule.");
+        if(!ended&&root.Elements().Count()==0)throw new InvalidDataException("No legacy rules found.");
+        return root;
     }
 
     private static (string Field,string Modifier,string Value) Parameter(XElement e)
