@@ -534,6 +534,12 @@ try
     PageExport.CreateComic(pdf,pdfCbz,new[]{1});
     Check(ComicArchive.ListPages(pdfCbz).Count==1&&ComicArchive.ReadPage(pdfCbz,ComicArchive.ListPages(pdfCbz)[0]).AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}),"Export selected PDF page to CBZ");
 
+    var annotationLayout=new Dictionary<int,PageMetadata>{
+        [0]=new(0,"FrontCover","",false),[3]=new(3,"Story","Spread",true),[6]=new(6,"BackCover","",false)};
+    Check(ReaderLayout.SpreadSize(0,7,true,annotationLayout)==1&&ReaderLayout.SpreadSize(1,7,true,annotationLayout)==2&&ReaderLayout.SpreadSize(3,7,true,annotationLayout)==1,"Cover and annotated spreads stay single");
+    Check(ReaderLayout.Previous(4,7,true,annotationLayout)==3&&ReaderLayout.Previous(3,7,true,annotationLayout)==1,"Reverse navigation respects variable spread sizes");
+    Check(ReaderLayout.CoverIndex(reorderedInfo,2)==1,"Reordered comic cover selected using preserved metadata");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
