@@ -37,6 +37,7 @@ public static class ComicArchive
             throw new InvalidDataException("Archive changed since pages were listed.");
         if (entry.Size < 0 || entry.Size > MaxPage)
             throw new InvalidDataException("Page exceeds configured size limit.");
+        if(archive.IsSolid)return ReadSolidEntry(archive,page.EntryIndex,MaxPage,cancellationToken);
         using var stream = entry.OpenEntryStream();
         return ReadBounded(stream, MaxPage, cancellationToken);
     }
@@ -58,9 +59,35 @@ public static class ComicArchive
         if (matches.Length != 1) throw new InvalidDataException("Multiple root ComicInfo.xml entries.");
         if (matches[0].Size < 0 || matches[0].Size > MaxMetadata)
             throw new InvalidDataException("Metadata exceeds configured size limit.");
-        using var source = matches[0].OpenEntryStream();
-        using var memory = new MemoryStream(ReadBounded(source, MaxMetadata, cancellationToken));
+        byte[] bytes;
+        if(archive.IsSolid){
+            var index=archive.Entries.Select((entry,i)=>(entry,i)).Single(x=>!x.entry.IsDirectory&&string.Equals(x.entry.Key,"ComicInfo.xml",StringComparison.OrdinalIgnoreCase)).i;
+            bytes=ReadSolidEntry(archive,index,MaxMetadata,cancellationToken);
+        }else{
+            using var source=matches[0].OpenEntryStream();
+            bytes=ReadBounded(source,MaxMetadata,cancellationToken);
+        }
+        using var memory = new MemoryStream(bytes);
         return ComicInfoDocument.Read(memory);
+    }
+
+    private static byte[] ReadSolidEntry(IArchive archive,int index,int limit,CancellationToken token)
+    {
+        // Solid archive decoder state depends on earlier entries. Consume them in archive order.
+        byte[] buffer=new byte[128*1024];long total=0;int i=-1;
+        foreach(var entry in archive.Entries){
+            token.ThrowIfCancellationRequested();i++;
+            if(entry.IsDirectory)continue;
+            using var stream=entry.OpenEntryStream();
+            if(i==index)return ReadBounded(stream,limit,token);
+            long size=0;int n;
+            while((n=stream.Read(buffer,0,buffer.Length))>0){
+                token.ThrowIfCancellationRequested();size+=n;total+=n;
+                if(size>entry.Size||total>20L*1024*1024*1024)throw new InvalidDataException("Solid archive prefix exceeds decoding limit.");
+            }
+            if(size!=entry.Size)throw new InvalidDataException("Solid archive entry length mismatch.");
+        }
+        throw new InvalidDataException("Solid archive entry not found.");
     }
 
     private static byte[] ReadBounded(Stream source, int limit, CancellationToken token)
