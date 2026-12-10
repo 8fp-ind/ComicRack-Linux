@@ -28,3 +28,53 @@ jobs:
         run: dotnet build Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release
       - name: Run compatibility smoke tests
         run: dotnet run --project Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release --no-build
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build desktop preview
+        run: dotnet build Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release
+      - name: Publish native Linux x64 preview
+        run: dotnet publish Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release -r linux-x64 --self-contained true -o /tmp/comicrack-publish
+      - name: Install GUI smoke test dependencies
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1
+      - name: Launch desktop window
+        run: timeout 45s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-ui
+      - name: Build development Debian package
+        run: |
+          set -eu
+          mkdir -p /tmp/cr-package/DEBIAN /tmp/cr-package/opt/comicrack-linux /tmp/cr-package/usr/bin /tmp/cr-package/usr/share/applications
+          cp -a /tmp/comicrack-publish/. /tmp/cr-package/opt/comicrack-linux/
+          ln -s /opt/comicrack-linux/ComicRack.Linux /tmp/cr-package/usr/bin/comicrack-linux
+          cat > /tmp/cr-package/DEBIAN/control <<'EOF'
+          Package: comicrack-linux-preview
+          Version: 0.1.0
+          Section: graphics
+          Priority: optional
+          Architecture: amd64
+          Maintainer: ComicRack Linux development
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu76 | libicu77, libssl3t64 | libssl3
+          Description: Experimental native ComicRack Linux desktop
+           Development preview; not feature complete.
+          EOF
+          cat > /tmp/cr-package/usr/share/applications/comicrack-linux.desktop <<'EOF'
+          [Desktop Entry]
+          Name=ComicRack Linux Preview
+          Exec=comicrack-linux
+          Type=Application
+          Categories=Graphics;Viewer;
+          Terminal=false
+          EOF
+          mkdir -p /tmp/cr-artifacts
+          dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
+          tar -czf /tmp/cr-artifacts/comicrack-linux-preview-linux-x64.tar.gz -C /tmp/comicrack-publish .
+      - name: Store development build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: comicrack-linux-preview-x64
+          path: /tmp/cr-artifacts/*
+          retention-days: 7
