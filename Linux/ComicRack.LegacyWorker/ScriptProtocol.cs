@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public sealed record ScriptCommand(string Path,string Method,string Name,string Hook,string Description)
 {
-    public bool Supported=>Hook.Split(',').Select(x=>x.Trim()).Any(x=>x=="Books");
+    public bool Supported=>Hook is "Books" or "Library" or "Editor";
     public override string ToString()=>Name+" — "+Hook+(Supported?"":" [unsupported]");
 }
 public static class PluginCatalog
@@ -24,7 +24,8 @@ public static class PluginCatalog
             if(function.Success){
                 if(fields.TryGetValue("Hook",out var hook)){
                     string method=function.Groups[1].Value;
-                    output.Add(new(path,method,fields.GetValueOrDefault("Name",method),hook,fields.GetValueOrDefault("Description","")));
+                    foreach(string h in hook.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Distinct())
+                        output.Add(new(path,method,fields.GetValueOrDefault("Name",method),h,fields.GetValueOrDefault("Description","")));
                 }
                 fields.Clear();
             }else if(line.Trim().Length>0&&!line.TrimStart().StartsWith('#'))fields.Clear();
@@ -32,5 +33,5 @@ public static class PluginCatalog
         return output;
     }
 }
-public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books);
+public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null);
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books");
