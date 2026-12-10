@@ -1,10 +1,15 @@
 using System.Security.Cryptography;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ComicRack.Linux.Core;
 
-public sealed record OrganizePlan(string Source, string Destination, string? Error);
+public sealed record OrganizePlan(string Source, string Destination, string? Error)
+{
+    public long? SourceLength { get; init; }
+    public DateTime? SourceModifiedUtc { get; init; }
+}
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
 
 /// <summary>Non-destructive organization: copy only; never overwrite a destination or delete a source.</summary>
@@ -27,7 +32,7 @@ public static class LibraryOrganizer
 
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
-    private static readonly Regex Placeholder=new(@"\{([A-Za-z]+)\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    private static readonly Regex Placeholder=new(@"\{([A-Za-z]+)(?:\(([^{}()/\\]+)\)|:(0{1,8}))?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static string BuildRelativePath(LibraryBook book,string template)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
@@ -42,8 +47,22 @@ public static class LibraryOrganizer
                 throw new ArgumentException("Invalid template placeholder.");
             string expanded=Placeholder.Replace(part,m=>{
                 string key=m.Groups[1].Value;
-                if(!Tokens.Contains(key))throw new ArgumentException("Unknown template field: "+key);
-                return Component(key=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(key),"Unknown "+key.ToLowerInvariant());
+                string? value;
+                if(key=="Custom"&&m.Groups[2].Success)
+                    value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[2].Value.Trim());
+                else {
+                    if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[2].Success)
+                        throw new ArgumentException("Unknown template field: "+key);
+                    value=key=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(key);
+                }
+                if(m.Groups[3].Success){
+                    if(key is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
+                        throw new ArgumentException("Numeric padding is not supported for "+key);
+                    // Preserve non-integer issue identifiers such as 1.5 or 12A.
+                    if(long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out long number))
+                        value=number.ToString(m.Groups[3].Value,CultureInfo.InvariantCulture);
+                }
+                return Component(value,"Unknown "+key.ToLowerInvariant());
             });
             return Component(expanded,"Unknown");
         }
@@ -76,7 +95,13 @@ public static class LibraryOrganizer
             else if(Path.GetFullPath(book.Path)==destination)error="Already organized";
             else if(File.Exists(destination)||Directory.Exists(destination)||new FileInfo(destination).LinkTarget!=null||!reserved.Add(destination))error="Destination collision";
             else try{RejectLinkedParents(destination);}catch(IOException ex){error=ex.Message;}
-            return new OrganizePlan(book.Path,destination,error);
+            if(error!=null)return new OrganizePlan(book.Path,destination,error);
+            try{
+                var source=new FileInfo(book.Path);
+                return new OrganizePlan(book.Path,destination,null){SourceLength=source.Length,SourceModifiedUtc=source.LastWriteTimeUtc};
+            }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){
+                return new OrganizePlan(book.Path,destination,ex.Message);
+            }
         }).ToArray();
     }
 
@@ -91,6 +116,7 @@ public static class LibraryOrganizer
             throw new InvalidOperationException("Destination is already registered.");
         RejectLinkedParents(destination);
         if(!File.Exists(source)||!File.Exists(destination))throw new IOException("Source or destination is missing.");
+        if(new FileInfo(destination).LinkTarget!=null)throw new IOException("Destination is a symbolic link.");
         using var a=File.OpenRead(source);using var b=File.OpenRead(destination);
         if(a.Length!=b.Length||!SHA256.HashData(a).AsSpan().SequenceEqual(SHA256.HashData(b)))
             throw new IOException("Destination differs from original; relink refused.");
@@ -118,20 +144,47 @@ public static class LibraryOrganizer
                         RejectLinkedParents(item.Destination);
                         Directory.CreateDirectory(Path.GetDirectoryName(item.Destination)!);
                         RejectLinkedParents(item.Destination);
-                        if(new FileInfo(item.Destination).LinkTarget!=null)throw new IOException("Destination is a symbolic link.");
+                        if(File.Exists(item.Destination)||Directory.Exists(item.Destination)||new FileInfo(item.Destination).LinkTarget!=null)
+                            throw new IOException("Destination already exists.");
+                        var source=new FileInfo(item.Source);
+                        long length=source.Length;
+                        DateTime modified=source.LastWriteTimeUtc;
+                        if((item.SourceLength.HasValue&&item.SourceLength.Value!=length)||
+                           (item.SourceModifiedUtc.HasValue&&item.SourceModifiedUtc.Value!=modified))
+                            throw new IOException("Source changed after preview; create a new plan.");
+                        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                        long copied=0;
+                        byte[] buffer=new byte[128*1024];
                         using (var input = File.OpenRead(item.Source))
                         using (var output = new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                         {
-                            byte[] buffer = new byte[128*1024];
                             int count;
                             while ((count = input.Read(buffer,0,buffer.Length)) != 0)
                             {
                                 token.ThrowIfCancellationRequested();
+                                copied+=count;
+                                if(copied>length)throw new IOException("Source grew during copy.");
+                                hash.AppendData(buffer,0,count);
                                 output.Write(buffer,0,count);
                             }
                             output.Flush(true);
                         }
+                        byte[] expected=hash.GetHashAndReset();
+                        using(var verification=File.OpenRead(temporary)){
+                            int count;
+                            while((count=verification.Read(buffer,0,buffer.Length))!=0){
+                                token.ThrowIfCancellationRequested();
+                                hash.AppendData(buffer,0,count);
+                            }
+                            if(verification.Length!=length||!expected.AsSpan().SequenceEqual(hash.GetHashAndReset()))
+                                throw new IOException("Copied bytes failed SHA-256 verification.");
+                        }
+                        source.Refresh();
+                        if(copied!=length||!source.Exists||source.Length!=length||source.LastWriteTimeUtc!=modified)
+                            throw new IOException("Source changed during copy; create a new plan.");
+                        File.SetLastWriteTimeUtc(temporary,modified);
                         token.ThrowIfCancellationRequested();
+                        RejectLinkedParents(item.Destination);
                         File.Move(temporary,item.Destination,overwrite:false);
                         result = new(item,true,null);
                     }

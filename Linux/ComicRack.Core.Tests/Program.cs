@@ -216,6 +216,19 @@ try
     Check(plans.Count==1 && plans[0].Error==null && plans[0].Destination.StartsWith(organizedRoot+"/"),"Organizer plans destination");
     var copyResult=await LibraryOrganizer.CopyAsync(plans);
     Check(copyResult.Single().Success && File.Exists(first) && File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Organizer copies intact and preserves original");
+    Check(File.GetLastWriteTimeUtc(plans[0].Destination)==File.GetLastWriteTimeUtc(first),"Organizer preserves last-write timestamp");
+    string changedSource=Path.Combine(directory,"organizer-changed.cbz");
+    File.Copy(first,changedSource);
+    var changedBook=new LibraryBook{Path=changedSource,Series="Changed",Number="7"};
+    changedBook.ApplyFields(new Dictionary<string,string?>{{CustomMetadata.Field,CustomMetadata.Set(null,"Shelf","Top")}},true);
+    Check(LibraryOrganizer.BuildRelativePath(changedBook,"{Custom(Shelf)}/{Series}/{Number:000}")==
+        Path.Combine("Top","Changed","007.cbz"),"Organizer custom metadata and numeric padding");
+    changedBook.Number="7A";
+    Check(LibraryOrganizer.BuildRelativePath(changedBook,"{Number:000}")=="7A.cbz","Organizer preserves alphanumeric issue identifiers");
+    var changedPlan=LibraryOrganizer.Plan(new[]{changedBook},Path.Combine(directory,"organizer-stale")).Single();
+    File.AppendAllText(changedSource,"changed after preview");
+    var staleResult=(await LibraryOrganizer.CopyAsync(new[]{changedPlan})).Single();
+    Check(!staleResult.Success&&!File.Exists(changedPlan.Destination)&&File.Exists(changedSource),"Organizer rejects changed source without publishing partial copy");
     var duplicate = await LibraryOrganizer.FindExactDuplicatesAsync(new[] { editable.Books[0],new LibraryBook { Path=plans[0].Destination },new LibraryBook { Path=second } });
     Check(duplicate.Count==1 && duplicate[0].Count==2,"Exact duplicate detection by hash");
     var noOverwrite=await LibraryOrganizer.CopyAsync(plans);
