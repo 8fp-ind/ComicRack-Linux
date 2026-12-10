@@ -69,54 +69,16 @@ public static class LegacyDataManagerImport
             throw new NotSupportedException("Unsupported legacy field or parameter: "+field);
         return(field,modifier,value);
     }
-    private static string Literal(string value)
-    {
-        if(Regex.IsMatch(value,@"\{[^},]{3,}?\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))
-            throw new NotSupportedException("Dynamic field references are not supported in this legacy operation.");
-        return value;
-    }
     private static ComicRule Condition(XElement e)
     {
-        var (field,modifier,value)=Parameter(e);value=Literal(value);
-        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
-        string op=modifier switch{
-            "Is" or "Not" when !multi=>numeric?"Numeric equals":"Equals",
-            "Contains" or "NotContains" when !multi=>"Contains",
-            "StartsWith" or "NotStartsWith" when !multi=>"Starts with",
-            "Greater" when numeric=>"Greater than",
-            "Less" when numeric=>"Less than",
-            "Range" or "NotRange" when numeric=>"Between",
-            "RegEx" or "NotRegEx" when !multi&&!numeric=>"Regex",
-            _=>throw new NotSupportedException("Unsupported legacy condition: "+field+"."+modifier)
-        };
-        var rule=new ComicRule{Field=field,Operator=op,Value=value,Negate=modifier.StartsWith("Not",StringComparison.Ordinal)};
-        if(op=="Between"){
-            var range=value.Split("||",StringSplitOptions.None);
-            if(range.Length!=2)throw new InvalidDataException("Invalid legacy range.");
-            rule.Value=range[0];rule.Value2=range[1];
-        }
-        if(op=="Regex")rule.Value="(?s)"+value;
+        var (field,modifier,value)=Parameter(e);
+        var rule=new ComicRule{Field=field,Value=value,LegacyModifier=modifier};
         rule.Validate();return rule;
     }
     private static MetadataAction Action(XElement e)
     {
-        var (field,modifier,value)=Parameter(e);bool multi=Multi.Contains(field),numeric=Numeric.Contains(field);
-        var action=new MetadataAction{Field=field,Value=value};
-        if(modifier=="SetValue"){
-            var match=Regex.Match(value,@"^\{([A-Za-z][A-Za-z0-9]*)\}$");
-            if(match.Success&&MetadataFields.All.Contains(match.Groups[1].Value)&&!multi&&!numeric){
-                action.Operation="Copy field";action.Value=match.Groups[1].Value;
-            }else{
-                action.Operation="Set";action.Value=Literal(value);
-                if(multi)throw new NotSupportedException("Legacy list normalization settings need migration.");
-            }
-        }else if(modifier=="Add"&&!multi&&!numeric){
-            action.Operation="Concatenate";action.Value=string.Concat(Literal(value).Split("||",StringSplitOptions.None));
-        }else if(modifier=="RegexReplace"&&!multi&&!numeric){
-            var pieces=Literal(value).Split("||",2,StringSplitOptions.None);
-            if(pieces.Length!=2)throw new InvalidDataException("Invalid legacy regex replacement.");
-            action.Operation="Legacy regex replace";action.Value=pieces[0];action.Replacement=pieces[1];
-        }else throw new NotSupportedException("Unsupported legacy action: "+field+"."+modifier+" (profile not imported).");
+        var (field,modifier,value)=Parameter(e);
+        var action=new MetadataAction{Field=field,Value=value,LegacyModifier=modifier};
         action.Validate();return action;
     }
 }
