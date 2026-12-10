@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Media;
@@ -13,6 +14,12 @@ public sealed class MainWindow : Window
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBox search = new() { Watermark = "Search series, title, publisher, issue…" };
     private readonly ComboBox savedLists = new();
+    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path" }, SelectedIndex = 0 };
+    private readonly ComboBox seriesFilter = new();
+    private readonly ComboBox publisherFilter = new();
+    private readonly Image cover = new() { Height = 240, Stretch = Stretch.Uniform };
+    private CancellationTokenSource? coverRequest;
+    private bool rebuildingFacets;
     private readonly ComboBox filter = new() { ItemsSource = new[] { "All", "Unread", "Read", "Errors" }, SelectedIndex = 0 };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock details = new() { TextWrapping = TextWrapping.Wrap };
@@ -59,9 +66,27 @@ public sealed class MainWindow : Window
         savedLists.SelectionChanged += (_, _) => Refresh();
         sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
         sidebar.Children.Add(details);
+        sidebar.Children.Add(cover);
         var center = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
-        center.Children.Add(sidebar);
-        Grid.SetColumn(list, 1); center.Children.Add(list);
+        center.Children.Add(new ScrollViewer { Content = sidebar });
+        var browser = new DockPanel();
+        var facets = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
+        seriesFilter.PlaceholderText = "All series"; publisherFilter.PlaceholderText = "All publishers";
+        facets.Children.Add(seriesFilter);
+        Grid.SetColumn(publisherFilter,1); facets.Children.Add(publisherFilter);
+        Grid.SetColumn(sort,2); facets.Children.Add(sort);
+        DockPanel.SetDock(facets,Dock.Top); browser.Children.Add(facets);
+        var headers = MakeRow("Series", "Issue", "Volume", "Title", "Year", "Publisher", "Status", true);
+        DockPanel.SetDock(headers,Dock.Top); browser.Children.Add(headers);
+        list.ItemTemplate = new FuncDataTemplate<LibraryBook>((book,_) =>
+            MakeRow(book.Series,book.Number,book.Volume,book.Title,book.Year,book.Publisher,
+                book.ScanError != null ? "Error" : book.Read ? "Read" : "Unread",false));
+        browser.Children.Add(list);
+        Grid.SetColumn(browser,1); center.Children.Add(browser);
+        seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
+        publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
+        sort.SelectionChanged += (_,_) => Refresh();
+        Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); };
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
         DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
@@ -71,7 +96,38 @@ public sealed class MainWindow : Window
         filter.SelectionChanged += (_, _) => Refresh();
         list.SelectionChanged += (_, _) => ShowDetails();
         list.DoubleTapped += async (_, _) => await Guard(Read);
-        Refresh();
+        RebuildFacets(); Refresh();
+    }
+
+    private static Grid MakeRow(string series,string issue,string volume,string title,string year,string publisher,string state,bool header)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,65,65,2*,65,1.4*,75"), Margin = new Thickness(4,3) };
+        string[] values = [series,issue,volume,title,year,publisher,state];
+        for (int i=0;i<values.Length;i++)
+        {
+            var text = new TextBlock { Text = values[i], TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(4,2), FontWeight = header ? FontWeight.SemiBold : FontWeight.Normal };
+            Grid.SetColumn(text,i); row.Children.Add(text);
+        }
+        return row;
+    }
+
+    private void RebuildFacets()
+    {
+        rebuildingFacets = true;
+        try
+        {
+            void Populate(ComboBox box, IEnumerable<string> values, string all)
+            {
+                string? current = box.SelectedItem as string;
+                var options = new[] { all }.Concat(values.Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x=>x,StringComparer.OrdinalIgnoreCase)).ToArray();
+                box.ItemsSource = options; box.SelectedItem = options.Contains(current) ? current : all;
+            }
+            Populate(seriesFilter,library.Books.Select(x=>x.Series),"All series");
+            Populate(publisherFilter,library.Books.Select(x=>x.Publisher),"All publishers");
+        }
+        finally { rebuildingFacets = false; }
     }
 
     private Button ActionButton(string label, Func<Task> action)
@@ -95,7 +151,23 @@ public sealed class MainWindow : Window
             var allowed = items.Select(x => x.Id).ToHashSet();
             items = selected.Resolve(library.Books).Where(x => allowed.Contains(x.Id));
         }
-        list.ItemsSource = items.ToArray();
+        if (seriesFilter.SelectedIndex > 0 && seriesFilter.SelectedItem is string series)
+            items = items.Where(x=>x.Series.Equals(series,StringComparison.OrdinalIgnoreCase));
+        if (publisherFilter.SelectedIndex > 0 && publisherFilter.SelectedItem is string publisher)
+            items = items.Where(x=>x.Publisher.Equals(publisher,StringComparison.OrdinalIgnoreCase));
+        if (savedLists.SelectedItem is not SavedComicList { Smart: false })
+            items = sort.SelectedIndex switch {
+                1 => items.OrderBy(x=>x.Publisher,StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
+                2 => items.OrderBy(x=>x.Year).ThenBy(x=>x.Series),
+                3 => items.OrderBy(x=>x.Title,StringComparer.OrdinalIgnoreCase),
+                4 => items.OrderBy(x=>x.Path,StringComparer.Ordinal),
+                _ => items
+            };
+        var selectedIds = Selected().Select(x=>x.Id).ToHashSet();
+        var displayed = items.ToArray();
+        list.ItemsSource = displayed;
+        if (selectedIds.Count > 0 && list.SelectedItems != null)
+            foreach (var item in displayed.Where(x=>selectedIds.Contains(x.Id))) list.SelectedItems.Add(item);
         if (!loadFailed && active == null) status.Text = $"{library.Books.Count:N0} comics in library";
         ShowDetails();
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
@@ -112,13 +184,37 @@ public sealed class MainWindow : Window
         details.Text = selected.Length == 1 ? selected[0].ToString() + "\n\n" + selected[0].Path +
             (selected[0].ScanError == null ? "" : "\n\n" + selected[0].ScanError) :
             $"{selected.Length} selected";
+        _ = ShowCover(selected.Length == 1 ? selected[0] : null);
     }
+    private async Task ShowCover(LibraryBook? book)
+    {
+        coverRequest?.Cancel();
+        var old = cover.Source as IDisposable; cover.Source = null; old?.Dispose();
+        if (book == null) return;
+        var request = new CancellationTokenSource();
+        coverRequest = request;
+        try
+        {
+            byte[]? bytes = await Task.Run(() => {
+                request.Token.ThrowIfCancellationRequested();
+                var pages = ComicArchive.ListPages(book.Path);
+                if (pages.Count == 0) return null;
+                return ComicArchive.ReadPage(book.Path,pages[0],request.Token);
+            },request.Token);
+            if (request.IsCancellationRequested || bytes == null || !IsVisible) return;
+            using var stream = new MemoryStream(bytes);
+            cover.Source = Bitmap.DecodeToWidth(stream, 260);
+        }
+        catch (Exception) { /* Missing or undecodable covers do not block browsing. */ }
+        finally { if (ReferenceEquals(coverRequest,request)) coverRequest = null; request.Dispose(); }
+    }
+
     private void RequireWritable()
     {
         if (loadFailed) throw new InvalidOperationException("Library could not be loaded; refusing to overwrite it.");
         if (active != null) throw new InvalidOperationException("Another library operation is running.");
     }
-    private void Save() => library.Save(libraryPath);
+    private void Save() { library.Save(libraryPath); RebuildFacets(); }
     private async Task<string?> PickXml(string title, string[] patterns)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
@@ -281,41 +377,55 @@ public sealed class MainWindow : Window
         RequireWritable();
         var books = Selected();
         if (books.Length == 0) throw new InvalidOperationException("Select one or more comics first.");
-        var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 560, Height = 520, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
-        form.Children.Add(new TextBlock { Text = "Check fields to change. Unchecked fields remain untouched. Only ZIP-based comics are writable in this preview.", TextWrapping = TextWrapping.Wrap });
+        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats; embedded edits currently require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
+        var local = new CheckBox { Content = "Save in library only (do not change comic files)" };
+        form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
-        foreach (string key in new[] { "Series", "Number", "Title", "Year", "Publisher", "Writer", "Penciller", "Genre", "Tags", "Summary" })
+        foreach (string key in MetadataFields.All)
         {
-            var check = new CheckBox { Content = key, MinWidth = 100 };
-            string value = books.Length == 1 ? key switch { "Series" => books[0].Series, "Number" => books[0].Number, "Title" => books[0].Title, "Year" => books[0].Year, "Publisher" => books[0].Publisher, _ => "" } : "";
-            var input = new TextBox { Text = value, Watermark = "New value" };
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*") };
+            var check = new CheckBox { Content = key, MinWidth = 160 };
+            var values = books.Select(x=>x.Field(key)).Distinct().Take(2).ToArray();
+            string? value = values.Length == 1 ? values[0] : "";
+            var input = new TextBox { Text = value ?? "", Watermark = values.Length > 1 ? "(multiple values)" : "New value",
+                AcceptsReturn = key is "Summary" or "Notes" or "Review", TextWrapping = TextWrapping.Wrap };
+            if (input.AcceptsReturn) input.MinHeight = 75;
+            input.TextChanged += (_,_) => { if ((input.Text ?? "") != (value ?? "")) check.IsChecked = true; };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("175,*") };
             row.Children.Add(check); Grid.SetColumn(input, 1); row.Children.Add(input);
             form.Children.Add(row); fields[key] = (check,input);
         }
-        var apply = new Button { Content = "Apply with backups" };
+        var apply = new Button { Content = "Apply selected fields" };
         apply.Click += (_, _) => dialog.Close(true);
-        form.Children.Add(apply);
-        dialog.Content = new ScrollViewer { Content = form };
+        var dock = new DockPanel { Margin = new Thickness(8) };
+        DockPanel.SetDock(apply,Dock.Bottom); dock.Children.Add(apply);
+        dock.Children.Add(new ScrollViewer { Content = form }); dialog.Content = dock;
         if (!await dialog.ShowDialog<bool>(this)) return;
-        var patch = fields.Where(x => x.Value.Enabled.IsChecked == true).ToDictionary(x => x.Key, x => (string?)x.Value.Value.Text ?? "");
+        var patch = MetadataFields.Validate(fields.Where(x => x.Value.Enabled.IsChecked == true).ToDictionary(x => x.Key, x => (string?)x.Value.Value.Text ?? ""));
         if (patch.Count == 0) return;
         RequireWritable();
+        if (local.IsChecked == true)
+        {
+            foreach (var book in books) book.ApplyFields(patch,local:true);
+            Save(); Refresh(); status.Text = $"Saved library metadata for {books.Length} comics; no files changed.";
+            return;
+        }
         active = new CancellationTokenSource();
         var results = new List<MetadataEditResult>();
-        var successful = new List<LibraryBook>();
         try
         {
             var edits = await ZipMetadataWriter.EditBatchAsync(books.Select(x => x.Path), patch, true,
                 new Progress<MetadataEditResult>(r => status.Text = (r.Success ? "Saved " : "Failed ") + Path.GetFileName(r.Path)), active.Token);
             results.AddRange(edits);
+            var savedPaths = results.Where(x=>x.Success).Select(x=>x.Path).ToHashSet(StringComparer.Ordinal);
+            foreach (var book in books.Where(x=>savedPaths.Contains(x.Path)))
+                foreach (string field in patch.Keys) book.LocalOverrides.Remove(field);
         }
         finally
         {
-            // Re-read selected files even after cancellation: some edits may have completed.
-            successful = await Task.Run(() => books.Select(x => LocalLibrary.Inspect(x.Path)).ToList());
-            library.Merge(successful); Save(); active.Dispose(); active = null; Refresh();
+            try { library.Merge(await Task.Run(() => books.Select(x => LocalLibrary.Inspect(x.Path)).ToList())); Save(); }
+            finally { active.Dispose(); active = null; Refresh(); }
         }
         status.Text = $"{results.Count(x => x.Success)} saved; {results.Count(x => !x.Success)} failed. " +
             string.Join(" | ", results.Where(x => !x.Success).Take(3).Select(x => Path.GetFileName(x.Path) + ": " + x.Error));
