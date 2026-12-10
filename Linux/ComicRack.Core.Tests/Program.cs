@@ -313,6 +313,34 @@ try
     Check(stacks.Count==3 && stacks[0].Books.Count==2 && stacks[0].Cover.Number=="2","Stack by series, volume and publisher; use earliest issue");
     Check(BrowserGroups.Create(stackBooks,false).Count==4,"Individual cover browser preserves all issues");
 
+    var managed=new LibraryBook{Series="Batman",Publisher="DC Comics",Number="1"};
+    managed.ApplyFields(new Dictionary<string,string?> {["Tags"]="Action, Classic",["Writer"]="  Writer  "},local:true);
+    var skipped=new LibraryBook{Series="Spider-Man",Publisher="Marvel"};
+    var preset=new DataRuleSet{Name="Normalize DC",Conditions=new(){new ComicRule{Field="Publisher",Operator="Contains",Value="DC"}},Actions=new(){
+        new MetadataAction{Field="Publisher",Operation="Replace text",Value=" Comics",Replacement=""},
+        new MetadataAction{Field="Tags",Operation="Append",Value="classic, Superhero"},
+        new MetadataAction{Field="Writer",Operation="Trim"},
+        new MetadataAction{Field="SeriesGroup",Operation="Copy field",Value="Publisher"},
+        new MetadataAction{Field="Title",Operation="Set if empty",Value="Untitled"}
+    }};
+    var plansData=DataManager.Preview(new[]{managed,skipped},preset);
+    Check(plansData.Count==1&&plansData[0].Changes.Count==5&&managed.Publisher=="DC Comics","Data Manager preview matches conditions without mutation");
+    DataManager.ApplyLocal(managed,plansData[0]);
+    Check(managed.Publisher=="DC"&&managed.Field("SeriesGroup")=="DC"&&managed.Field("Tags")=="Action, Classic, Superhero"&&managed.Field("Writer")=="Writer","Ordered data actions and duplicate-free append");
+    var dataLibrary=new LocalLibrary{Books=new(){managed,skipped},DataRules=new(){preset},LastDataEdits=plansData.ToList()};
+    dataLibrary.Save(libraryFile);dataLibrary=LocalLibrary.Load(libraryFile);
+    Check(dataLibrary.DataRules.Single().Name=="Normalize DC"&&dataLibrary.LastDataEdits.Count==1,"Persist presets and undo journal");
+    managed=dataLibrary.Books[0];
+    DataManager.UndoLocal(managed,dataLibrary.LastDataEdits[0]);
+    Check(managed.Publisher=="DC Comics"&&managed.Field("Writer")=="  Writer  "&&managed.LocalOverrides.ContainsKey("Writer")&&!managed.LocalOverrides.ContainsKey("Publisher"),"Undo restores prior values and override state");
+    var stale=DataManager.Preview(new[]{managed},preset).Single();
+    managed.ApplyFields(new Dictionary<string,string?>{["Publisher"]="DC New"},true);
+    bool staleBlocked=false;
+    try{DataManager.ApplyLocal(managed,stale);}catch(InvalidOperationException){staleBlocked=true;}
+    Check(staleBlocked&&managed.Publisher=="DC New","Stale preview cannot overwrite later edits");
+    var invalidSet=new DataRuleSet{Name="Bad transform",Actions=new(){new MetadataAction{Field="Year",Operation="Copy field",Value="Series"}}};
+    Check(DataManager.Preview(new[]{managed},invalidSet).Single().Error!=null,"Invalid transformed values reported without edits");
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
