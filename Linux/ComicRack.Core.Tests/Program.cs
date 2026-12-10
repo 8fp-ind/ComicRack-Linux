@@ -916,6 +916,23 @@ try
     DataManager.UndoLocal(namedCustomBook,namedCustomPlans[0]);
     Check(CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Status")=="Reviewed"&&CustomMetadata.Get(namedCustomBook.Field(CustomMetadata.Field),"Note")==null,"Undo named custom rule changes");
 
+    string arithmeticProfile=Path.Combine(directory,"arithmetic-profile.dat");
+    File.WriteAllText(arithmeticProfile,"""
+        <collection version="2"><ruleset name="Capture and calculate" rulesetmode="AND">
+          <action field="Title" modifier="RegExVarReplace" value="^(?&lt;Series&gt;.+) #(?&lt;Number&gt;[0-9]+)$"/>
+          <action field="Number" modifier="Calc" value="({Number}+2)*3"/>
+          <action field="Year" modifier="Calc" value="{Year}+1"/>
+        </ruleset></collection>
+        """);
+    var arithmeticBook=new LibraryBook{Path="/fixture/arithmetic.cbz",Title="Batman #4",Series="Original",Year="2020"};
+    var arithmeticPlan=DataManager.Preview(new[]{arithmeticBook},LegacyDataManagerImport.Import(arithmeticProfile));
+    Check(arithmeticPlan.Count==1&&arithmeticPlan[0].Error==null,"Legacy named captures and arithmetic preview");
+    DataManager.ApplyLocal(arithmeticBook,arithmeticPlan[0]);
+    Check(arithmeticBook.Series=="Batman"&&arithmeticBook.Number=="18"&&arithmeticBook.Year=="2021","Named capture changes visible to following arithmetic actions");
+    Check(LegacyArithmetic.Evaluate("2 + 3 * (4 - 1)") == 11 && LegacyArithmetic.Evaluate("5.5 % 2") == 1.5m,"Arithmetic precedence and decimal remainder");
+    bool unsafeCalculation=false;try{LegacyArithmetic.Evaluate("__import__('os')");}catch(ArgumentException){unsafeCalculation=true;}
+    Check(unsafeCalculation,"Calculation never evaluates arbitrary Python");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
