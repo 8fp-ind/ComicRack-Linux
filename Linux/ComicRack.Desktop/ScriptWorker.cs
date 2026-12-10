@@ -24,6 +24,10 @@ internal static class ScriptWorker
     {
         var result=await Run<string>(request,token);return result.Count==1&&result[0].Length<=1024*1024?result[0]:throw new InvalidDataException("Invalid plugin HTML result.");
     }
+    public static async Task<IReadOnlyList<PluginPanelRow>> RunPanelAsync(ScriptInput request,CancellationToken token=default)
+        =>PluginVisuals.ValidatePanel(await Run<PluginPanelRow>(request,token));
+    public static async Task<IReadOnlyList<PluginOverlayResult>> RunOverlayAsync(ScriptInput request,CancellationToken token=default)
+        =>PluginVisuals.ValidateOverlay(request,await Run<PluginOverlayResult>(request,token));
     private static async Task<IReadOnlyList<T>> Run<T>(ScriptInput request,CancellationToken token)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
