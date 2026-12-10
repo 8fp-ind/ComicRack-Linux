@@ -810,6 +810,18 @@ try
     bool existingCsvBlocked=false;try{BundledScriptActions.ExportCsv(csv,fileless);}catch(IOException){existingCsvBlocked=true;}
     Check(existingCsvBlocked&&File.ReadAllText(csv)==csvText,"CSV export never overwrites existing file");
 
+    var graphicalPanel=new[]{new PluginPanelRow("Heading","","Test"),new PluginPanelRow("Link","More","https://example.com/")};
+    Check(PluginVisuals.ValidatePanel(graphicalPanel).Count==2,"Native graphical panel validation");
+    bool linkBlocked=false;try{PluginVisuals.ValidatePanel(new[]{new PluginPanelRow("Link","Bad","file:///etc/passwd")});}catch(InvalidDataException){linkBlocked=true;}
+    Check(linkBlocked,"Reject non-web graphical panel links");
+    var visualRequest=ScriptPlans.Snapshot(new ScriptCommand("/fixture/overlay.py","draw","Overlay","DrawThumbnailOverlay",""),new[]{recoveryBook});
+    var visualRows=new[]{new PluginOverlayResult(recoveryBook.Id,new(){new("FillRectangle",0,0,10,10,"#FF0000")})};
+    Check(PluginVisuals.ValidateOverlay(visualRequest,visualRows).Count==1,"Native overlay command validation");
+    bool outOfBounds=false;try{PluginVisuals.ValidateOverlay(visualRequest,new[]{new PluginOverlayResult(recoveryBook.Id,new(){new("FillRectangle",150,0,20,20,"#FF0000")})});}catch(InvalidDataException){outOfBounds=true;}
+    Check(outOfBounds,"Reject out-of-bounds graphical overlay");
+    bool foreignOverlay=false;try{PluginVisuals.ValidateOverlay(visualRequest,new[]{new PluginOverlayResult(Guid.NewGuid(),new())});}catch(InvalidDataException){foreignOverlay=true;}
+    Check(foreignOverlay,"Reject unknown overlay book identity");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
