@@ -596,6 +596,12 @@ try
     string pluginRoot=Path.Combine(directory,"installed-plugins");
     var installed=PluginPackages.Install(packagePath,pluginRoot);
     Check(installed.Name=="Fixture Plugin"&&installed.Commands.Single().Supported&&PluginPackages.List(pluginRoot).Count==1,"Install and discover annotated .crplugin package");
+    PluginPackages.SetEnabled(pluginRoot,installed,false);
+    Check(PluginPackages.List(pluginRoot).Count==0&&PluginPackages.List(pluginRoot,true).Single().Enabled==false,"Disabled plugin excluded from runnable list");
+    var disabled=PluginPackages.List(pluginRoot,true).Single();
+    Check(File.Exists(Path.Combine(disabled.Folder,"scripts","metadata.py")),"Disabling preserves plugin files");
+    PluginPackages.SetEnabled(pluginRoot,disabled,true);
+    Check(PluginPackages.List(pluginRoot).Single().Enabled&&PluginPackages.List(pluginRoot).Single().Commands.Single().Supported,"Re-enable plugin and rediscover supported command");
     string unsafePlugin=Path.Combine(directory,"unsafe.crplugin");
     using(var package=ZipFile.Open(unsafePlugin,ZipArchiveMode.Create))
     using(var writer=new StreamWriter(package.CreateEntry("../escape.py").Open()))writer.Write("not executed");
