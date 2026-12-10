@@ -1149,6 +1149,24 @@ internal sealed class ReaderWindow : Window
             if(!busy)lifetime.Dispose();
         };
     }
+    internal async Task SmokeCheck()
+    {
+        // Opened triggers an asynchronous initial render; wait for that operation to finish.
+        for(int i=0;i<200&&busy;i++)await Task.Delay(20);
+        if(renderedPage!=0||image.Source==null)throw new InvalidOperationException("Initial reader page failed.");
+        doublePage.IsChecked=true;
+        for(int i=0;i<200&&busy;i++)await Task.Delay(20);
+        if(second.Source!=null)throw new InvalidOperationException("Front cover incorrectly paired.");
+        await Navigate(1);
+        if(renderedPage!=1||second.Source==null)throw new InvalidOperationException("Two-page reader spread failed.");
+        rtl.IsChecked=true;
+        if(Grid.GetColumn(image)!=1)throw new InvalidOperationException("Right-to-left layout failed.");
+        zoom.SelectedIndex=2;
+        if(image.Width<=0)throw new InvalidOperationException("Reader zoom failed.");
+        await Navigate(PreviousPage);
+        if(renderedPage!=0||second.Source!=null||book.LastPage!=0)throw new InvalidOperationException("Previous spread navigation failed.");
+        Console.WriteLine("Reader image rendering, two-page layout, RTL, zoom and navigation passed.");
+    }
     private int Step=>ReaderLayout.SpreadSize(page,pages.Count,doublePage.IsChecked==true,annotations);
     private int PreviousPage=>ReaderLayout.Previous(page,pages.Count,doublePage.IsChecked==true,annotations);
     private void RefreshBookmarks()
