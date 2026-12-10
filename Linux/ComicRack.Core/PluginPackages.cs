@@ -41,7 +41,7 @@ public static class PluginPackages
                 if(size!=entry.Length)throw new InvalidDataException("Plugin entry size mismatch.");
             }
             var installed=Read(staging);
-            if(installed.Commands.Count==0)throw new InvalidDataException("No annotated Python commands found. This package may need unsupported APIs.");
+            if(installed.Commands.Count==0)throw new InvalidDataException("No annotated Python commands or C# source markers found. This package may need unsupported APIs.");
             Directory.Move(staging,target);
             return Read(target);
         }finally{if(Directory.Exists(staging))Directory.Delete(staging,true);}
@@ -55,7 +55,8 @@ public static class PluginPackages
             foreach(string line in File.ReadLines(manifests[0])){
                 var pair=line.Split('=',2);if(pair.Length==2&&pair[0].Trim().Equals("Name",StringComparison.OrdinalIgnoreCase)){name=pair[1].Trim();break;}
             }
-        var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover).ToArray();
+        var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover)
+            .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).Select(p=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),"Books","Candidate original-style C# source plugin; compilation and API checks occur only on explicit execution."))).ToArray();
         return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
     }
     public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
