@@ -21,6 +21,19 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if(desktop.Args?.Contains("--smoke-data-manager")==true)
+            {
+                var library=new LocalLibrary{Books=new(){new LibraryBook{Series="Fixture",Publisher="Original"}}};
+                var manager=new DataManagerWindow(library,library.Books,()=>{});
+                desktop.MainWindow=manager;
+                manager.Opened+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
+                    int exit=0;
+                    try{await manager.SmokeCheck();}
+                    catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}
+                    finally{desktop.Shutdown(exit);}
+                });
+                base.OnFrameworkInitializationCompleted();return;
+            }
             if(desktop.Args?.Contains("--smoke-covers")==true)
             {
                 string temporary=Directory.CreateTempSubdirectory("comicrack-cover-smoke-").FullName;
