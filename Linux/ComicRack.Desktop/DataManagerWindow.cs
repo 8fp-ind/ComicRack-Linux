@@ -157,11 +157,13 @@ internal sealed class DataManagerWindow : Window
         var b=new TextBox{Text=rule.Value2,Watermark="Upper bound"};
         var not=new CheckBox{Content="Not",IsChecked=rule.Negate};
         var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
-        var row=MakeRow(field,op,a,b,not,cs);
+        var custom=new TextBox{Text=rule.CustomValueName,Watermark="Custom field name",IsVisible=rule.Field=="CustomValue"};
+        var row=MakeRow(field,op,a,b,custom,not,cs);
+        field.SelectionChanged+=(_,_)=>custom.IsVisible=(string?)field.SelectedItem=="CustomValue";custom.TextChanged+=(_,_)=>Invalidate();
         field.SelectionChanged+=(_,_)=>Invalidate();op.SelectionChanged+=(_,_)=>Invalidate();
         a.TextChanged+=(_,_)=>Invalidate();b.TextChanged+=(_,_)=>Invalidate();
         not.IsCheckedChanged+=(_,_)=>Invalidate();cs.IsCheckedChanged+=(_,_)=>Invalidate();
-        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=a.Text??"",Value2=b.Text??"",Negate=not.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=a.Text??"",Value2=b.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,Negate=not.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
     private void AddAction(MetadataAction action)
     {
