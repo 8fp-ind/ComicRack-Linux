@@ -910,7 +910,7 @@ public sealed class MainWindow : Window
     private async Task SyncMetadata()
     {
         RequireWritable();
-        var selected=Selected().Where(b=>b.LocalOverrides.Count>0).ToArray();
+        var selected=Selected().Where(b=>b.LocalOverrides.Keys.Any(MetadataFields.IsArchiveField)).ToArray();
         if(selected.Length==0)throw new InvalidOperationException("Select comics with library-only metadata changes.");
         var dialog=new Window{Title="Synchronize library metadata to files",Width=800,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
@@ -918,7 +918,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
         var commit=new Button{Content="Write overrides with backups"};commit.Click+=(_,_)=>dialog.Close(true);
         DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
-        dock.Children.Add(new ListBox{ItemsSource=selected.Select(b=>b.Path+" — "+string.Join(", ",b.LocalOverrides.Keys)).ToArray()});dialog.Content=dock;
+        dock.Children.Add(new ListBox{ItemsSource=selected.Select(b=>b.Path+" — "+string.Join(", ",b.LocalOverrides.Keys.Where(MetadataFields.IsArchiveField))).ToArray()});dialog.Content=dock;
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();active=new CancellationTokenSource();
         int saved=0;var errors=new List<string>();
@@ -928,6 +928,7 @@ public sealed class MainWindow : Window
                 try{
                     var original=new Dictionary<string,string?>(book.LocalOverrides);
                     var patch=MetadataSync.Prepare(book);
+                    if(patch.Count==0)continue;
                     await Task.Run(()=>MetadataSync.Write(book.Path,patch,active.Token),active.Token);
                     MetadataSync.Complete(book,original,patch);saved++;
                 }catch(OperationCanceledException){throw;}
@@ -1280,7 +1281,7 @@ public sealed class MainWindow : Window
         overwrite.IsCheckedChanged+=(_,_)=>Update();apply.Click+=(_,_)=>window.Close(true);panel.Children.Add(apply);
         DockPanel.SetDock(panel,Dock.Top);dock.Children.Add(panel);dock.Children.Add(preview);window.Content=dock;Update();
         if(!await window.ShowDialog<bool>(this))return;
-        RequireWritable();var result=DataManager.CommitBatch(library,plans,Save);Refresh();status.Text=$"Committed proposed metadata for {result.Updated} comics. Undo via Data Manager.";
+        RequireWritable();var result=DataManager.CommitBatch(library,plans,Persist);Refresh();status.Text=$"Committed proposed metadata for {result.Updated} comics. Undo via Data Manager.";
     }
     private async Task ManageData()
     {
@@ -1342,7 +1343,7 @@ public sealed class MainWindow : Window
         var local = new CheckBox { Content = "Save in library only (do not change comic files)" };
         form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
-        foreach (string key in MetadataFields.All)
+        foreach (string key in MetadataFields.All.Where(MetadataFields.IsArchiveField))
         {
             var check = new CheckBox { Content = key, MinWidth = 160 };
             var values = books.Select(x=>x.Field(key)).Distinct().Take(2).ToArray();
