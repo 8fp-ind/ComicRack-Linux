@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -617,40 +618,126 @@ internal sealed class ReaderWindow : Window
     private readonly LibraryBook book;
     private readonly IReadOnlyList<ComicPage> pages;
     private readonly Image image = new() { Stretch = Stretch.Uniform };
+    private readonly Image second = new() { Stretch = Stretch.Uniform };
+    private readonly Grid spread = new() { ColumnDefinitions = new ColumnDefinitions("*,*") };
+    private readonly ScrollViewer scroll;
     private readonly TextBlock caption = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox jump = new() { Width=75 };
+    private readonly ComboBox zoom = new() { ItemsSource = new[]{"Fit window","Actual size","150%","200%"}, SelectedIndex=0 };
+    private readonly ComboBox bookmarks = new() { Width=120 };
+    private readonly CheckBox doublePage = new() { Content="Two pages" };
+    private readonly CheckBox rtl = new() { Content="Right to left" };
+    private readonly CancellationTokenSource lifetime = new();
     private int page;
     private bool busy;
+    private bool closed;
+    private int renderedPage = -1;
     public ReaderWindow(LibraryBook book, IReadOnlyList<ComicPage> pages)
     {
         this.book = book; this.pages = pages;
         page = Math.Clamp(book.LastPage, 0, pages.Count - 1);
-        Title = book.ToString(); Width = 950; Height = 850;
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var (name,delta) in new[] { ("First", -pages.Count), ("Previous", -1), ("Next", 1), ("Last", pages.Count) })
+        Title = book.ToString(); Width = 1100; Height = 850;
+        rtl.IsChecked=book.RightToLeft;
+        var bar = new WrapPanel { Orientation = Orientation.Horizontal };
+        Button Action(string label,Func<Task> action)
         {
-            var button = new Button { Content = name };
-            button.Click += async (_, _) => { if (!busy) { page = Math.Clamp(page + delta, 0, pages.Count - 1); await Render(); } };
-            bar.Children.Add(button);
+            var button=new Button {Content=label,Margin=new Thickness(2)};
+            button.Click+=async(_,_)=>{try{await action();}catch(Exception ex){caption.Text=ex.Message;}};
+            bar.Children.Add(button); return button;
         }
+        Action("First",()=>Navigate(0));
+        Action("Previous",()=>Navigate(page-Step));
+        Action("Next",()=>Navigate(page+Step));
+        Action("Last",()=>Navigate(pages.Count-1));
+        bar.Children.Add(jump);
+        Action("Go",()=>int.TryParse(jump.Text,out int n)&&n>=1&&n<=pages.Count?Navigate(n-1):Task.CompletedTask);
+        bar.Children.Add(zoom); bar.Children.Add(doublePage); bar.Children.Add(rtl);
+        Action("Fullscreen",()=>{WindowState=WindowState==WindowState.FullScreen?WindowState.Normal:WindowState.FullScreen;return Task.CompletedTask;});
+        Action("Bookmark",()=>{if(renderedPage>=0){if(!book.Bookmarks.Remove(renderedPage))book.Bookmarks.Add(renderedPage);RefreshBookmarks();}return Task.CompletedTask;});
+        bar.Children.Add(bookmarks);
+        Action("Go to bookmark",()=>bookmarks.SelectedItem is int target?Navigate(target-1):Task.CompletedTask);
         bar.Children.Add(caption);
-        var dock = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar); dock.Children.Add(image); Content = dock;
-        Opened += async (_, _) => await Render();
-        Closed += (_, _) => { (image.Source as IDisposable)?.Dispose(); image.Source = null; };
+        spread.Children.Add(image); spread.Children.Add(second); Grid.SetColumn(second,1);
+        scroll=new ScrollViewer {Content=spread,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+        var dock=new DockPanel();DockPanel.SetDock(bar,Dock.Top);dock.Children.Add(bar);dock.Children.Add(scroll);Content=dock;
+        zoom.SelectionChanged+=(_,_)=>ApplyZoom();
+        doublePage.IsCheckedChanged+=async(_,_)=>{if(!busy&&!closed)await Render();};
+        rtl.IsCheckedChanged+=(_,_)=>{book.RightToLeft=rtl.IsChecked==true;ArrangePages();};
+        KeyDown+=async(_,e)=>{
+            if(e.Source is TextBox || e.Source is ComboBox)return;
+            if(e.Key==Key.Right||e.Key==Key.Left||e.Key==Key.PageDown||e.Key==Key.PageUp){
+                int direction=e.Key is Key.Right or Key.PageDown?1:-1;
+                if(book.RightToLeft&&(e.Key is Key.Left or Key.Right))direction=-direction;
+                e.Handled=true;await Navigate(page+direction*Step);
+            }else if(e.Key==Key.Escape&&WindowState==WindowState.FullScreen){WindowState=WindowState.Normal;e.Handled=true;}
+        };
+        scroll.SizeChanged+=(_,_)=>ApplyZoom();
+        RefreshBookmarks();
+        Opened+=async(_,_)=>await Render();
+        Closed+=(_,_)=>{
+            closed=true;lifetime.Cancel();DisposeImage(image);DisposeImage(second);
+            if(!busy)lifetime.Dispose();
+        };
+    }
+    private int Step=>doublePage.IsChecked==true?2:1;
+    private void RefreshBookmarks()
+    {
+        bookmarks.ItemsSource=book.Bookmarks.Where(x=>x>=0&&x<pages.Count).Distinct().Order().Select(x=>x+1).ToArray();
+        if(bookmarks.Items.Count>0)bookmarks.SelectedIndex=0;
+    }
+    private static void DisposeImage(Image target)
+    {
+        var old=target.Source as IDisposable;target.Source=null;old?.Dispose();
+    }
+    private void ArrangePages()
+    {
+        bool two=second.Source!=null;
+        spread.ColumnDefinitions=new ColumnDefinitions(two?"*,*":"*");
+        Grid.SetColumn(image,two&&book.RightToLeft?1:0);
+        Grid.SetColumn(second,two&&!book.RightToLeft?1:0);
+        second.IsVisible=two;
+        ApplyZoom();
+    }
+    private void ApplyZoom()
+    {
+        if(scroll==null)return;
+        bool fit=zoom.SelectedIndex<=0;
+        double factor=zoom.SelectedIndex switch {2=>1.5,3=>2.0,_=>1.0};
+        double width=scroll.Bounds.Width,height=scroll.Bounds.Height;
+        int count=second.Source==null?1:2;
+        foreach(var target in new[]{image,second})
+        {
+            target.Width=fit?Math.Max(1,width/count):target.Source is Bitmap bmp?bmp.PixelSize.Width*factor:double.NaN;
+            target.Height=fit?Math.Max(1,height):target.Source is Bitmap bmp2?bmp2.PixelSize.Height*factor:double.NaN;
+        }
+    }
+    private async Task Navigate(int target)
+    {
+        if(busy||closed)return;page=Math.Clamp(target,0,pages.Count-1);await Render();
     }
     private async Task Render()
     {
-        busy = true;
-        try
-        {
-            var bytes = await Task.Run(() => ComicArchive.ReadPage(book.Path, pages[page]));
-            using var stream = new MemoryStream(bytes);
-            var bitmap = new Bitmap(stream);
-            if (!IsVisible) { bitmap.Dispose(); return; }
-            var previous = image.Source as IDisposable; image.Source = bitmap; previous?.Dispose();
-            caption.Text = $"{page + 1} / {pages.Count}";
-            book.LastPage = page; if (page == pages.Count - 1) book.Read = true;
-        }
-        catch (Exception ex) { caption.Text = "Page error: " + ex.Message; }
-        finally { busy = false; }
+        if(busy||closed)return;
+        busy=true;Bitmap? a=null,b=null;
+        try{
+            int current=page;bool two=doublePage.IsChecked==true&&current+1<pages.Count;
+            var bytes=await Task.Run(()=>{
+                var first=ComicArchive.ReadPage(book.Path,pages[current],lifetime.Token);
+                var next=two?ComicArchive.ReadPage(book.Path,pages[current+1],lifetime.Token):null;
+                return(first,next);
+            },lifetime.Token);
+            if(closed)return;
+            using(var stream=new MemoryStream(bytes.first))a=new Bitmap(stream);
+            if(bytes.next!=null)using(var stream=new MemoryStream(bytes.next))b=new Bitmap(stream);
+            DisposeImage(image);DisposeImage(second);
+            image.Source=a;a=null;second.Source=b;b=null;
+            ArrangePages();scroll.Offset=new Vector(0,0);
+            renderedPage=current;book.LastPage=current;
+            if(current+(two?1:0)>=pages.Count-1)book.Read=true;
+            jump.Text=(current+1).ToString();
+            caption.Text=two?$"{current+1}–{current+2} / {pages.Count}":$"{current+1} / {pages.Count}";
+        }catch(OperationCanceledException){ }
+        catch(Exception ex){caption.Text="Page error: "+ex.Message;}
+        finally{a?.Dispose();b?.Dispose();busy=false;if(closed)lifetime.Dispose();}
     }
 }
