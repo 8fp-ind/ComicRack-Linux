@@ -865,9 +865,9 @@ try
     var customLib=new LocalLibrary{Books=new(){customBook}};
     Check(DataManager.CommitBatch(customLib,customPlans,()=>{}).Updated==1&&CustomMetadata.Get(customBook.Field(CustomMetadata.Field),"Other")==null,"Custom values are reviewed and applied");
     Check(DataManager.UndoBatch(customLib,()=>{}).Updated==1&&CustomMetadata.Get(customBook.Field(CustomMetadata.Field),"Other")=="value","Custom metadata transactional undo");
-    var syncPatch=MetadataSync.Prepare(customBook);
-    Check(syncPatch.Count==1&&syncPatch.ContainsKey("Title"),"Custom fields never sync to ComicInfo.xml");
-    MetadataSync.Complete(customBook,new Dictionary<string,string?>(customBook.LocalOverrides),syncPatch);
+    var customSyncPatch=MetadataSync.Prepare(customBook);
+    Check(customSyncPatch.Count==1&&customSyncPatch.ContainsKey("Title"),"Custom fields never sync to ComicInfo.xml");
+    MetadataSync.Complete(customBook,new Dictionary<string,string?>(customBook.LocalOverrides),customSyncPatch);
     Check(customBook.LocalOverrides.ContainsKey(CustomMetadata.Field)&&!customBook.LocalOverrides.ContainsKey("Title"),"Archive sync preserves local custom values");
     customLib.Merge(new[]{new LibraryBook{Path=customBook.Path}});
     Check(CustomMetadata.Get(customLib.Books.Single().Field(CustomMetadata.Field),"Other")=="value","Rescan preserves library-only custom data");
