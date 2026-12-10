@@ -19,6 +19,11 @@ internal static class ScriptWorker
     {
         var result=await Run<bool>(request,token);return result.Count==1?result[0]:throw new InvalidDataException("Invalid plugin event result.");
     }
+    public static Task<IReadOnlyList<ScriptSearchLink>> RunSearchAsync(ScriptInput request,CancellationToken token=default)=>Run<ScriptSearchLink>(request,token);
+    public static async Task<string> RunHtmlAsync(ScriptInput request,CancellationToken token=default)
+    {
+        var result=await Run<string>(request,token);return result.Count==1&&result[0].Length<=1024*1024?result[0]:throw new InvalidDataException("Invalid plugin HTML result.");
+    }
     private static async Task<IReadOnlyList<T>> Run<T>(ScriptInput request,CancellationToken token)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
