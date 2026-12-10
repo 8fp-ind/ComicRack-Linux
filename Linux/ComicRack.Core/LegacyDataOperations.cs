@@ -1,0 +1,102 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace ComicRack.Linux.Core;
+
+public static class LegacyDataOperations
+{
+    internal static readonly HashSet<string> Numeric=new(StringComparer.Ordinal){"AlternateCount","CommunityRating","Count","Day","Month","PageCount","Volume","Year","PreferredFrontCover"};
+    internal static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
+    private static readonly Regex Reference=new(@"\{([^},]{3,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+    private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
+    internal static void ValidateTemplate(string value)
+    {
+        foreach(Match match in Reference.Matches(value)){
+            string name=match.Groups[1].Value;
+            if(name is not ("newline" or "tab")&&!MetadataFields.All.Contains(name))
+                throw new NotSupportedException("Unknown legacy field reference: "+name);
+        }
+    }
+    internal static string Expand(string value,Func<string,string?> get)
+    {
+        ValidateTemplate(value);
+        string expanded=Reference.Replace(value,m=>m.Groups[1].Value switch{"newline"=>Environment.NewLine,"tab"=>"    ",var field=>get(field)??""});
+        if(expanded.Length>1024*1024)throw new ArgumentException("Expanded metadata exceeds limit.");
+        return expanded;
+    }
+    private static string[] Items(string value)=>value.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+    private static string[] Params(string value)=>value.Split("||",StringSplitOptions.None);
+    private static decimal Number(string value)=>decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var n)?n:throw new ArgumentException("Invalid legacy numeric value: "+value);
+    internal static void ValidateCondition(string field,string modifier,string value)
+    {
+        if(!MetadataFields.All.Contains(field))throw new NotSupportedException("Unknown legacy field: "+field);
+        ValidateTemplate(value);
+        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
+        string op=modifier switch{"Not"=>"Is","NotIsAnyOf"=>"IsAnyOf","NotContains"=>"Contains","NotContainsAnyOf"=>"ContainsAnyOf","NotContainsAllOf"=>"ContainsAllOf","NotStartsWith"=>"StartsWith","NotStartsWithAnyOf"=>"StartsWithAnyOf","NotRange"=>"Range","NotRegEx"=>"RegEx",_=>modifier};
+        bool valid=op switch{
+            "Is" or "IsAnyOf"=>true,
+            "Contains" or "ContainsAnyOf" or "ContainsAllOf" or "StartsWithAnyOf"=>!numeric,
+            "StartsWith"=>!numeric&&!multi,
+            "Greater" or "GreaterEq" or "Less" or "LessEq" or "Range"=>numeric,
+            "RegEx"=>!multi,
+            _=>false
+        };
+        if(!valid)throw new NotSupportedException("Unsupported legacy condition: "+field+"."+modifier);
+        if(op=="Range"&&Params(value).Length!=2)throw new ArgumentException("Invalid legacy range.");
+    }
+    internal static bool Match(string field,string modifier,string value,LibraryBook book)
+    {
+        ValidateCondition(field,modifier,value);
+        string actual=book.Field(field)??"",expected=Expand(value,book.Field);
+        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
+        string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
+        bool Equal(string left,string right)=>numeric?Number(left)==Number(right):left.Equals(right,Compare);
+        bool Is()=>multi?Items(expected).Length==items.Length&&Items(expected).Sum(x=>items.Count(y=>Equal(y,x)))==items.Length:Equal(actual,expected);
+        bool AnyEqual()=>parameters.Any(x=>items.Any(y=>Equal(y,x)));
+        bool Contains(string x)=>items.Any(y=>y.Contains(x,Compare));
+        bool Starts(string x)=>items.Any(y=>y.StartsWith(x,Compare));
+        bool Range()=>Number(actual)>=Number(parameters[0])&&Number(actual)<=Number(parameters[1]);
+        bool RegexMatch()=>Regex.IsMatch(actual,expected,RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+        return modifier switch{
+            "Is"=>Is(),"Not"=>!Is(),"IsAnyOf"=>AnyEqual(),"NotIsAnyOf"=>!AnyEqual(),
+            "Contains"=>Contains(expected),"NotContains"=>!Contains(expected),
+            "ContainsAnyOf"=>parameters.Any(Contains),"NotContainsAnyOf"=>!parameters.Any(Contains),
+            // The legacy implementation requires every list entry to contain every requested value.
+            "ContainsAllOf"=>parameters.All(x=>items.All(y=>y.Contains(x,Compare))),
+            "NotContainsAllOf"=>!parameters.All(x=>items.All(y=>y.Contains(x,Compare))),
+            "StartsWith"=>Starts(expected),"NotStartsWith"=>!Starts(expected),
+            "StartsWithAnyOf"=>parameters.Any(Starts),"NotStartsWithAnyOf"=>!parameters.Any(Starts),
+            "Greater"=>Number(actual)>Number(expected),"GreaterEq"=>Number(actual)>=Number(expected),
+            "Less"=>Number(actual)<Number(expected),"LessEq"=>Number(actual)<=Number(expected),
+            "Range"=>Range(),"NotRange"=>!Range(),"RegEx"=>RegexMatch(),"NotRegEx"=>!RegexMatch(),
+            _=>throw new NotSupportedException(modifier)
+        };
+    }
+    internal static void ValidateAction(string field,string modifier,string value)
+    {
+        if(!MetadataFields.All.Contains(field))throw new NotSupportedException("Unknown legacy field: "+field);
+        ValidateTemplate(value);
+        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
+        if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric||multi,_=>true})
+            throw new NotSupportedException("Unsupported legacy action: "+field+"."+modifier);
+        if(modifier is "RegexReplace" or "Replace"&&Params(value).Length!=2)throw new ArgumentException("Legacy replacement requires two parameters.");
+    }
+    internal static string? Apply(string field,string modifier,string value,string? previous,Func<string,string?> get)
+    {
+        ValidateAction(field,modifier,value);
+        string old=previous??"",expanded=Expand(value,get);var parts=Params(expanded);
+        bool multi=Multi.Contains(field);
+        // Use the native unsorted list policy. Original per-installation SortLists setting is not imported.
+        return modifier switch{
+            "SetValue"=>multi?string.Join(", ",Items(expanded)):expanded,
+            "Add"=>multi?string.Join(", ",Items(old).Concat(parts).Distinct(StringComparer.OrdinalIgnoreCase)):old+string.Concat(parts),
+            "Remove" when multi=>string.Join(", ",Items(old).Where(x=>!parts.Any(p=>x.Equals(p,Compare)))),
+            // Original string Remove starts again from the initial string for each token.
+            "Remove"=>parts[^1].Length==0?old:old.Replace(parts[^1],"",Compare),
+            "RemoveLeading"=>old.StartsWith(expanded,Compare)?old[expanded.Length..]:old,
+            "Replace"=>parts[0].Length==0?throw new ArgumentException("Empty replacement search."):old.Replace(parts[0],parts[1],StringComparison.Ordinal),
+            "RegexReplace"=>Regex.Replace(old,parts[0],parts[1],RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)),
+            _=>throw new NotSupportedException(modifier)
+        };
+    }
+}
