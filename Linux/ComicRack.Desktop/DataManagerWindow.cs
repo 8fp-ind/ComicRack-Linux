@@ -41,7 +41,7 @@ internal sealed class DataManagerWindow : Window
         AddButton(bar,"Save preset",SavePreset);
         AddButton(bar,"Delete preset",DeletePreset);
         AddButton(bar,"Import presets",ImportPresets);
-        AddButton(bar,"Import original Data Manager XML",ImportLegacy);
+        AddButton(bar,"Import original Data Manager profile",ImportLegacy);
         AddButton(bar,"Export saved presets",ExportPresets);
         body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);body.Children.Add(profileSummary);
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
@@ -99,7 +99,7 @@ internal sealed class DataManagerWindow : Window
                 yield return new string(' ',depth*2)+node.Name+$" — {node.Conditions.Count} conditions, {node.Actions.Count} actions";
                 foreach(var step in node.Steps??[])foreach(var line in Describe(step,depth+1))yield return line;
             }
-            profileSummary.Text="Imported ordered profile (read-only structure). Preview executes the complete hierarchy; edit the original XML and reimport to change it.\n"+string.Join("\n",Describe(loadedProfile,0));
+            profileSummary.Text="Imported ordered profile (read-only structure). Preview executes the complete hierarchy; edit the original profile and reimport to change it.\n"+string.Join("\n",Describe(loadedProfile,0));
         }
         name.IsEnabled=loadedProfile==null;matchAny.IsEnabled=loadedProfile==null;
         Invalidate();
@@ -187,7 +187,7 @@ internal sealed class DataManagerWindow : Window
     }
     private async Task ImportLegacy()
     {
-        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Import original Data Manager 2 XML profile",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Original Data Manager profile"){Patterns=new[]{"*.dat","*.xml"}}}});
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Import original Data Manager XML or text profile",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Original Data Manager profile"){Patterns=new[]{"*.dat","*.xml"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         var profile=await Task.Run(()=>LegacyDataManagerImport.Import(path));
