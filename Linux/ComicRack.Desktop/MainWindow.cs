@@ -36,6 +36,8 @@ public sealed class MainWindow : Window
     private bool loadFailed;
     private LibrarySession? session;
     private bool lockFailed;
+    private bool closingApproved,closingEvents;
+    private string EventTrustPath=>Path.Combine(Path.GetDirectoryName(libraryPath)!,"plugin-event-approvals.json");
 
     public MainWindow(bool smoke = false)
     {
@@ -60,7 +62,7 @@ public sealed class MainWindow : Window
         }
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
-            Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
+            Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
@@ -68,7 +70,7 @@ public sealed class MainWindow : Window
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
             Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -122,7 +124,17 @@ public sealed class MainWindow : Window
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => Refresh();
-        Closing+=(_,e)=>{if(active!=null){e.Cancel=true;active.Cancel();status.Text="Cancelling current operation; close again when it finishes.";}};
+        Closing+=async(_,e)=>{
+            if(active!=null){e.Cancel=true;active.Cancel();status.Text="Cancelling current operation; close again when it finishes.";return;}
+            if(smoke||closingApproved||loadFailed||lockFailed||!File.Exists(EventTrustPath))return;
+            e.Cancel=true;if(closingEvents)return;closingEvents=true;
+            try{
+                if(await RunPluginEvents("Shutdown",null)){closingApproved=true;Close();}
+                else status.Text="A shutdown plugin declined closing. Use File > Exit without plugin hooks to override.";
+            }catch(Exception ex){status.Text="Shutdown hook failed: "+ex.Message+". Use Exit without plugin hooks to override.";}
+            finally{closingEvents=false;}
+        };
+        if(!smoke)Opened+=async(_,_)=>{if(!loadFailed&&!lockFailed)await Guard(async()=>{await RunPluginEvents("Startup",null);});};
         Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); session?.Dispose(); };
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
         DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
@@ -209,7 +221,7 @@ public sealed class MainWindow : Window
             items = items.Where(x=>x.Series.Equals(series,StringComparison.OrdinalIgnoreCase));
         if (publisherFilter.SelectedIndex > 0 && publisherFilter.SelectedItem is string publisher)
             items = items.Where(x=>x.Publisher.Equals(publisher,StringComparison.OrdinalIgnoreCase));
-        if (savedLists.SelectedItem is not SavedComicList { IsStatic: true })
+        if (savedLists.SelectedItem is not SavedComicList { IsStatic: true } and not SavedComicList { ScriptSource:not null })
             items = sort.SelectedIndex switch {
                 1 => items.OrderBy(x=>x.Publisher,StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 2 => items.OrderBy(x=>x.Year).ThenBy(x=>x.Series),
@@ -946,7 +958,7 @@ public sealed class MainWindow : Window
         RequireWritable();
         var window=new Window{Title="Installed ComicRack plugins",Width=900,Height=590,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var note=new TextBlock{Text="Enable or disable packages without deleting their files. Commands never execute automatically. Only trusted Books metadata commands are supported.",TextWrapping=TextWrapping.Wrap};
+        var note=new TextBlock{Text="Enable or disable packages without deleting their files. Installed commands do not run automatically unless separately approved in automatic plugin events.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
         var packages=new ListBox{MinHeight=140};
         var commands=new TextBlock{TextWrapping=TextWrapping.Wrap};
@@ -972,6 +984,55 @@ public sealed class MainWindow : Window
         Grid.SetRow(scroll,1);grid.Children.Add(scroll);panel.Children.Add(grid);window.Content=panel;
         Reload();await window.ShowDialog(this);
     }
+    private async Task<bool> RunPluginEvents(string hook,LibraryBook? book)
+    {
+        if(!File.Exists(EventTrustPath)||loadFailed||lockFailed)return true;
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            var commands=await Task.Run(()=>PluginEventTrust.Authorized(PluginRoot,EventTrustPath,hook),active.Token);
+            foreach(var command in commands){
+                active.Token.ThrowIfCancellationRequested();
+                status.Text="Running approved "+hook+" plugin: "+command.Name;
+                var targets=book==null?Array.Empty<LibraryBook>():new[]{book};
+                var request=ScriptPlans.Snapshot(command,targets);
+                if(hook=="BookOpened"){
+                    var output=await ScriptWorker.RunAsync(request,active.Token);
+                    var plans=ScriptPlans.Preview(request,output,targets);
+                    if(plans.Count>0){
+                        // Automatic hooks may run trusted code, but metadata changes still require explicit review.
+                        status.Text="Book-opened plugin proposed metadata changes; run it manually to review and apply them.";
+                    }
+                }else if(!await ScriptWorker.RunEventAsync(request,active.Token))return false;
+            }
+            return true;
+        }finally{active.Dispose();active=null;}
+    }
+    private async Task ManageEventTrust()
+    {
+        RequireWritable();
+        var packages=PluginPackages.List(PluginRoot);
+        var choices=packages.SelectMany(p=>p.Commands.Where(c=>c.IsEvent).Select(c=>(Package:p,Command:c))).ToArray();
+        var prior=PluginEventTrust.Load(EventTrustPath);
+        var window=new Window{Title="Authorize automatic plugin events",Width=900,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var note=new TextBlock{Text="Unchecked by default. Approved installed packages may execute at startup, shutdown or book opening with all your user permissions. This is not a sandbox. Changes to package contents invalidate approval. Original disabled annotations remain opt-in. Select only scripts you trust.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(note,Dock.Top);dock.Children.Add(note);
+        var panel=new StackPanel{Spacing=6};
+        var rows=choices.Select(x=>{
+            var check=new CheckBox{Content=x.Package.Name+" — "+x.Command.Name+" / "+x.Command.Hook,IsChecked=false};
+            check.IsChecked=prior.Any(a=>a.Path==x.Command.Path&&a.Method==x.Command.Method&&a.Hook==x.Command.Hook&&a.Fingerprint==PluginEventTrust.Fingerprint(x.Package.Folder));
+            panel.Children.Add(check);return (x.Package,x.Command,Check:check);
+        }).ToArray();
+        var save=new Button{Content="Save explicit event approvals"};
+        save.Click+=(_,_)=>{
+            try{
+                var approved=rows.Where(x=>x.Check.IsChecked==true).Select(x=>new PluginEventApproval(x.Command.Path,x.Command.Method,x.Command.Hook,PluginEventTrust.Fingerprint(x.Package.Folder))).ToArray();
+                PluginEventTrust.Save(EventTrustPath,approved);window.Close();
+            }catch(Exception ex){note.Text=ex.Message;}
+        };
+        DockPanel.SetDock(save,Dock.Bottom);dock.Children.Add(save);
+        dock.Children.Add(new ScrollViewer{Content=panel});window.Content=dock;await window.ShowDialog(this);
+    }
     private async Task RunInstalledPlugin()
     {
         RequireWritable();
@@ -990,13 +1051,13 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
         RequireWritable();
         var selected=Selected();
-        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+
         var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {Title="Select a trusted ComicRack Python script",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Python"){Patterns=new[]{"*.py"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local script.");
@@ -1012,15 +1073,20 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Library" or "CreateBookList"?library.Books.Count>0:candidate.Hook=="Editor"?selected.Length==1:selected.Length>0);
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
         if(command==null)return;
         if(command.Hook=="CreateBookList"){await GenerateScriptList(command,null);return;}
+        if(command.Hook is "Startup" or "Shutdown" or "ConfigScript"){
+            RequireWritable();active=new CancellationTokenSource();
+            try{var allow=await ScriptWorker.RunEventAsync(ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()),active.Token);status.Text=allow?"Plugin completed.":"Plugin returned false.";}finally{active.Dispose();active=null;}
+            return;
+        }
         RequireWritable();active=new CancellationTokenSource();
         try{
-            var targets=command.Hook=="Library"?library.Books.ToArray():selected;
+            var targets=command.Hook is "Library" or "NewBooks"?library.Books.ToArray():selected;
             if(targets.Length==0||command.Hook=="Editor"&&targets.Length!=1)throw new InvalidOperationException("Invalid command scope.");
             var request=ScriptPlans.Snapshot(command,targets);
             status.Text="Running script in separate process…";
@@ -1406,6 +1472,7 @@ public sealed class MainWindow : Window
             return(pages,annotations);
         });
         if(snapshot.pages.Count==0)throw new InvalidDataException("No image pages found.");
+        await RunPluginEvents("BookOpened",book);
         var reader=new ReaderWindow(book,snapshot.pages,snapshot.annotations);
         await reader.ShowDialog(this);
         Save(); Refresh();
