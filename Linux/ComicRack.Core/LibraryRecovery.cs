@@ -34,6 +34,23 @@ public static class LibraryRecovery
         if(library.DataRules.Any(x=>x==null||x.Actions==null||x.Conditions==null)||library.DataRules.Select(x=>x.Id).Distinct().Count()!=library.DataRules.Count)
             throw new InvalidDataException("Invalid or duplicate data presets.");
     }
+    public static void CreateDailyBackup(string livePath,string backupDirectory)
+    {
+        if(!File.Exists(livePath))return;
+        Directory.CreateDirectory(backupDirectory);
+        string destination=Path.Combine(backupDirectory,"auto-"+DateTime.UtcNow.ToString("yyyyMMdd")+".json");
+        if(File.Exists(destination))return;
+        // Backup the last committed file, not the in-memory changes.
+        string temporary=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var input=File.OpenRead(livePath))
+            using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                input.CopyTo(output);output.Flush(true);
+            }
+            _=ReadValidated(temporary);
+            File.Move(temporary,destination,false);
+        }finally{if(File.Exists(temporary))File.Delete(temporary);}
+    }
     public static string CreateBackup(LocalLibrary library,string directory)
     {
         Validate(library);Directory.CreateDirectory(directory);
