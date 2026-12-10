@@ -1051,7 +1051,7 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
