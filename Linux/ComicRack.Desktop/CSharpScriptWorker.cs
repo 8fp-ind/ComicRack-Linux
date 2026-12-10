@@ -82,7 +82,7 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),"ParseComicPath"=>typeof(IParseComicPath),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
                 if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
@@ -90,6 +90,19 @@ internal static class CSharpScriptWorker
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
                     var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
                     plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,new LegacyEnvironment(books,request.Hook));
+                    if(request.Hook=="ParseComicPath"){
+                        foreach(var record in request.Books){
+                            var proposed=ComicNameInfo.FromFilePath(record.Path);
+                            var before=record.Proposed??throw new InvalidDataException("Missing filename proposal.");
+                            ((IParseComicPath)plugin).Execute(record.Path,proposed);
+                            var after=new Dictionary<string,string?>{{"Series",proposed.Series},{"Title",proposed.Title},{"Number",proposed.Number},{"Format",proposed.Format},{"Volume",proposed.Volume.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"Count",proposed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"Year",proposed.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"CoverCount",proposed.CoverCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
+                            foreach(var field in after.Where(p=>p.Value!=before.GetValueOrDefault(p.Key))){
+                                if(field.Key=="CoverCount")throw new NotSupportedException("CoverCount is not editable through the metadata adapter.");
+                                record.Fields[field.Key]=field.Value;
+                            }
+                        }
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(request.Books));return 0;
+                    }
                     if(request.Hook=="NetSearch"){
                         var links=((ISearch)plugin).Execute(request.ParameterA,request.ParameterB,request.ResultLimit).Take(100).Select(p=>new ScriptSearchLink(p.Key,p.Value)).ToArray();
                         File.WriteAllText(outputPath,JsonSerializer.Serialize(links));return 0;
