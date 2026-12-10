@@ -1,4 +1,5 @@
 using System.Xml;
+using System.IO.Compression;
 using System.Xml.Linq;
 
 namespace ComicRack.Linux.Core;
@@ -10,10 +11,19 @@ public static class ComicRackImport
     private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private static XDocument Read(string path)
     {
-        using var stream = File.OpenRead(path);
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings {
-            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 512L * 1024 * 1024 });
-        return XDocument.Load(reader);
+        XDocument Load(Stream input)
+        {
+            using var reader=XmlReader.Create(input,new XmlReaderSettings{
+                DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=512L*1024*1024});
+            return XDocument.Load(reader);
+        }
+        using var stream=File.OpenRead(path);
+        if(ArchiveDetector.DetectFile(path)!=ArchiveFormat.Zip)return Load(stream);
+        using var archive=new ZipArchive(stream,ZipArchiveMode.Read);
+        var entries=archive.Entries.Where(e=>e.FullName.Equals("ComicDb.xml",StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(entries.Length!=1||entries[0].Length>512L*1024*1024)throw new InvalidDataException("Expected one root ComicDb.xml in the ComicRack backup.");
+        using var database=entries[0].Open();
+        return Load(database);
     }
     private static string Value(XElement element, string name) =>
         (string?)element.Element(name) ?? (string?)element.Attribute(name) ?? "";
@@ -54,13 +64,16 @@ public static class ComicRackImport
             if (mapped.Length == 0) mapped = "unlinked:" + id;
             if (!paths.Add(mapped)) { result.Warnings.Add("Duplicate mapped path skipped: " + mapped); continue; }
             int pages = Number(e,"PageCount"), last = Number(e,"LastPageRead");
-            result.Books.Add(new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
+            var book=new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
                 Title = Value(e,"Title"), Publisher = Value(e,"Publisher"), Year = Value(e,"Year"), Volume = Value(e,"Volume"),
                 Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")),
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
-                Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) });
+                Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) };
+            // Explicit database metadata takes precedence over archive and filename values on rescan.
+            book.ApplyFields(book.Metadata.ToDictionary(x=>x.Key,x=>x.Value),local:true);
+            result.Books.Add(book);
         }
         void ParseItems(XElement? container, string prefix)
         {
@@ -92,26 +105,54 @@ public static class ComicRackImport
         return result;
     }
 
-    private static void ParseRules(XElement e, SavedComicList list)
+    private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
+        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags"};
+    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount"};
+    private static void ParseRules(XElement e,SavedComicList list)
     {
-        list.MatchAny = Value(e,"MatcherMode") == "Or";
-        if (Value(e,"MatcherMode") is not ("" or "And" or "Or"))
-        { list.UnsupportedReason = "Unsupported matcher mode"; return; }
-        foreach (var matcher in e.Element("Matchers")?.Elements() ?? [])
-        {
-            var type = (string?)matcher.Attribute(Xsi + "type") ?? matcher.Name.LocalName;
-            var field = type switch {
-                "ComicBookSeriesMatcher" => "Series", "ComicBookTitleMatcher" => "Title",
-                "ComicBookPublisherMatcher" => "Publisher", "ComicBookFormatMatcher" => "Format", _ => null };
-            string? op = Value(matcher,"MatchOperator") switch {
-                "" or "0" => "Equals", "1" => "Contains", "4" => "Starts with", "5" => "Ends with", _ => null };
-            string value = Value(matcher,"MatchValue");
-            if (field == null || op == null || value.Contains('{') || value.Contains('}'))
-            { list.UnsupportedReason = "Unsupported upstream rule: " + type; return; }
-            list.Rules.Add(new ComicRule { Field = field, Operator = op, Value = value,
-                Negate = Value(matcher,"Not") == "true", IgnoreCase = Value(matcher,"IgnoreCase") != "false" });
+        try{
+            list.MatchAny=ReadMode(e);
+            list.Rules=ReadChildren(e,0);
+            if(list.Rules.Count==0)throw new NotSupportedException("Empty rule collection");
+        }catch(Exception ex) when(ex is ArgumentException or NotSupportedException){
+            list.Rules.Clear();list.UnsupportedReason=ex.Message;
         }
-        if (list.Rules.Count == 0) list.UnsupportedReason = "Empty or unsupported rule collection";
+    }
+    private static bool ReadMode(XElement e)=>Value(e,"MatcherMode") switch{
+        "" or "And"=>false,"Or"=>true,_=>throw new NotSupportedException("Unsupported matcher mode")};
+    private static List<ComicRule> ReadChildren(XElement e,int depth)
+    {
+        if(depth>16)throw new NotSupportedException("Matcher nesting too deep.");
+        var result=new List<ComicRule>();
+        foreach(var matcher in e.Element("Matchers")?.Elements()??[]){
+            string type=(string?)matcher.Attribute(Xsi+"type")??matcher.Name.LocalName;
+            var rule=new ComicRule{Negate=Value(matcher,"Not")=="true",IgnoreCase=Value(matcher,"IgnoreCase")!="false"};
+            if(type=="ComicBookGroupMatcher"){
+                rule.MatchAny=ReadMode(matcher);rule.Children=ReadChildren(matcher,depth+1);
+                if(rule.Children.Count==0)throw new NotSupportedException("Empty matcher group");
+            }else{
+                if(!type.StartsWith("ComicBook")||!type.EndsWith("Matcher"))throw new NotSupportedException("Unsupported matcher: "+type);
+                string field=type[9..^7];
+                string op=Value(matcher,"MatchOperator");
+                rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
+                if(rule.Value.Contains('{')||rule.Value.Contains('}')||rule.Value2.Contains('{')||rule.Value2.Contains('}'))
+                    throw new NotSupportedException("Dynamic field references need migration.");
+                if(ImportedStrings.Contains(field)){
+                    rule.Operator=op switch{"" or "0"=>"Equals","1"=>"Contains","2"=>"Contains any","3"=>"Contains all","4"=>"Starts with","5"=>"Ends with","6"=>"List contains","7"=>"Regex",_=>throw new NotSupportedException("Unsupported string operator")};
+                    if(rule.Operator is "Contains any" or "Contains all"){
+                        // Upstream splits whitespace only when there are no comma/semicolon separators.
+                        if(!rule.Value.Contains(',')&&!rule.Value.Contains(';'))rule.Value=string.Join(",",rule.Value.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
+                        if(string.IsNullOrWhiteSpace(rule.Value))throw new NotSupportedException("Empty multi-value rule");
+                    }
+                    if(rule.Operator=="Regex")rule.IgnoreCase=false;
+                    if(rule.Operator=="List contains")rule.IgnoreCase=true;
+                }else if(ImportedNumbers.Contains(field)){
+                    rule.Operator=op switch{"" or "0"=>"Numeric equals","1"=>"Greater than","2"=>"Less than","3"=>"Between",_=>throw new NotSupportedException("Unsupported numeric operator")};
+                }else throw new NotSupportedException("Unsupported upstream rule: "+type);
+            }
+            rule.Validate(depth);result.Add(rule);
+        }
+        return result;
     }
 
     public static (SavedComicList List, List<string> Warnings) ImportReadingList(string path, IEnumerable<LibraryBook> books)
