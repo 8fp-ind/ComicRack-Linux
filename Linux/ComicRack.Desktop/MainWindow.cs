@@ -1051,7 +1051,7 @@ public sealed class MainWindow : Window
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
         bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
-        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
+        await ChooseAndRunScript(selected,(legacy?new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml"}:new[]{"Books"}).Select(hook=>new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),hook,legacy?"Candidate original source plugin hook":"Native C# metadata adapter")).ToArray());
     }
     private async Task RunScript()
     {
@@ -1073,12 +1073,13 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript" or "NetSearch"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
         if(command==null)return;
         if(command.Hook=="CreateBookList"){await GenerateScriptList(command,null);return;}
+        if(command.Hook is "NetSearch" or "ComicInfoHtml" or "QuickOpenHtml"){await RunInfoPlugin(command,selected);return;}
         if(command.Hook is "Startup" or "Shutdown" or "ConfigScript"){
             RequireWritable();active=new CancellationTokenSource();
             try{var allow=await ScriptWorker.RunEventAsync(ScriptPlans.Snapshot(command,Array.Empty<LibraryBook>()),active.Token);status.Text=allow?"Plugin completed.":"Plugin returned false.";}finally{active.Dispose();active=null;}
@@ -1104,6 +1105,45 @@ public sealed class MainWindow : Window
             var result=DataManager.CommitBatch(library,plans,Save);
             status.Text=$"Applied script metadata to {result.Updated} comics; {result.Skipped} skipped. Undo via Data Manager.";
         }finally{active.Dispose();active=null;Refresh();}
+    }
+
+    private async Task RunInfoPlugin(ScriptCommand command,LibraryBook[] selected)
+    {
+        RequireWritable();
+        string hint="",query="";
+        if(command.Hook=="NetSearch"){
+            var dialog=new Window{Title="Run trusted search provider",Width=650,Height=330,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var body=new StackPanel{Margin=new Thickness(12),Spacing=8};
+            var h=new TextBox{Watermark="Search hint",Text="Series"};
+            var q=new TextBox{Watermark="Search text",Text=selected.FirstOrDefault()?.Series??""};
+            body.Children.Add(new TextBlock{Text="This trusted script receives the search text and may contact external services.",TextWrapping=TextWrapping.Wrap});
+            body.Children.Add(h);body.Children.Add(q);
+            var run=new Button{Content="Search"};run.Click+=(_,_)=>dialog.Close(true);body.Children.Add(run);dialog.Content=body;
+            if(!await dialog.ShowDialog<bool>(this))return;
+            hint=h.Text??"";query=q.Text??"";
+        }
+        active=new CancellationTokenSource();
+        try{
+            var request=ScriptPlans.Snapshot(command,command.Hook=="NetSearch"?Array.Empty<LibraryBook>():selected) with{ParameterA=hint,ParameterB=query,ResultLimit=25};
+            var window=new Window{Title=command.Name,Width=900,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            if(command.Hook=="NetSearch"){
+                var links=(await ScriptWorker.RunSearchAsync(request,active.Token)).Where(l=>l!=null&&Uri.TryCreate(l.Url,UriKind.Absolute,out var uri)&&uri.Scheme is "http" or "https").Take(100).ToArray();
+                var dock=new DockPanel{Margin=new Thickness(12)};
+                var choose=new ListBox{ItemsSource=links,ItemTemplate=new FuncDataTemplate<ScriptSearchLink>((link,_)=>new TextBlock{Text=link.Name+" — "+link.Url,TextWrapping=TextWrapping.Wrap})};
+                var open=new Button{Content="Open selected result in browser",IsEnabled=false};
+                choose.SelectionChanged+=(_,_)=>open.IsEnabled=choose.SelectedItem is ScriptSearchLink;
+                open.Click+=(_,_)=>{if(choose.SelectedItem is ScriptSearchLink link)System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.Url){UseShellExecute=true});};
+                DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(choose);window.Content=dock;
+            }else{
+                string html=await ScriptWorker.RunHtmlAsync(request,active.Token);
+                var dock=new DockPanel{Margin=new Thickness(12)};
+                var note=new TextBlock{Text="HTML returned by the plugin (source preview only). Embedded scripts, external content and original Windows browser integration are not executed.",TextWrapping=TextWrapping.Wrap};
+                DockPanel.SetDock(note,Dock.Top);dock.Children.Add(note);
+                dock.Children.Add(new TextBox{Text=html,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap});
+                window.Content=dock;
+            }
+            await window.ShowDialog(this);
+        }finally{active.Dispose();active=null;}
     }
 
     private Task RefreshScriptList()
