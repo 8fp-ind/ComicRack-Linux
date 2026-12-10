@@ -188,7 +188,7 @@ public sealed class MainWindow : Window
     }
     private void RefreshCore()
     {
-        var items = library.Search(search.Text ?? "", filter.SelectedItem as string ?? "All");
+        var items = library.Filter(search.Text ?? "", filter.SelectedItem as string ?? "All");
         if (savedLists.SelectedItem is SavedComicList selected)
         {
             var allowed = items.Select(x => x.Id).ToHashSet();
@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
                 5 => items.OrderBy(x=>x.Field("Writer"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 6 => items.OrderBy(x=>x.Field("Genre"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 7 => items.OrderBy(x=>int.TryParse(x.Field("PageCount"),out var count)?count:0).ThenBy(x=>x.Series),
-                _ => items
+                _ => LocalLibrary.SortDefault(items)
             };
         var selectedIds = Selected().Select(x=>x.Id).ToHashSet();
         var displayed = items.ToArray();
