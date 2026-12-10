@@ -71,6 +71,7 @@ internal static class ScriptWorker
             var request=JsonSerializer.Deserialize<ScriptInput>(File.ReadAllText(inputPath))??throw new InvalidDataException("Missing request.");
             var command=PluginCatalog.Discover(request.ScriptPath).SingleOrDefault(c=>c.Method==request.Method&&c.Supported)
                 ??throw new InvalidDataException("Supported script hook not found.");
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             var engine=Python.CreateEngine();
             var dir=Path.GetDirectoryName(command.Path)!;
             engine.SetSearchPaths(engine.GetSearchPaths().Append(dir).Distinct().ToArray());
