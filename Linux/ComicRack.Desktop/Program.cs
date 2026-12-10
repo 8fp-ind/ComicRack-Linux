@@ -44,9 +44,11 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
+                    void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
+                    void IEditor.Execute(ComicBook[] books) { books[0].Title="Editor hook"; }
                     void IBooks.Execute(ComicBook[] books) {
                         foreach(var book in books) { book.Publisher = Helper.Name; book.Number = book.ShadowNumber + "A"; }
                     }
@@ -60,6 +62,14 @@ internal static class Program
             if(DataManager.CommitBatch(library,legacyPlans,()=>{}).Updated!=1||book.Publisher!="Legacy Publisher"||book.Number!="1A")
                 throw new InvalidOperationException("Original-style IBooks source plugin failed.");
             DataManager.UndoBatch(library,()=>{});
+            foreach(string hook in new[]{"Library","Editor"}){
+                var scoped=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),new[]{book});
+                var scopedOutput=await ScriptWorker.RunAsync(scoped);
+                var scopedPlans=ScriptPlans.Preview(scoped,scopedOutput,new[]{book});
+                DataManager.CommitBatch(library,scopedPlans,()=>{});
+                if(book.Title!=hook+" hook"||(hook=="Library"&&book.Field("BlackAndWhite")!="Yes"))throw new InvalidOperationException("C# explicit hook dispatch failed: "+hook);
+                DataManager.UndoBatch(library,()=>{});
+            }
             File.WriteAllText(marker,"[Plugin]\nReferences=missing.dll\n");
             bool dependencyBlocked=false;
             try{await ScriptWorker.RunAsync(legacyRequest);}catch(InvalidOperationException){dependencyBlocked=true;}
@@ -156,7 +166,22 @@ internal static class Program
             if(book.Publisher!="Test Publisher"||book.Year!="2020")throw new InvalidOperationException("Script apply failed.");
             DataManager.UndoLocal(book,plans.Single());
             if(book.Publisher!="Original"||book.Year!="2000")throw new InvalidOperationException("Script undo failed.");
-            Console.WriteLine("Legacy Python 2 Books script worker, preview and undo passed.");return 0;
+            string scopes=Path.Combine(directory,"scopes.py");
+            File.WriteAllText(scopes,"#@Name Scoped command\n#@Hook Books, Library, Editor\ndef run(books):\n    assert ComicRack.Localize('x','y','Label') == 'Label'\n    for book in ComicRack.App.GetLibraryBooks():\n        assert ComicRack.App.GetBook(book.FilePath) is book\n        book.Title = book.ShadowSeries + ' #' + book.ShadowNumber\n        if book.HasBeenRead:\n            book.Publisher = 'Read publisher'\n");
+            var scoped=PluginCatalog.Discover(scopes);
+            if(scoped.Count!=3||scoped.Any(c=>!c.Supported))throw new InvalidOperationException("Multiple original hook annotations were not split.");
+            book.Path=Path.Combine(directory,"book.cbz");book.Number="1";book.Read=true;
+            var libraryRequest=ScriptPlans.Snapshot(scoped.Single(c=>c.Hook=="Library"),new[]{book});
+            var libraryOutput=await ScriptWorker.RunAsync(libraryRequest);
+            var scopePlans=ScriptPlans.Preview(libraryRequest,libraryOutput,new[]{book});
+            if(scopePlans.Single().Changes.Count!=2)throw new InvalidOperationException("Python scoped host metadata query failed.");
+            DataManager.ApplyLocal(book,scopePlans.Single());
+            if(book.Title!="Fixture #1"||book.Publisher!="Read publisher")throw new InvalidOperationException("Python original property aliases failed.");
+            DataManager.UndoLocal(book,scopePlans.Single());
+            bool rejected=false;
+            try{await ScriptWorker.RunAsync(ScriptPlans.Snapshot(scoped.Single(c=>c.Hook=="Books"),new[]{book}));}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new InvalidOperationException("Selected-books command was incorrectly offered an entire-library host snapshot.");
+            Console.WriteLine("Legacy Python 2 Books, Library and Editor discovery, scoped host queries, preview and undo passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
