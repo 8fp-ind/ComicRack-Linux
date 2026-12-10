@@ -13,7 +13,6 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if(args.Length==3&&args[0]=="--script-worker")return ScriptWorker.Execute(args[1],args[2]);
         if(args.Contains("--smoke-cache"))return SmokeCache();
         if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
