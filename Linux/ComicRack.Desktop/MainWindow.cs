@@ -883,10 +883,11 @@ public sealed class MainWindow : Window
         RequireWritable();
         var selected=Selected();
         if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
-        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted native C# metadata script",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source"){Patterns=new[]{"*.cs"}}}});
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose trusted C# script or source plugin",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("C# source or plugin marker"){Patterns=new[]{"*.cs","*.csplugin"}}}});
         if(files.Count==0)return;
         string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
-        await ChooseAndRunScript(selected,new[]{new ScriptCommand(path,"Update",Path.GetFileName(path),"Books","Native C# metadata adapter")});
+        bool legacy=path.EndsWith(".csplugin",StringComparison.OrdinalIgnoreCase);
+        await ChooseAndRunScript(selected,new[]{new ScriptCommand(path,legacy?"Execute":"Update",Path.GetFileName(path),"Books",legacy?"Limited original IBooks source adapter":"Native C# metadata adapter")});
     }
     private async Task RunScript()
     {
@@ -904,7 +905,7 @@ public sealed class MainWindow : Window
         if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
         var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new DockPanel{Margin=new Thickness(12)};
-        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook and native C# Update(ScriptComicBook[] books) contract are supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook, limited original IBooks source contract, and native C# Update(ScriptComicBook[] books) contract are supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
