@@ -7,13 +7,16 @@ using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
 
-internal sealed record PageExportRequest(int[] Order,bool SingleImage);
+internal sealed record PageExportRequest(int[] Order,bool SingleImage,Dictionary<int,PixelEdit> Edits);
 
 internal sealed class PageExportWindow : Window
 {
     private readonly string source;
     private readonly IReadOnlyList<ComicPage> pages;
     private readonly List<int> order;
+    private readonly Dictionary<int,PixelEdit> edits=new();
+    private readonly ComboBox rotation=new(){ItemsSource=new[]{0,90,180,270},SelectedIndex=0};
+    private readonly TextBox[] margins=Enumerable.Range(0,4).Select(_=>new TextBox{Text="0",Width=70}).ToArray();
     private readonly ListBox list=new(){MinWidth=270};
     private readonly Image preview=new(){Stretch=Stretch.Uniform,MaxHeight=460};
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};
@@ -22,11 +25,11 @@ internal sealed class PageExportWindow : Window
     public PageExportWindow(string source,IReadOnlyList<ComicPage> pages)
     {
         this.source=source;this.pages=pages;order=Enumerable.Range(0,pages.Count).ToList();
-        Title="Reorder and export comic pages";Width=1000;Height=720;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title="Edit and export comic pages";Width=1100;Height=840;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("340,*"),Margin=new Thickness(12)};
         grid.Children.Add(list);
         var panel=new StackPanel{Spacing=8,Margin=new Thickness(12,0,0,0)};
-        panel.Children.Add(new TextBlock{Text="Reorder or omit pages in a NEW CBZ. Original comic stays unchanged. Only selected page images and remapped ComicInfo metadata are included.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Reorder or omit pages in a NEW CBZ. Original comic stays unchanged. Only selected page images and remapped ComicInfo metadata are included. Crop margins are pixels measured from the original image before rotation. Edited pages become PNGs.",TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(preview);
         var buttons=new WrapPanel{Orientation=Orientation.Horizontal};
         void Button(string title,Action action){var b=new Button{Content=title,Margin=new Thickness(3)};b.Click+=(_,_)=>action();buttons.Children.Add(b);}
@@ -34,14 +37,40 @@ internal sealed class PageExportWindow : Window
         Button("Omit page",()=>{if(list.SelectedIndex<0||order.Count<=1)return;int index=list.SelectedIndex;order.RemoveAt(index);Refresh(Math.Min(index,order.Count-1));});
         Button("Reset order",()=>{order.Clear();order.AddRange(Enumerable.Range(0,pages.Count));Refresh(0);});
         panel.Children.Add(buttons);
+        var geometry=new WrapPanel{Orientation=Orientation.Horizontal};
+        geometry.Children.Add(new TextBlock{Text="Rotate clockwise",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4)});
+        geometry.Children.Add(rotation);
+        string[] labels=["Left","Top","Right","Bottom"];
+        for(int i=0;i<4;i++){
+            geometry.Children.Add(new TextBlock{Text=labels[i],VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4)});
+            geometry.Children.Add(margins[i]);
+        }
+        panel.Children.Add(geometry);
+        var stage=new Button{Content="Stage crop / rotation and preview"};
+        stage.Click+=async(_,_)=>{
+            if(list.SelectedIndex<0)return;
+            if(margins.Any(m=>!int.TryParse(m.Text,out int n)||n<0)){status.Text="Crop margins must be nonnegative integer pixels.";return;}
+            int[] values=margins.Select(m=>int.Parse(m.Text!)).ToArray();
+            var edit=new PixelEdit((int)(rotation.SelectedItem??0),values[0],values[1],values[2],values[3]);
+            int sourceIndex=order[list.SelectedIndex];
+            if(edit.IsIdentity)edits.Remove(sourceIndex);else edits[sourceIndex]=edit;
+            await Preview();
+        };
+        panel.Children.Add(stage);
+        var clear=new Button{Content="Reset highlighted image edits"};
+        clear.Click+=async(_,_)=>{
+            if(list.SelectedIndex<0)return;
+            edits.Remove(order[list.SelectedIndex]);LoadControls();await Preview();
+        };
+        panel.Children.Add(clear);
         var export=new Button{Content="Export ordered pages as new CBZ"};
-        export.Click+=(_,_)=>{if(order.Count>0)Close(new PageExportRequest(order.ToArray(),false));};
+        export.Click+=(_,_)=>{if(order.Count>0)Close(new PageExportRequest(order.ToArray(),false,new(edits)));};
         panel.Children.Add(export);
         var single=new Button{Content="Export highlighted image"};
-        single.Click+=(_,_)=>{if(list.SelectedIndex>=0)Close(new PageExportRequest(new[]{order[list.SelectedIndex]},true));};
+        single.Click+=(_,_)=>{if(list.SelectedIndex>=0)Close(new PageExportRequest(new[]{order[list.SelectedIndex]},true,new(edits)));};
         panel.Children.Add(single);panel.Children.Add(status);
         var scroll=new ScrollViewer{Content=panel};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);Content=grid;
-        list.SelectionChanged+=async(_,_)=>await Preview();
+        list.SelectionChanged+=async(_,_)=>{LoadControls();await Preview();};
         Opened+=(_,_)=>Refresh(0);
         Closed+=(_,_)=>{closed=true;pending?.Cancel();Clear();};
     }
@@ -57,18 +86,31 @@ internal sealed class PageExportWindow : Window
         if(i<0||j<0||j>=order.Count)return;
         (order[i],order[j])=(order[j],order[i]);Refresh(j);
     }
+    private void LoadControls()
+    {
+        if(list.SelectedIndex<0||list.SelectedIndex>=order.Count)return;
+        var edit=edits.GetValueOrDefault(order[list.SelectedIndex])??new PixelEdit(0,0,0,0,0);
+        rotation.SelectedItem=edit.Rotation;
+        int[] values=[edit.Left,edit.Top,edit.Right,edit.Bottom];
+        for(int i=0;i<4;i++)margins[i].Text=values[i].ToString();
+    }
     private void Clear(){var old=preview.Source as IDisposable;preview.Source=null;old?.Dispose();}
     private async Task Preview()
     {
         pending?.Cancel();Clear();
         int i=list.SelectedIndex;
         if(i<0||i>=order.Count)return;
-        var page=pages[order[i]];
+        int sourceIndex=order[i];var page=pages[sourceIndex];
+        var edit=edits.GetValueOrDefault(sourceIndex);
         var request=new CancellationTokenSource();pending=request;
         try{
-            var bytes=await Task.Run(()=>ComicArchive.ReadPage(source,page,request.Token),request.Token);
+            var bytes=await Task.Run(()=>{
+                var original=ComicArchive.ReadPage(source,page,request.Token);
+                return edit==null?original:PagePixels.Transform(original,edit).Bytes;
+            },request.Token);
             if(closed||request.IsCancellationRequested)return;
             using var stream=new MemoryStream(bytes);preview.Source=Bitmap.DecodeToWidth(stream,480);
+            status.Text=$"{order.Count} pages included; {edits.Count} staged pixel edit(s).";
         }catch(OperationCanceledException){}
         catch(Exception ex){if(!closed&&!request.IsCancellationRequested)status.Text="Preview unavailable: "+ex.Message;}
         finally{if(ReferenceEquals(pending,request))pending=null;request.Dispose();}
