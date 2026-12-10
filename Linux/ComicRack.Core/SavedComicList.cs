@@ -29,7 +29,7 @@ public sealed class ComicRule
             foreach(var rule in Children) rule.Validate(depth+1);
             return;
         }
-        if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);return;}
+        if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);if(CustomValueName!=null&&Field!=CustomMetadata.Field)throw new ArgumentException("Invalid legacy custom condition.");return;}
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
@@ -46,7 +46,7 @@ public sealed class ComicRule
             bool grouped = MatchAny ? Children.Any(r=>r.Matches(b)) : Children.All(r=>r.Matches(b));
             return Negate ? !grouped : grouped;
         }
-        if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b);return Negate?!legacy:legacy;}
+        if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b,CustomValueName);return Negate?!legacy:legacy;}
         string path=b.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":b.Path;
         string actual = Field switch {
             "Read" => b.Read ? "Yes" : "No", "Path" => path,
