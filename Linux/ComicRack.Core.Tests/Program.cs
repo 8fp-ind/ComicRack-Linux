@@ -638,6 +638,14 @@ try
     bool badTotal=false;try{AutoNumber.Preview(numbered.Books,5,false,4);}catch(ArgumentException){badTotal=true;}
     Check(badTotal,"Autonumber rejects invalid total");
 
+    string csharpPackage=Path.Combine(directory,"source.crplugin");
+    using(var package=ZipFile.Open(csharpPackage,ZipArchiveMode.Create)){
+        using(var writer=new StreamWriter(package.CreateEntry("Fixture.csplugin").Open()))writer.Write("[Plugin]");
+        using(var writer=new StreamWriter(package.CreateEntry("Fixture.cs").Open()))writer.Write("not compiled during installation");
+    }
+    var sourcePlugin=PluginPackages.Install(csharpPackage,Path.Combine(directory,"source-plugins"));
+    Check(sourcePlugin.Commands.Single().Method=="Execute"&&sourcePlugin.Commands[0].Path.EndsWith(".csplugin"),"Discover C# plugin marker without compilation");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
