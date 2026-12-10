@@ -6,6 +6,10 @@ namespace ComicRack.Linux.Core;
 public sealed class LibraryBook
 {
     public string Path { get; set; } = "";
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Volume { get; set; } = "";
+    public string Format { get; set; } = "";
+    public string? OriginalXml { get; set; }
     public string Series { get; set; } = "";
     public string Number { get; set; } = "";
     public string Title { get; set; } = "";
@@ -23,6 +27,7 @@ public sealed class LocalLibrary
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
         { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar" };
     public List<LibraryBook> Books { get; set; } = new();
+    public List<SavedComicList> Lists { get; set; } = new();
 
     public static LocalLibrary Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<LocalLibrary>(File.ReadAllText(path))
@@ -50,7 +55,7 @@ public sealed class LocalLibrary
         token.ThrowIfCancellationRequested();
         var name = ComicNameInfo.FromFilePath(path);
         var book = new LibraryBook { Path = path, Series = name.Series, Number = name.Number,
-            Title = name.Title, Year = name.Year > 0 ? name.Year.ToString() : "" };
+            Title = name.Title, Year = name.Year > 0 ? name.Year.ToString() : "", Volume = name.Volume > 0 ? name.Volume.ToString() : "", Format = name.Format };
         try
         {
             var info = ComicArchive.ReadMetadata(path, token);
@@ -61,6 +66,8 @@ public sealed class LocalLibrary
                 book.Title = info.Get("Title") ?? book.Title;
                 book.Year = info.Get("Year") ?? book.Year;
                 book.Publisher = info.Get("Publisher") ?? "";
+                book.Volume = info.Get("Volume") ?? book.Volume;
+                book.Format = info.Get("Format") ?? book.Format;
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -92,6 +99,8 @@ public sealed class LocalLibrary
         {
             if (index.TryGetValue(book.Path, out var old))
             {
+                book.Id = old.Id;
+                book.OriginalXml ??= old.OriginalXml;
                 book.LastPage = old.LastPage;
                 book.Read = old.Read;
             }
