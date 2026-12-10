@@ -698,6 +698,32 @@ try
     var importedSize=ComicRackImport.ImportDatabase(sizeDb,"","");
     Check(importedSize.Warnings.Count==0&&importedSize.Books.Single().ImportedFileSize==1024&&importedSize.Lists.Single().LimitSeed==777&&importedSize.Lists.Single().LimitRandom&&importedSize.Lists.Single().Resolve(importedSize.Books).Count()==1,"Import original random MB limit and stored file size");
 
+    string legacyProfileFile=Path.Combine(directory,"dataMan.dat");
+    File.WriteAllText(legacyProfileFile,"""
+        <collection name="Legacy fixture" version="2.07.06.830">
+          <ruleset name="After group" rulesetmode="AND"><rule field="Publisher" modifier="Is" value="New publisher"/><action field="Title" modifier="SetValue" value="{Series}"/></ruleset>
+          <group name="Batman defaults">
+            <filtersanddefaults rulesetmode="AND"><rule field="Series" modifier="Is" value="Batman"/><action field="Publisher" modifier="SetValue" value="New publisher"/></filtersanddefaults>
+            <ruleset name="Before defaults" rulesetmode="AND"><rule field="Publisher" modifier="Is" value="Original"/><action field="Imprint" modifier="SetValue" value="Group child"/></ruleset>
+          </group>
+          <disabled><ruleset rulesetmode="AND"><action field="Title" modifier="Calc" value="unsupported and disabled"/></ruleset></disabled>
+        </collection>
+        """);
+    var legacyProfile=LegacyDataManagerImport.Import(legacyProfileFile);
+    var profileBook=new LibraryBook{Path="/fixture/legacy.cbz",Series="Batman",Publisher="Original",Title="Before"};
+    var otherProfileBook=new LibraryBook{Path="/fixture/other.cbz",Series="Other",Publisher="Original",Title="Before"};
+    var profileLibrary=new LocalLibrary{Books=new(){profileBook,otherProfileBook}};
+    var profilePlans=DataManager.Preview(profileLibrary.Books,legacyProfile);
+    Check(profilePlans.Count==1&&profilePlans[0].Changes.Count==3&&profileBook.Publisher=="Original","Legacy hierarchical profile previews without mutating live books");
+    Check(DataManager.CommitBatch(profileLibrary,profilePlans,()=>{}).Updated==1&&profileBook.Publisher=="New publisher"&&profileBook.Title=="Batman"&&profileBook.Field("Imprint")=="Group child"&&otherProfileBook.Title=="Before","Legacy group filters, child order, post-child defaults and sequential rules");
+    Check(DataManager.UndoBatch(profileLibrary,()=>{}).Updated==1&&profileBook.Publisher=="Original"&&profileBook.Title=="Before","Legacy profile transactional undo");
+    string legacyExchange=Path.Combine(directory,"legacy-exchange.json");
+    DataPresetExchange.Export(legacyExchange,new[]{legacyProfile});
+    Check(DataPresetExchange.Import(legacyExchange).Single().Steps!.Count==2,"Legacy profile native backup roundtrip");
+    File.WriteAllText(legacyProfileFile,"""<collection version="2"><ruleset rulesetmode="AND"><action field="Title" modifier="Calc" value="1+1"/></ruleset></collection>""");
+    bool unsupportedLegacy=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(NotSupportedException){unsupportedLegacy=true;}
+    Check(unsupportedLegacy,"Unsupported legacy action rejects whole profile without execution");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
