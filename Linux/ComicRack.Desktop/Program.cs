@@ -72,7 +72,7 @@ internal static class Program
                 using cYo.Projects.ComicRack.Plugins;
                 public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath, IReaderResized, IComicInfoUI, IQuickOpenUI, IDrawThumbnailOverlay {
                     public override string Key { get; set; } = "fixture";
-                    protected override void OnLoad() { Log("Loaded"); }
+                    protected override void OnLoad() { Log("Loaded"); if(ComicRack.App.GetComicFields().Count==0)throw new System.Exception("Host fields unavailable"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
                     void IEditor.Execute(ComicBook[] books) { books[0].Title="Editor hook"; }
                     void IStartup.Execute() { System.IO.File.WriteAllText(System.IO.Path.Combine(ScriptPath,"started.txt"),"started"); }
@@ -210,8 +210,11 @@ internal static class Program
                 namespace cYo.Projects.ComicRack.Plugins {
                     public interface IDotNetCommand {}
                     public interface IBooks : IDotNetCommand { void Execute(cYo.Projects.ComicRack.Engine.ComicBook[] books); }
-                    public abstract class DotNetPlugin { public abstract string Key {get;set;} public virtual string Name {get;set;} protected virtual void OnLoad() {} }
+                    public interface IPluginConfig { System.Collections.Generic.IEnumerable<string> LibraryPaths {get;} }
+                    public interface IPluginEnvironment : IPluginConfig, System.ICloneable { Automation.IApplication App {get;} string CommandPath {get;set;} }
+                    public abstract class DotNetPlugin { protected IPluginEnvironment ComicRack {get;} public abstract string Key {get;set;} public virtual string Name {get;set;} protected virtual void OnLoad() {} }
                 }
+                namespace cYo.Projects.ComicRack.Plugins.Automation { public interface IApplication { System.Collections.Generic.IDictionary<string,string> GetComicFields(); string ProductVersion {get;} } }
                 """,originalEngine);
             string binary=Path.Combine(compiledFolder,"PortableFixture.dll");
             BuildBinary(binary,"PortableFixture","""
@@ -220,11 +223,11 @@ internal static class Program
                 public sealed class PortableFixture:DotNetPlugin,IBooks {
                     public override string Key {get;set;}="portable";
                     public PortableFixture(){Name="Portable binary fixture";}
-                    public void Execute(ComicBook[] books) { foreach(var comic in books)comic.Publisher="Binary "+comic.ShadowSeries; }
+                    public void Execute(ComicBook[] books) { if(!ComicRack.App.GetComicFields().ContainsKey("Series"))throw new System.Exception("Host fields missing"); if(!System.Linq.Enumerable.Contains(ComicRack.LibraryPaths,"/fixture/library"))throw new System.Exception("Host library roots missing"); foreach(var comic in books)comic.Publisher="Binary "+comic.ShadowSeries; }
                 }
                 """,originalEngine,originalPlugins);
             if(!PluginCatalog.IsCompiledCandidate(binary)||PluginCatalog.IsCompiledCandidate(originalEngine))throw new InvalidOperationException("Compiled plugin metadata discovery failed.");
-            var binaryRequest=ScriptPlans.Snapshot(new ScriptCommand(binary,"Execute","Portable","Books",""),new[]{book});
+            var binaryRequest=ScriptPlans.Snapshot(new ScriptCommand(binary,"Execute","Portable","Books",""),new[]{book}) with {LibraryPaths=new[]{"/fixture/library"}};
             var binaryPlans=ScriptPlans.Preview(binaryRequest,await ScriptWorker.RunAsync(binaryRequest),new[]{book});
             DataManager.CommitBatch(library,binaryPlans,()=>{});
             if(book.Publisher!="Binary Fixture")throw new InvalidOperationException("Original assembly-name binary bridge failed.");
