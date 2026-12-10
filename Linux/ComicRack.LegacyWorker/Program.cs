@@ -130,6 +130,40 @@ internal static class ScriptWorker
                         if name != "TwoPageDisplay":
                             raise NotImplementedError("Unsupported native reader property: "+name)
                         self.__dict__[name]=bool(value)
+                class UIControl:
+                    def __init__(self):
+                        self.rows = []
+                    def Clear(self):
+                        self.rows = []
+                    def _add(self, kind, label, value):
+                        if len(self.rows) >= 200:
+                            raise ValueError('Panel row limit reached')
+                        self.rows.append((kind, unicode(label), unicode(value)))
+                    def AddHeading(self, text):
+                        self._add('Heading', '', text)
+                    def AddText(self, text):
+                        self._add('Text', '', text)
+                    def AddField(self, label, value):
+                        self._add('Field', label, value)
+                    def AddLink(self, label, url):
+                        self._add('Link', label, url)
+                class _CROverlay:
+                    def __init__(self):
+                        self.marks = []
+                    def _add(self, mark):
+                        if len(self.marks) >= 100:
+                            raise ValueError('Overlay command limit reached')
+                        self.marks.append(mark)
+                    def FillRectangle(self, color, x, y, w, h):
+                        self._add(('FillRectangle', x,y,w,h,color,'',12))
+                    def DrawRectangle(self, color, x, y, w, h):
+                        self._add(('DrawRectangle', x,y,w,h,color,'',12))
+                    def DrawText(self, color, text, x, y, fontSize=12):
+                        self._add(('DrawText', x,y,0,0,color,text,fontSize))
+                class _CRBounds:
+                    def __init__(self,w,h):
+                        self.X = self.Y = 0
+                        self.Width, self.Height = w,h
                 class _CRHost:
                     App = _CRApplication()
                     ComicDisplay = _CRDisplay()
@@ -161,6 +195,28 @@ internal static class ScriptWorker
             engine.Execute(source.ToString(),scope);
             engine.ExecuteFile(command.Path,scope);
             source.Clear();
+            if(request.Hook is "ComicInfoUI" or "QuickOpenUI"){
+                engine.Execute("_cr_panel = "+command.Method+"()\n_cr_panel.ShowInfo(_cr_books)\n_cr_rows = _cr_panel.rows",scope);
+                var rows=((System.Collections.IEnumerable)scope.GetVariable("_cr_rows")).Cast<object>().Take(201).Select(row=>{
+                    var f=((System.Collections.IEnumerable)row).Cast<object>().ToArray();
+                    if(f.Length!=3)throw new InvalidDataException("Invalid native panel row.");
+                    return new PluginPanelRow(Convert.ToString(f[0])??"",Convert.ToString(f[1])??"",Convert.ToString(f[2])??"");
+                }).ToArray();
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(PluginVisuals.ValidatePanel(rows)));return 0;
+            }
+            if(request.Hook=="DrawThumbnailOverlay"){
+                engine.Execute("_cr_overlays = []\nfor _cr_book in _cr_books:\n    _cr_canvas = _CROverlay()\n    "+command.Method+"(_cr_book,_cr_canvas,_CRBounds("+request.OverlayWidth+","+request.OverlayHeight+"),"+request.OverlayFlags+")\n    _cr_overlays.append((_cr_book.Id,_cr_canvas.marks))",scope);
+                var rows=((System.Collections.IEnumerable)scope.GetVariable("_cr_overlays")).Cast<object>().Take(request.Books.Count+1).Select(row=>{
+                    var f=((System.Collections.IEnumerable)row).Cast<object>().ToArray();
+                    var marks=((System.Collections.IEnumerable)f[1]).Cast<object>().Take(101).Select(mark=>{
+                        var m=((System.Collections.IEnumerable)mark).Cast<object>().ToArray();
+                        if(m.Length!=8)throw new InvalidDataException("Invalid native overlay mark.");
+                        return new PluginOverlayMark(Convert.ToString(m[0])??"",Convert.ToInt32(m[1]),Convert.ToInt32(m[2]),Convert.ToInt32(m[3]),Convert.ToInt32(m[4]),Convert.ToString(m[5])??"",Convert.ToString(m[6])??"",Convert.ToInt32(m[7]));
+                    }).ToList();
+                    return new PluginOverlayResult(Guid.Parse(Convert.ToString(f[0])!),marks);
+                }).ToArray();
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(PluginVisuals.ValidateOverlay(request,rows)));return 0;
+            }
             if(request.Hook=="ReaderResized"){
                 engine.Execute(command.Method+"("+request.ReaderWidth.ToString(CultureInfo.InvariantCulture)+","+request.ReaderHeight.ToString(CultureInfo.InvariantCulture)+")",scope);
                 engine.Execute("_cr_two_pages = ComicRack.ComicDisplay.TwoPageDisplay",scope);
