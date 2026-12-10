@@ -232,7 +232,14 @@ internal static class Program
             DataManager.CommitBatch(library,binaryPlans,()=>{});
             if(book.Publisher!="Binary Fixture")throw new InvalidOperationException("Original assembly-name binary bridge failed.");
             DataManager.UndoBatch(library,()=>{});
-            Console.WriteLine("Native C#, original-style source and limited portable compiled binary plugin tests passed.");return 0;
+            string customScript=Path.Combine(directory,"custom.cs");
+            File.WriteAllText(customScript,"using ComicRack.Linux.Desktop; public static class Custom { public static void Update(ScriptComicBook[] books) { var b=books[0]; b.SetCustomValue(\"Status\",\"Read, reviewed=yes\"); if(b.GetCustomValue(\"status\")!=\"Read, reviewed=yes\")throw new System.Exception(\"Custom case lookup\"); b.SetCustomValue(\"Temporary\",\"remove\");b.DeleteCustomValue(\"temporary\"); } }");
+            var customRequest=ScriptPlans.Snapshot(new ScriptCommand(customScript,"Update","Custom","Books",""),new[]{book});
+            var customPlans=ScriptPlans.Preview(customRequest,await ScriptWorker.RunAsync(customRequest),new[]{book});
+            DataManager.ApplyLocal(book,customPlans.Single());
+            if(CustomMetadata.Get(book.Field(CustomMetadata.Field),"STATUS")!="Read, reviewed=yes"||CustomMetadata.Get(book.Field(CustomMetadata.Field),"Temporary")!=null)throw new InvalidOperationException("C# original custom value methods failed.");
+            DataManager.UndoLocal(book,customPlans.Single());
+            Console.WriteLine("Native C#, original-style source, portable compiled binary and custom value tests passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
@@ -401,7 +408,13 @@ internal static class Program
             var newResults=await ScriptWorker.RunAsync(newRequest);
             var newRecords=ScriptPlans.PreviewNewBooks(newRequest,newResults,Array.Empty<LibraryBook>());
             if(newRecords.Single().Series!="New fixture"||newRecords.Single().Number!="1")throw new InvalidOperationException("Python AddNewBook failed.");
-            Console.WriteLine("Python metadata, lists, events, providers, native panels, overlay, XML and new book creation hooks passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook Books\ndef update(books):\n    b=books[0]\n    b.SetCustomValue('Status','Read, reviewed=yes')\n    assert b.GetCustomValue('status')=='Read, reviewed=yes'\n    b.SetCustomValue('Temporary','remove')\n    b.DeleteCustomValue('temporary')\n");
+            var customRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),new[]{book});
+            var customPlans=ScriptPlans.Preview(customRequest,await ScriptWorker.RunAsync(customRequest),new[]{book});
+            DataManager.ApplyLocal(book,customPlans.Single());
+            if(CustomMetadata.Get(book.Field(CustomMetadata.Field),"STATUS")!="Read, reviewed=yes"||CustomMetadata.Get(book.Field(CustomMetadata.Field),"Temporary")!=null)throw new InvalidOperationException("Python original custom value methods failed.");
+            DataManager.UndoLocal(book,customPlans.Single());
+            Console.WriteLine("Python metadata, lists, events, providers, native panels, overlay, XML, new books and custom value hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
