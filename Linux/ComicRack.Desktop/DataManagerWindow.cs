@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
@@ -36,6 +37,8 @@ internal sealed class DataManagerWindow : Window
         AddButton(bar,"New preset",()=>{presets.SelectedItem=null;Load(null);return Task.CompletedTask;});
         AddButton(bar,"Save preset",SavePreset);
         AddButton(bar,"Delete preset",DeletePreset);
+        AddButton(bar,"Import presets",ImportPresets);
+        AddButton(bar,"Export saved presets",ExportPresets);
         body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
         body.Children.Add(conditions);
@@ -130,6 +133,25 @@ internal sealed class DataManagerWindow : Window
         foreach(var r in conditionRows)result.Conditions.Add(new ComicRule{Field=(string)r.Field.SelectedItem!,Operator=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Value2=r.B.Text??"",Negate=r.Not.IsChecked==true});
         foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
         result.Validate();return result;
+    }
+    private async Task ImportPresets()
+    {
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Import native Data Manager presets",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Data Manager presets"){Patterns=new[]{"*.json"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+        var imported=await Task.Run(()=>DataPresetExchange.Import(path));
+        library.DataRules.AddRange(imported);
+        try{saveLibrary();}catch{foreach(var rule in imported)library.DataRules.Remove(rule);throw;}
+        ReloadPresets(imported.FirstOrDefault());
+        status.Text=$"Imported {imported.Count} new presets. Existing presets retained.";
+    }
+    private async Task ExportPresets()
+    {
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="Export all saved Data Manager presets",SuggestedFileName="data-manager-presets.json",DefaultExtension="json",FileTypeChoices=new[]{new FilePickerFileType("Data Manager presets"){Patterns=new[]{"*.json"}}}});
+        if(file==null)return;
+        string path=file.TryGetLocalPath()??throw new IOException("Choose a local file.");
+        DataPresetExchange.Export(path,library.DataRules);
+        status.Text="Exported saved presets.";
     }
     private Task SavePreset()
     {
