@@ -497,6 +497,19 @@ try
     try{ZipMetadataWriter.EditPages(pageArchive,new[]{new PageMetadata(-1,"Story","",false)});}catch(ArgumentException){badPageBlocked=true;}
     Check(badPageBlocked&&File.ReadAllBytes(pageArchive).SequenceEqual(validPageBytes),"Invalid page metadata cannot replace archive");
 
+    foreach(bool rar5 in new[]{false,true})
+    {
+        string rarFile=Path.Combine(directory,rar5?"fixture-rar5.cbr":"fixture-rar4.cbr");
+        var contents=new[]{("page1.jpg",Encoding.UTF8.GetBytes("RAR stored page")),("ComicInfo.xml",Encoding.UTF8.GetBytes("<ComicInfo><Series>RAR fixture</Series></ComicInfo>"))};
+        if(rar5)RarFixtures.WriteRar5(rarFile,contents);else RarFixtures.WriteRar4(rarFile,contents);
+        var rarPages=ComicArchive.ListPages(rarFile);
+        Check(rarPages.Count==1&&Encoding.UTF8.GetString(ComicArchive.ReadPage(rarFile,rarPages[0]))=="RAR stored page","Read actual stored "+(rar5?"RAR5":"RAR4")+" page");
+        Check(ComicArchive.ReadMetadata(rarFile)?.Get("Series")=="RAR fixture","Read actual RAR metadata");
+        string convertedRar=Path.ChangeExtension(rarFile,".cbz");
+        ArchiveConverter.ConvertToCbz(rarFile,convertedRar);
+        Check(ComicArchive.ReadMetadata(convertedRar)?.Get("Series")=="RAR fixture"&&Encoding.UTF8.GetString(ComicArchive.ReadPage(convertedRar,ComicArchive.ListPages(convertedRar)[0]))=="RAR stored page","Convert RAR to CBZ preserving content");
+    }
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
