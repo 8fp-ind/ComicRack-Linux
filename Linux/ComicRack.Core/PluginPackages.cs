@@ -56,7 +56,8 @@ public static class PluginPackages
                 var pair=line.Split('=',2);if(pair.Length==2&&pair[0].Trim().Equals("Name",StringComparison.OrdinalIgnoreCase)){name=pair[1].Trim();break;}
             }
         var commands=Directory.EnumerateFiles(folder,"*.py",options).SelectMany(PluginCatalog.Discover)
-            .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).SelectMany(p=>new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized","ComicInfoUI","QuickOpenUI","DrawThumbnailOverlay"}.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate source plugin hook; actual interface verified during compilation.")))).ToArray();
+            .Concat(Directory.EnumerateFiles(folder,"*.csplugin",options).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate source plugin hook; actual interface verified during compilation."))))
+            .Concat(Directory.EnumerateFiles(folder,"*.dll",options).Where(PluginCatalog.IsCompiledCandidate).SelectMany(p=>PluginCatalog.SourceHooks.Select(hook=>new ScriptCommand(p,"Execute",Path.GetFileNameWithoutExtension(p),hook,"Candidate portable compiled plugin; compatibility verified only on explicit execution.")))).ToArray();
         return new(folder,name,commands,!Path.GetFileName(folder).StartsWith("disabled-",StringComparison.Ordinal));
     }
     public static IReadOnlyList<InstalledPlugin> List(string root,bool includeDisabled=false)
