@@ -70,6 +70,7 @@ public static class ComicRackImport
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
+                ImportedFileSize=long.TryParse(Value(e,"FileSize"),out long importedSize)&&importedSize>=0?importedSize:null,
                 Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) };
             // Explicit database metadata takes precedence over archive and filename values on rescan.
             book.ApplyFields(book.Metadata.ToDictionary(x=>x.Key,x=>x.Value),local:true);
@@ -106,9 +107,15 @@ public static class ComicRackImport
                         var selection=Value(e,"LimitSelectionType");
                         string limitValue=Value(e,"LimitValue");
                         int max=limitValue==""?25:int.TryParse(limitValue,out var n)?n:-1;
-                        if(Value(e,"LimitType") is not ("" or "Count")||selection is not ("SortedBySeries" or "Position")||max<=0)
-                            list.UnsupportedReason="Random, size-based or nonpositive upstream limit needs migration.";
-                        else{list.MaxResults=max;list.LimitByPosition=selection=="Position";}
+                        string unit=Value(e,"LimitType");
+                        if(unit=="")unit="Count";
+                        if(selection=="")selection="Random";
+                        if(unit is not ("Count" or "MB" or "GB")||selection is not ("SortedBySeries" or "Position" or "Random")||max<=0)
+                            list.UnsupportedReason="Unknown or nonpositive upstream limit.";
+                        else{
+                            list.MaxResults=max;list.LimitUnit=unit;list.LimitByPosition=selection=="Position";list.LimitRandom=selection=="Random";
+                            list.LimitSeed=int.TryParse(Value(e,"LimitRandomSeed"),out var seed)&&seed!=0?seed:Random.Shared.Next(1,int.MaxValue);
+                        }
                     }
                     if(list.UnsupportedReason==null)ParseRules(e,list);
                 }else list.UnsupportedReason="Unknown upstream list type: "+type;
