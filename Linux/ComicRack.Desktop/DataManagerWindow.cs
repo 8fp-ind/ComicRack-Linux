@@ -19,7 +19,8 @@ internal sealed class DataManagerWindow : Window
     private readonly StackPanel actions=new(){Spacing=5};
     private readonly TextBlock status=new(){TextWrapping=TextWrapping.Wrap};
     private readonly ListBox preview=new(){Height=200};
-    private readonly List<(ComboBox Field,ComboBox Op,TextBox A,TextBox B,CheckBox Not,Grid Row)> conditionRows=new();
+    private readonly List<ConditionEditor> conditionRows=new();
+    private sealed record ConditionEditor(Control View,Func<ComicRule> Read);
     private readonly List<(ComboBox Field,ComboBox Op,TextBox A,TextBox B,Grid Row)> actionRows=new();
     private readonly List<Button> buttons=new();
     private IReadOnlyList<DataPlan> plan=[];
@@ -43,6 +44,7 @@ internal sealed class DataManagerWindow : Window
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
         body.Children.Add(conditions);
         AddButton(body,"Add condition",()=>{AddCondition(new());return Task.CompletedTask;});
+        AddButton(body,"Add condition group",()=>{AddCondition(new ComicRule{Children=new(){new ComicRule()}});return Task.CompletedTask;});
         body.Children.Add(new TextBlock{Text="Actions — evaluated in order",FontWeight=FontWeight.SemiBold});
         body.Children.Add(new TextBlock{Text="For replacement, enter search text and replacement. For Copy field, enter the source field name in Value.",TextWrapping=TextWrapping.Wrap});
         body.Children.Add(actions);
@@ -84,8 +86,6 @@ internal sealed class DataManagerWindow : Window
     {
         name.Text=rule?.Name??"";matchAny.IsChecked=rule?.MatchAny==true;
         conditions.Children.Clear();actions.Children.Clear();conditionRows.Clear();actionRows.Clear();
-        if(rule?.Conditions.Any(c=>c.Children!=null)==true)
-        {status.Text="This preset contains nested conditions that this editor cannot edit.";plan=[];return;}
         foreach(var c in rule?.Conditions??[])AddCondition(c);
         foreach(var a in rule?.Actions??new List<MetadataAction>{new()})AddAction(a);
         Invalidate();
@@ -101,18 +101,52 @@ internal sealed class DataManagerWindow : Window
     }
     private void AddCondition(ComicRule rule)
     {
+        var editor=BuildCondition(rule,0);
+        var row=new DockPanel();
+        var remove=new Button{Content="Remove",Margin=new Thickness(3)};
+        DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);row.Children.Add(editor.View);
+        conditionRows.Add(editor);conditions.Children.Add(row);
+        remove.Click+=(_,_)=>{conditionRows.Remove(editor);conditions.Children.Remove(row);Invalidate();};
+        Invalidate();
+    }
+    private ConditionEditor BuildCondition(ComicRule rule,int depth)
+    {
+        if(rule.Children!=null){
+            var panel=new StackPanel{Spacing=5,Margin=new Thickness(14,3,0,3)};
+            var header=new WrapPanel{Orientation=Orientation.Horizontal};
+            var any=new CheckBox{Content="Match any (OR)",IsChecked=rule.MatchAny};
+            var negate=new CheckBox{Content="Not group",IsChecked=rule.Negate};
+            header.Children.Add(any);header.Children.Add(negate);panel.Children.Add(header);
+            var items=new StackPanel{Spacing=4};panel.Children.Add(items);
+            var editors=new List<ConditionEditor>();
+            void Add(ComicRule child){
+                var editor=BuildCondition(child,depth+1);var row=new DockPanel();
+                var remove=new Button{Content="Remove",Margin=new Thickness(3)};
+                DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);row.Children.Add(editor.View);
+                items.Children.Add(row);editors.Add(editor);
+                remove.Click+=(_,_)=>{items.Children.Remove(row);editors.Remove(editor);Invalidate();};
+            }
+            foreach(var child in rule.Children)Add(child);
+            var bar=new WrapPanel{Orientation=Orientation.Horizontal};
+            var leaf=new Button{Content="+ Condition",Margin=new Thickness(3)};
+            leaf.Click+=(_,_)=>{Add(new ComicRule());Invalidate();};bar.Children.Add(leaf);
+            var group=new Button{Content="+ Group",IsEnabled=depth<15,Margin=new Thickness(3)};
+            group.Click+=(_,_)=>{Add(new ComicRule{Children=new(){new ComicRule()}});Invalidate();};bar.Children.Add(group);
+            panel.Children.Add(bar);
+            any.IsCheckedChanged+=(_,_)=>Invalidate();negate.IsCheckedChanged+=(_,_)=>Invalidate();
+            return new(panel,()=>new ComicRule{Children=editors.Select(e=>e.Read()).ToList(),MatchAny=any.IsChecked==true,Negate=negate.IsChecked==true});
+        }
         var field=new ComboBox{ItemsSource=ComicRule.Fields,SelectedItem=rule.Field};
         var op=new ComboBox{ItemsSource=ComicRule.Operators,SelectedItem=rule.Operator};
         var a=new TextBox{Text=rule.Value,Watermark="Value"};
         var b=new TextBox{Text=rule.Value2,Watermark="Upper bound"};
         var not=new CheckBox{Content="Not",IsChecked=rule.Negate};
-        var remove=new Button{Content="Remove"};
-        var row=MakeRow(field,op,a,b,not,remove);
-        var entry=(field,op,a,b,not,row);conditionRows.Add(entry);conditions.Children.Add(row);
+        var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
+        var row=MakeRow(field,op,a,b,not,cs);
         field.SelectionChanged+=(_,_)=>Invalidate();op.SelectionChanged+=(_,_)=>Invalidate();
-        a.TextChanged+=(_,_)=>Invalidate();b.TextChanged+=(_,_)=>Invalidate();not.IsCheckedChanged+=(_,_)=>Invalidate();
-        remove.Click+=(_,_)=>{conditionRows.Remove(entry);conditions.Children.Remove(row);Invalidate();};
-        Invalidate();
+        a.TextChanged+=(_,_)=>Invalidate();b.TextChanged+=(_,_)=>Invalidate();
+        not.IsCheckedChanged+=(_,_)=>Invalidate();cs.IsCheckedChanged+=(_,_)=>Invalidate();
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=a.Text??"",Value2=b.Text??"",Negate=not.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
     private void AddAction(MetadataAction action)
     {
@@ -130,7 +164,7 @@ internal sealed class DataManagerWindow : Window
     private DataRuleSet ReadRules()
     {
         var result=new DataRuleSet{Name=string.IsNullOrWhiteSpace(name.Text)?"Untitled preset":name.Text,MatchAny=matchAny.IsChecked==true};
-        foreach(var r in conditionRows)result.Conditions.Add(new ComicRule{Field=(string)r.Field.SelectedItem!,Operator=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Value2=r.B.Text??"",Negate=r.Not.IsChecked==true});
+        foreach(var r in conditionRows)result.Conditions.Add(r.Read());
         foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
         result.Validate();return result;
     }
@@ -183,7 +217,7 @@ internal sealed class DataManagerWindow : Window
     }
     internal async Task SmokeCheck()
     {
-        Load(new DataRuleSet{Name="Smoke preset",Actions=new(){new MetadataAction{Field="Publisher",Operation="Set",Value="Test Publisher"}}});
+        Load(new DataRuleSet{Name="Smoke preset",Conditions=new(){new ComicRule{Children=new(){new ComicRule{Field="Series",Operator="Equals",Value="Fixture",IgnoreCase=false},new ComicRule{Field="Publisher",Operator="Equals",Value="Not the publisher"}},MatchAny=true}},Actions=new(){new MetadataAction{Field="Publisher",Operation="Set",Value="Test Publisher"}}});
         await BuildPreview();
         if(plan.Count!=books.Length||plan.Any(p=>p.Error!=null))throw new InvalidOperationException("Data Manager preview failed.");
         await Apply();
