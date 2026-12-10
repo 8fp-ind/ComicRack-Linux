@@ -50,6 +50,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
         toolbar.Children.Add(ActionButton("Data Manager", ManageData));
+        toolbar.Children.Add(ActionButton("Run Python script", RunScript));
         toolbar.Children.Add(ActionButton("Write local metadata to files", SyncMetadata));
         toolbar.Children.Add(ActionButton("Browse covers / stacks", BrowseCovers));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
@@ -589,6 +590,49 @@ public sealed class MainWindow : Window
             finally{active.Dispose();active=null;Refresh();}
         }
         status.Text=$"Synced {saved}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
+    }
+
+    private async Task RunScript()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics for the script.");
+        var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {Title="Select a trusted ComicRack Python script",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("Python"){Patterns=new[]{"*.py"}}}});
+        if(files.Count==0)return;
+        string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local script.");
+        var commands=PluginCatalog.Discover(path);
+        if(commands.Count==0)throw new InvalidOperationException("No annotated ComicRack commands found.");
+        var dialog=new Window{Title="Run trusted script",Width=740,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new DockPanel{Margin=new Thickness(12)};
+        var warning=new TextBlock{Text="Scripts execute with your user account's filesystem and network access. This worker is NOT a security sandbox. Only run scripts you trust. Only the Books metadata hook is supported; Windows Forms and ComicRack.App are unavailable.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
+        var choice=new ListBox{ItemsSource=commands};
+        var go=new Button{Content="Run selected trusted command",IsEnabled=false};
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true};
+        go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
+        DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
+        var command=await dialog.ShowDialog<ScriptCommand?>(this);
+        if(command==null)return;
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            var request=ScriptPlans.Snapshot(command,selected);
+            status.Text="Running script in separate process…";
+            var output=await ScriptWorker.RunAsync(request,active.Token);
+            var plans=ScriptPlans.Preview(request,output,selected);
+            if(plans.Count==0){status.Text="No metadata changes.";return;}
+            var preview=new Window{Title="Review script metadata changes",Width=900,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dock=new DockPanel{Margin=new Thickness(12)};
+            var commit=new Button{Content="Apply metadata changes to library"};
+            commit.Click+=(_,_)=>preview.Close(true);
+            DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
+            dock.Children.Add(new ListBox{ItemsSource=plans.SelectMany(p=>p.Changes.Select(c=>System.IO.Path.GetFileName(p.Path)+" | "+c.Field+": "+c.Before+" → "+c.After)).ToArray()});
+            preview.Content=dock;
+            if(!await preview.ShowDialog<bool>(this))return;
+            var index=selected.ToDictionary(b=>b.Id);var applied=new List<DataPlan>();
+            try{foreach(var plan in plans){DataManager.ApplyLocal(index[plan.BookId],plan);applied.Add(plan);}}
+            finally{if(applied.Count>0){library.LastDataEdits=applied;Save();}}
+            status.Text=$"Applied script metadata to {applied.Count} comics. Undo via Data Manager.";
+        }finally{active.Dispose();active=null;Refresh();}
     }
 
     private async Task ManageData()
