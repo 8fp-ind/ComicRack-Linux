@@ -279,7 +279,7 @@ public sealed class MainWindow : Window
     private async Task ImportDatabase()
     {
         RequireWritable();
-        string? source = await PickXml("Select ComicRack database XML", new[] { "*.xml" });
+        string? source = await PickXml("Select ComicRack database XML or ZIP backup", new[] { "*.xml", "*.zip", "*.bak" });
         if (source == null) return;
         var windows = new TextBox { Watermark = @"Original Windows library root, e.g. D:\Comics" };
         var linux = new TextBox { Watermark = "Linux library root, e.g. /home/user/Comics" };
