@@ -85,9 +85,11 @@ internal sealed class CoverBrowserWindow : Window
             .SelectMany(b=>((StackPanel)b.Content!).Children.OfType<Image>()).Count(i=>i.Source!=null);
         await pending;
         if(tiles.Children.Count!=2||CountLoaded()!=2)throw new InvalidOperationException("Individual cover loading failed.");
+        if(overlay!=null&&caption.Text?.StartsWith("Overlay failed:")==true)throw new InvalidOperationException(caption.Text);
         mode.SelectedIndex=1;
         await pending;
         if(tiles.Children.Count!=1||CountLoaded()!=1)throw new InvalidOperationException("Series stack cover loading failed.");
+        if(overlay!=null&&caption.Text?.StartsWith("Overlay failed:")==true)throw new InvalidOperationException(caption.Text);
         Console.WriteLine("Cover grid and series stack thumbnails loaded successfully.");
     }
     private async Task LoadOverlays(List<(LibraryBook Book,Image Image)> targets,bool stacked,CancellationToken token)
