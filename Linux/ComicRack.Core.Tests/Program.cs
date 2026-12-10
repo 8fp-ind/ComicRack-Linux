@@ -443,6 +443,30 @@ try
     Check(lost.Path==repairFile&&lost.LastPage==4&&repairLibrary.Lists[0].BookIds.Single()==lost.Id,"Relocate preserves record identity and reading state");
     Check(LibraryMaintenance.RemoveRecords(repairLibrary,new[]{lost.Id})==1&&repairLibrary.Lists[0].BookIds.Count==0&&File.Exists(repairFile),"Remove library records without deleting comic archives");
 
+    string backupZip=Path.Combine(directory,"original-backup.zip");
+    Guid migratedId=Guid.NewGuid();
+    using(var zip=ZipFile.Open(backupZip,ZipArchiveMode.Create))
+    using(var writer=new StreamWriter(zip.CreateEntry("ComicDb.xml").Open()))
+    writer.Write($"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+        <Books><Book Id="{migratedId}" File="D:\Comics\Batman 1.cbr"><Series>Batman</Series><Publisher>Imported publisher</Publisher><Year>2020</Year><Number>1</Number></Book></Books>
+        <ComicLists><Item xsi:type="ComicSmartListItem"><Name>Nested year and publisher</Name><Matchers>
+          <ComicBookMatcher xsi:type="ComicBookGroupMatcher" MatcherMode="Or">
+            <Matchers><ComicBookMatcher xsi:type="ComicBookPublisherMatcher"><MatchValue>Imported publisher</MatchValue></ComicBookMatcher>
+            <ComicBookMatcher xsi:type="ComicBookWriterMatcher"><MatchValue>Other writer</MatchValue></ComicBookMatcher></Matchers>
+          </ComicBookMatcher>
+          <ComicBookMatcher xsi:type="ComicBookYearMatcher" MatchOperator="3"><MatchValue>2019</MatchValue><MatchValue2>2021</MatchValue2></ComicBookMatcher>
+        </Matchers></Item></ComicLists></ComicDatabase>
+        """);
+    var backupImport=ComicRackImport.ImportDatabase(backupZip,@"D:\Comics",directory);
+    Check(backupImport.Books.Single().Id==migratedId&&backupImport.Lists.Single().Resolve(backupImport.Books).Count()==1,"Original ZIP backup with nested group and numeric range");
+    Check(backupImport.Books.Single().LocalOverrides["Publisher"]=="Imported publisher","Imported explicit metadata retained as local overrides");
+    var preservedImport=new LocalLibrary{Books=backupImport.Books};
+    var replacement=new LibraryBook{Path=backupImport.Books.Single().Path,Publisher="Archive publisher"};
+    preservedImport.Merge(new[]{replacement});
+    Check(preservedImport.Books.Single().Publisher=="Imported publisher","Rescan preserves original database metadata");
+    Check(new ComicRule{Field="Year",Operator="Numeric equals",Value="02020"}.Matches(backupImport.Books.Single()),"Numeric equality normalizes numeric values");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
