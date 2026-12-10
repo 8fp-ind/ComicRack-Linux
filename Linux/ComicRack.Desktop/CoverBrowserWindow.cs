@@ -92,14 +92,7 @@ internal sealed class CoverBrowserWindow : Window
         try{
             await workers.WaitAsync(token);
             try{
-                byte[]? bytes=await Task.Run(()=>{
-                    var pages=ComicArchive.ListPages(book.Path,token);
-                    if(pages.Count==0)return null;
-                    if(ArchiveDetector.DetectFile(book.Path)==ArchiveFormat.Pdf)return PdfComic.Render(book.Path,0,token,320);
-                    int index=0;
-                    try{index=ReaderLayout.CoverIndex(ComicArchive.ReadMetadata(book.Path,token),pages.Count);}catch(Exception ex) when(ex is not OperationCanceledException){}
-                    return ComicArchive.ReadPage(book.Path,pages[index],token);
-                },token);
+                byte[]? bytes=await Task.Run(()=>CoverCache.Shared.Load(book.Path,160,token),token);
                 if(token.IsCancellationRequested||closed||bytes==null)return;
                 using var stream=new MemoryStream(bytes);
                 image.Source=Bitmap.DecodeToWidth(stream,160);
