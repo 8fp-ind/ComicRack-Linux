@@ -2,7 +2,7 @@
 
 ## ⬇ Download the Linux Mint / Debian installer
 
-[![Download Linux .deb package](https://img.shields.io/badge/Download-Linux%20.deb%20(x86__64)-brightgreen?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48665114963/artifacts/16465380644)
+[![Download Linux .deb package](https://img.shields.io/badge/Download-Linux%20.deb%20(x86__64)-brightgreen?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48668018519/artifacts/16465619115)
 
 **Version 0.1.0 development preview — December 10, 2026.** Native Linux, no Wine required.
 
@@ -14,9 +14,9 @@
 sudo apt install ./comicrack-linux-preview_0.1.0_amd64.deb
 ```
 
-[Verified successful build and artifacts](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48665114963) | [Newer successful builds](https://github.com/8fp-ind/ComicRack-Linux/actions/workflows/linux-native-core.yml?query=branch%3Alinux-port+is%3Asuccess) | [Linux development documentation](https://github.com/8fp-ind/ComicRack-Linux/tree/linux-port/Linux)
+[Verified successful build and artifacts](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48668018519) | [Newer successful builds](https://github.com/8fp-ind/ComicRack-Linux/actions/workflows/linux-native-core.yml?query=branch%3Alinux-port+is%3Asuccess) | [Linux development documentation](https://github.com/8fp-ind/ComicRack-Linux/tree/linux-port/Linux)
 
-The current GitHub Actions artifact expires December 17, 2026; newer successful builds are listed above. This is a testing prototype, not a stable 1.0 release. Automated Debian installation and desktop tests passed; testing on Linux Mint and full original feature/plugin parity remain outstanding. Back up your library and test with copies of comics. Redistribution permissions for the upstream decompiled source have not been verified.
+The current GitHub Actions artifact expires January 9, 2027; newer successful builds are listed above. This is a testing prototype, not a stable 1.0 release. Automated Debian installation, desktop tests, and Linux Mint 21.3/22.3 userspace container tests passed. Full physical-desktop validation and original feature/plugin parity remain outstanding. Back up your library and test with copies of comics. Redistribution permissions for the upstream decompiled source have not been verified.
 
 ---
 
