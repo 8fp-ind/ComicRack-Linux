@@ -162,6 +162,7 @@ public sealed class LocalLibrary
         Books.Where(b => (filter == "All" || (filter == "Unread" && !b.Read) ||
             (filter == "Read" && b.Read) || (filter == "Errors" && b.ScanError != null)) &&
             (string.IsNullOrWhiteSpace(query) || new[] { b.Series, b.Title, b.Publisher, b.Number, b.Year, b.Path }
+                .Concat(b.Metadata.Values.OfType<string>())
                 .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))))
             .OrderBy(b => b.Series, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.Year)
             .ThenBy(b => b.Number, NaturalNameComparer.Instance);
