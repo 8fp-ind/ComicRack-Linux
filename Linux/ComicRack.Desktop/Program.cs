@@ -104,6 +104,24 @@ public sealed class App : Application
                 });
                 base.OnFrameworkInitializationCompleted();return;
             }
+            if(desktop.Args?.Contains("--smoke-page-editor")==true)
+            {
+                string temporary=Directory.CreateTempSubdirectory("comicrack-page-smoke-").FullName;
+                string path=Path.Combine(temporary,"fixture.cbz");
+                using(var archive=ZipFile.Open(path,ZipArchiveMode.Create))
+                for(int i=0;i<2;i++)
+                using(var output=archive.CreateEntry($"page{i+1}.png").Open())
+                    output.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAJ0lEQVR4nGOUjNrCQA3ARBVTRg0aNWjUoFGDRg0aNWjUoFGDBtwgAK68AWcr1CRtAAAAAElFTkSuQmCC"));
+                var editor=new PageExportWindow(path,ComicArchive.ListPages(path));
+                desktop.MainWindow=editor;
+                editor.Opened+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
+                    int exit=0;
+                    try{await editor.SmokeCheck();}
+                    catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}
+                    finally{Directory.Delete(temporary,true);desktop.Shutdown(exit);}
+                });
+                base.OnFrameworkInitializationCompleted();return;
+            }
             if(desktop.Args?.Contains("--smoke-reader")==true)
             {
                 string temporary=Directory.CreateTempSubdirectory("comicrack-reader-smoke-").FullName;
