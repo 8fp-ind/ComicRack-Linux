@@ -51,7 +51,7 @@ public sealed class MainWindow : Window
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
-        Group("_Edit",Item("Edit metadata…",Edit),Item("Edit comic pages…",EditPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
@@ -1000,6 +1000,39 @@ public sealed class MainWindow : Window
         foreach (var book in Selected()) book.Read = value;
         Save(); Refresh(); return Task.CompletedTask;
     }
+    private async Task ExportPages()
+    {
+        RequireWritable();
+        var selected=Selected();
+        if(selected.Length!=1)throw new InvalidOperationException("Select one comic.");
+        string path=selected[0].Path;
+        active=new CancellationTokenSource();
+        try{
+            var file=new FileInfo(path);
+            long length=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
+            var pages=await Task.Run(()=>ComicArchive.ListPages(path,active.Token),active.Token);
+            if(pages.Count==0)throw new InvalidDataException("No image pages found.");
+            var request=await new PageExportWindow(path,pages).ShowDialog<PageExportRequest?>(this);
+            if(request==null)return;
+            string extension=request.SingleImage?(ArchiveDetector.DetectFile(path)==ArchiveFormat.Pdf?".png":Path.GetExtension(pages[request.Order[0]].Name)):".cbz";
+            var destination=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{
+                Title=request.SingleImage?"Export image":"Export new comic",
+                SuggestedFileName=Path.GetFileNameWithoutExtension(path)+(request.SingleImage?"-page-"+(request.Order[0]+1):"-edited")+extension,
+                DefaultExtension=extension.TrimStart('.'),
+                FileTypeChoices=new[]{new FilePickerFileType(request.SingleImage?"Page image":"Comic archive"){Patterns=new[]{"*"+extension}}}
+            });
+            if(destination==null)return;
+            string output=destination.TryGetLocalPath()??throw new IOException("Choose a local file.");
+            await Task.Run(()=>{
+                file.Refresh();
+                if(file.Length!=length||file.LastWriteTimeUtc.Ticks!=ticks)throw new IOException("Source changed while selecting pages.");
+                if(request.SingleImage)PageExport.ExportImage(path,pages[request.Order[0]],output,active.Token);
+                else PageExport.CreateComic(path,output,request.Order,token:active.Token);
+            },active.Token);
+            status.Text="Exported: "+output+" — original unchanged.";
+        }finally{active.Dispose();active=null;}
+    }
+
     private async Task EditPages()
     {
         RequireWritable();
