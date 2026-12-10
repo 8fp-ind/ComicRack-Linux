@@ -833,6 +833,14 @@ try
     bool xmlEscape=false;try{PluginCatalog.DiscoverXml(xmlCommands);}catch(InvalidDataException){xmlEscape=true;}
     Check(xmlEscape,"Reject escaping XML plugin script path");
 
+    var archivedPackage=PluginPackages.List(eventRoot,true).Single();
+    PluginPackages.Archive(eventRoot,archivedPackage,true);
+    Check(PluginPackages.List(eventRoot,true).Count==0&&PluginPackages.List(eventRoot,true,true).Single().Archived,"Remove plugin preserves its archived package");
+    var removedPackage=PluginPackages.List(eventRoot,true,true).Single();
+    Check(File.Exists(Path.Combine(removedPackage.Folder,"event.py")),"Removed plugin retains code and settings");
+    PluginPackages.Archive(eventRoot,removedPackage,false);
+    Check(!PluginPackages.List(eventRoot,true).Single().Enabled&&PluginPackages.List(eventRoot).Count==0,"Restored package remains disabled");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
