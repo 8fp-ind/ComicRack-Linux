@@ -78,6 +78,24 @@ internal sealed class PageExportWindow : Window
         Opened+=(_,_)=>Refresh(0);
         Closed+=(_,_)=>{closed=true;pending?.Cancel();Clear();};
     }
+    internal async Task SmokeCheck()
+    {
+        for(int i=0;i<200&&pending!=null;i++)await Task.Delay(20);
+        if(list.SelectedIndex!=0||preview.Source==null)throw new InvalidOperationException("Initial page preview failed.");
+        edits[0]=new PixelEdit(90,1,0,1,0);invalidEdits.Add(0);
+        LoadControls();await Preview();
+        if(preview.Source==null||invalidEdits.Contains(0)||(int)rotation.SelectedItem!!=90||margins[0].Text!="1")
+            throw new InvalidOperationException("Edited page preview or controls failed.");
+        Move(1);
+        for(int i=0;i<200&&pending!=null;i++)await Task.Delay(20);
+        if(order[1]!=0||list.SelectedIndex!=1||!edits.ContainsKey(0))throw new InvalidOperationException("Page order lost staged image edit.");
+        edits[0]=new PixelEdit(0,9999,0,0,0);invalidEdits.Add(0);
+        await Preview();
+        if(!invalidEdits.Contains(0)||preview.Source!=null)throw new InvalidOperationException("Invalid crop preview was accepted.");
+        edits.Remove(0);invalidEdits.Remove(0);LoadControls();await Preview();
+        if(preview.Source==null)throw new InvalidOperationException("Reset image preview failed.");
+        Console.WriteLine("Page export dialog preview, staged edit, reorder and invalid crop handling passed.");
+    }
     private void Refresh(int index)
     {
         list.ItemsSource=order.Select((p,i)=>$"{i+1}: {pages[p].Name} (source {p+1})").ToArray();
