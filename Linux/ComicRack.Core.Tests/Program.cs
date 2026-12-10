@@ -882,6 +882,23 @@ try
     var batchPatch=ComicVineBatch.Changes(batchA,issueIndex["1"],new OnlineVolume(123,"Online Batman","2020","DC",5),true);
     Check(!batchPatch.ContainsKey("Series")&&!batchPatch.ContainsKey("Number")&&!batchPatch.ContainsKey("Title")&&batchPatch["Publisher"]=="DC","Batch only-empty patch preserves local identity and existing metadata");
 
+    string expandedMatcherDb=Path.Combine(directory,"expanded-matcher.xml");
+    var expandedMatcherId=Guid.NewGuid();
+    File.WriteAllText(expandedMatcherDb,$"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book Id="{expandedMatcherId}" File="/fixture/missing.cbz"><Series>Fixture</Series><Number>2.5</Number><BlackAndWhite>Yes</BlackAndWhite><CustomValuesStore>,Status=Reviewed</CustomValuesStore></Book></Books>
+          <ComicLists>
+            <Item xsi:type="ComicSmartListItem"><Name>Custom values</Name><Matchers><ComicBookMatcher xsi:type="ComicBookCustomValuesMatcher" MatchOperator="0"><MatchValue>Status</MatchValue><MatchValue2>reviewed</MatchValue2></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Missing and black and white</Name><Matchers><ComicBookMatcher xsi:type="ComicBookIsMissingMatcher" MatchOperator="0"/><ComicBookMatcher xsi:type="ComicBookBlackAndWhiteMatcher" MatchOperator="0"/></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Number range</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher" MatchOperator="3"><MatchValue>2</MatchValue><MatchValue2>3</MatchValue2></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>File name</Name><Matchers><ComicBookMatcher xsi:type="ComicBookFileMatcher" MatchOperator="0"><MatchValue>missing.cbz</MatchValue></ComicBookMatcher></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var expandedMatcherImport=ComicRackImport.ImportDatabase(expandedMatcherDb,"","");
+    Check(expandedMatcherImport.Warnings.Count==0&&expandedMatcherImport.Lists.Count==4&&expandedMatcherImport.Lists.All(l=>l.Resolve(expandedMatcherImport.Books).Single().Id==expandedMatcherId),"Original custom values, yes/no, missing file, numeric issue and filename matcher import");
+    Check(!new ComicRule{Field="IsMissing",Operator="Equals",Value="Yes"}.Matches(new LibraryBook{Path="unlinked:"+Guid.NewGuid()}),"Fileless record is not a missing linked comic");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
