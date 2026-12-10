@@ -246,15 +246,7 @@ public sealed class MainWindow : Window
         coverRequest = request;
         try
         {
-            byte[]? bytes = await Task.Run(() => {
-                request.Token.ThrowIfCancellationRequested();
-                var pages = ComicArchive.ListPages(book.Path,request.Token);
-                if (pages.Count == 0) return null;
-                if (ArchiveDetector.DetectFile(book.Path)==ArchiveFormat.Pdf) return PdfComic.Render(book.Path,0,request.Token,520);
-                int index=0;
-                try{index=ReaderLayout.CoverIndex(ComicArchive.ReadMetadata(book.Path,request.Token),pages.Count);}catch(Exception ex) when(ex is not OperationCanceledException){}
-                return ComicArchive.ReadPage(book.Path,pages[index],request.Token);
-            },request.Token);
+            byte[]? bytes=await Task.Run(()=>CoverCache.Shared.Load(book.Path,260,request.Token),request.Token);
             if (request.IsCancellationRequested || bytes == null || !IsVisible) return;
             using var stream = new MemoryStream(bytes);
             cover.Source = Bitmap.DecodeToWidth(stream, 260);
