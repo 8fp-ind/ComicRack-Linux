@@ -59,7 +59,7 @@ public sealed class MainWindow : Window
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),Item("Manage scan folders…",ManageScanFolders),
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
-        Group("_Edit",Item("Edit metadata…",Edit),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
+        Group("_Edit",Item("Edit metadata…",Edit),Item("Autonumber wizard…",Renumber),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),
@@ -943,6 +943,46 @@ public sealed class MainWindow : Window
         Refresh();
     }
 
+    private async Task Renumber()
+    {
+        RequireWritable();
+        var selectedIds=Selected().Select(b=>b.Id).ToHashSet();
+        var selected=(list.ItemsSource?.OfType<LibraryBook>()??[]).Where(b=>selectedIds.Contains(b.Id)).ToArray();
+        if(selected.Length==0)throw new InvalidOperationException("Select comics to number.");
+        var dialog=new Window{Title="Autonumber wizard",Width=820,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new DockPanel{Margin=new Thickness(12)};
+        var controls=new StackPanel{Spacing=7};
+        controls.Children.Add(new TextBlock{Text="Numbers follow the current library display order. Review the proposed changes before applying them locally.",TextWrapping=TextWrapping.Wrap});
+        var start=new TextBox{Text="1",Watermark="Starting issue"};
+        var total=new TextBox{Watermark="Optional total issue count"};
+        var alternate=new CheckBox{Content="Number alternate series instead"};
+        controls.Children.Add(new TextBlock{Text="Start at"});controls.Children.Add(start);
+        controls.Children.Add(new TextBlock{Text="Total (leave empty to keep existing count)"});controls.Children.Add(total);controls.Children.Add(alternate);
+        var generate=new Button{Content="Generate preview"};
+        var apply=new Button{Content="Apply numbering",IsEnabled=false};
+        var note=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        controls.Children.Add(generate);controls.Children.Add(apply);controls.Children.Add(note);
+        var preview=new ListBox();
+        IReadOnlyList<DataPlan> plans=[];
+        void Invalidate(){plans=[];apply.IsEnabled=false;preview.ItemsSource=null;}
+        start.TextChanged+=(_,_)=>Invalidate();total.TextChanged+=(_,_)=>Invalidate();alternate.IsCheckedChanged+=(_,_)=>Invalidate();
+        generate.Click+=(_,_)=>{
+            try{
+                if(!int.TryParse(start.Text,out int first))throw new ArgumentException("Enter a whole starting number.");
+                int? count=null;
+                if(!string.IsNullOrWhiteSpace(total.Text)){if(!int.TryParse(total.Text,out int n))throw new ArgumentException("Enter a whole total.");count=n;}
+                plans=AutoNumber.Preview(selected,first,alternate.IsChecked==true,count);
+                preview.ItemsSource=plans.SelectMany(p=>p.Changes.Select(change=>Path.GetFileName(p.Path)+" | "+change.Field+": "+change.Before+" → "+change.After)).ToArray();
+                apply.IsEnabled=plans.Count>0;note.Text=$"{plans.Count} comics will change.";
+            }catch(Exception ex){Invalidate();note.Text=ex.Message;}
+        };
+        apply.Click+=(_,_)=>dialog.Close(true);
+        DockPanel.SetDock(controls,Dock.Top);panel.Children.Add(controls);panel.Children.Add(preview);dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();
+        var result=DataManager.CommitBatch(library,plans,Save);Refresh();
+        status.Text=$"Renumbered {result.Updated} comics; {result.Skipped} skipped. Undo in Data Manager.";
+    }
     private async Task Edit()
     {
         RequireWritable();
