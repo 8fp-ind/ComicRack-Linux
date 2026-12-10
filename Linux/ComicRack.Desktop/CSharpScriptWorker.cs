@@ -94,7 +94,7 @@ internal static class CSharpScriptWorker
                 try{
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
                     var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
-                    var environment=new LegacyEnvironment(books,request.Hook);
+                    var environment=new LegacyEnvironment(books,request.Hook,request.Books);
                     environment.ComicDisplay.TwoPageDisplay=request.TwoPageDisplay;
                     plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,environment);
                     if(request.Hook is "ComicInfoUI" or "QuickOpenUI"){
