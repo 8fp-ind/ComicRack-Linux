@@ -724,6 +724,33 @@ try
     bool unsupportedLegacy=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(NotSupportedException){unsupportedLegacy=true;}
     Check(unsupportedLegacy,"Unsupported legacy action rejects whole profile without execution");
 
+    File.WriteAllText(legacyProfileFile,"""
+        <collection name="Extended legacy fixture" version="2">
+          <ruleset name="List and numeric conditions" rulesetmode="AND">
+            <rule field="Writer" modifier="IsAnyOf" value="Somebody||Jane Doe"/>
+            <rule field="Year" modifier="GreaterEq" value="2020"/>
+            <rule field="Title" modifier="Contains" value="{Series}"/>
+            <action field="Summary" modifier="SetValue" value="{Series}{newline}{Title}{tab}{Year}"/>
+            <action field="Tags" modifier="Add" value="New||existing"/>
+            <action field="Tags" modifier="Remove" value="old"/>
+            <action field="Title" modifier="RemoveLeading" value="Batman "/>
+            <action field="Title" modifier="RegexReplace" value="^issue||Chapter"/>
+          </ruleset>
+        </collection>
+        """);
+    var extendedLegacy=LegacyDataManagerImport.Import(legacyProfileFile);
+    var legacyBook=new LibraryBook{Path="/fixture/extended.cbz",Series="Batman",Title="Batman Issue 1",Year="2020"};
+    legacyBook.ApplyFields(new Dictionary<string,string?>{{"Writer","Jane Doe, John Doe"},{"Tags","existing, old"}},true);
+    var extendedPlans=DataManager.Preview(new[]{legacyBook},extendedLegacy);
+    Check(extendedPlans.Count==1&&extendedPlans[0].Error==null,"Extended legacy list and dynamic conditions match");
+    DataManager.ApplyLocal(legacyBook,extendedPlans[0]);
+    Check(legacyBook.Title=="Chapter 1"&&legacyBook.Field("Tags")=="existing, New"&&legacyBook.Field("Summary")=="Batman"+Environment.NewLine+"Batman Issue 1    2020","Legacy field references, list changes, prefix removal and regex replacement");
+    DataManager.UndoLocal(legacyBook,extendedPlans[0]);
+    Check(legacyBook.Title=="Batman Issue 1"&&legacyBook.Field("Tags")=="existing, old","Extended legacy operations undo");
+    File.WriteAllText(legacyProfileFile,"""<collection version="2"><ruleset rulesetmode="AND"><action field="Title" modifier="SetValue" value="{UnknownField}"/></ruleset></collection>""");
+    bool unknownReference=false;try{LegacyDataManagerImport.Import(legacyProfileFile);}catch(NotSupportedException){unknownReference=true;}
+    Check(unknownReference,"Reject unresolved custom field references explicitly");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
