@@ -1,0 +1,60 @@
+using System.Globalization;
+using ComicRack.Linux.Core;
+
+namespace ComicRack.Linux.Desktop;
+
+public sealed class ScriptComicBook
+{
+    private readonly ScriptBook data;
+    public ScriptComicBook(ScriptBook data)=>this.data=data;
+    public Guid Id=>data.Id;
+    public string FilePath=>data.Path;
+    public string FileName=>Path.GetFileName(data.Path);
+    public string FileDirectory=>Path.GetDirectoryName(data.Path)??"";
+    private string Get(string field)=>data.Fields.GetValueOrDefault(field)??"";
+    private int GetInt(string field)=>int.TryParse(Get(field),NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:-1;
+    private void Set(string field,string? value)=>data.Fields[field]=value;
+    public string Series {get=>Get("Series");set=>Set("Series",value);}
+    public string Number {get=>Get("Number");set=>Set("Number",value);}
+    public string Title {get=>Get("Title");set=>Set("Title",value);}
+    public string AlternateSeries {get=>Get("AlternateSeries");set=>Set("AlternateSeries",value);}
+    public string AlternateNumber {get=>Get("AlternateNumber");set=>Set("AlternateNumber",value);}
+    public string StoryArc {get=>Get("StoryArc");set=>Set("StoryArc",value);}
+    public string SeriesGroup {get=>Get("SeriesGroup");set=>Set("SeriesGroup",value);}
+    public string Summary {get=>Get("Summary");set=>Set("Summary",value);}
+    public string Notes {get=>Get("Notes");set=>Set("Notes",value);}
+    public string Review {get=>Get("Review");set=>Set("Review",value);}
+    public string Writer {get=>Get("Writer");set=>Set("Writer",value);}
+    public string Penciller {get=>Get("Penciller");set=>Set("Penciller",value);}
+    public string Inker {get=>Get("Inker");set=>Set("Inker",value);}
+    public string Colorist {get=>Get("Colorist");set=>Set("Colorist",value);}
+    public string Letterer {get=>Get("Letterer");set=>Set("Letterer",value);}
+    public string CoverArtist {get=>Get("CoverArtist");set=>Set("CoverArtist",value);}
+    public string Editor {get=>Get("Editor");set=>Set("Editor",value);}
+    public string Translator {get=>Get("Translator");set=>Set("Translator",value);}
+    public string Publisher {get=>Get("Publisher");set=>Set("Publisher",value);}
+    public string Imprint {get=>Get("Imprint");set=>Set("Imprint",value);}
+    public string Genre {get=>Get("Genre");set=>Set("Genre",value);}
+    public string Web {get=>Get("Web");set=>Set("Web",value);}
+    public string LanguageISO {get=>Get("LanguageISO");set=>Set("LanguageISO",value);}
+    public string Format {get=>Get("Format");set=>Set("Format",value);}
+    public string AgeRating {get=>Get("AgeRating");set=>Set("AgeRating",value);}
+    public string Characters {get=>Get("Characters");set=>Set("Characters",value);}
+    public string Teams {get=>Get("Teams");set=>Set("Teams",value);}
+    public string MainCharacterOrTeam {get=>Get("MainCharacterOrTeam");set=>Set("MainCharacterOrTeam",value);}
+    public string Locations {get=>Get("Locations");set=>Set("Locations",value);}
+    public string ScanInformation {get=>Get("ScanInformation");set=>Set("ScanInformation",value);}
+    public string Tags {get=>Get("Tags");set=>Set("Tags",value);}
+    public string BlackAndWhite {get=>Get("BlackAndWhite");set=>Set("BlackAndWhite",value);}
+    public string Manga {get=>Get("Manga");set=>Set("Manga",value);}
+    public int Count {get=>GetInt("Count");set=>Set("Count",value.ToString(CultureInfo.InvariantCulture));}
+    public int Volume {get=>GetInt("Volume");set=>Set("Volume",value.ToString(CultureInfo.InvariantCulture));}
+    public int AlternateCount {get=>GetInt("AlternateCount");set=>Set("AlternateCount",value.ToString(CultureInfo.InvariantCulture));}
+    public int Year {get=>GetInt("Year");set=>Set("Year",value.ToString(CultureInfo.InvariantCulture));}
+    public int Month {get=>GetInt("Month");set=>Set("Month",value.ToString(CultureInfo.InvariantCulture));}
+    public int Day {get=>GetInt("Day");set=>Set("Day",value.ToString(CultureInfo.InvariantCulture));}
+    public int PageCount {get=>GetInt("PageCount");set=>Set("PageCount",value.ToString(CultureInfo.InvariantCulture));}
+    public int PreferredFrontCover {get=>GetInt("PreferredFrontCover");set=>Set("PreferredFrontCover",value.ToString(CultureInfo.InvariantCulture));}
+    public float CommunityRating {get=>float.TryParse(Get("CommunityRating"),NumberStyles.Float,CultureInfo.InvariantCulture,out float f)?f:0;set=>Set("CommunityRating",value.ToString(CultureInfo.InvariantCulture));}
+}
+
