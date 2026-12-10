@@ -56,4 +56,87 @@ try
     Check(ComicInfoDocument.ReadZip(temp)?.Get("Series") == "Batman", "Read mislabeled archive metadata");
 }
 finally { File.Delete(temp); }
-Console.WriteLine("Native core smoke tests passed.");
+// Integration tests against actual ZIP and TAR archives, including a mislabeled CBR.
+string directory = Path.Combine(Path.GetTempPath(), "comicrack-tests-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(directory);
+try
+{
+    string first = Path.Combine(directory, "Batman 1.cbr");
+    string second = Path.Combine(directory, "Batman 2.cbz");
+    string bad = Path.Combine(directory, "Broken.cbz");
+    void CreateZip(string path, bool includeMetadata)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (string name in new[] { "page10.jpg", "page2.jpg", "page1.jpg", "notes.txt", "__MACOSX/page3.jpg" })
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(name);
+        }
+        if (includeMetadata)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry("ComicInfo.xml").Open());
+            writer.Write("<ComicInfo><Series>Batman</Series><Number>1</Number><Custom keep='yes'/></ComicInfo>");
+        }
+    }
+    CreateZip(first, true);
+    CreateZip(second, false);
+    File.WriteAllText(bad, "not an archive");
+    var pages = ComicArchive.ListPages(first);
+    Check(pages.Select(p => p.Name).SequenceEqual(new[] { "page1.jpg", "page2.jpg", "page10.jpg" }), "Natural page order and ignore system files");
+    Check(Encoding.UTF8.GetString(ComicArchive.ReadPage(first, pages[1])) == "page2.jpg", "Extract page without unpacking archive");
+    Check(ComicArchive.ReadMetadata(first)?.Get("Series") == "Batman", "Read metadata with upstream archive library");
+
+    var originalBytes = File.ReadAllBytes(first);
+    var backup = ZipMetadataWriter.Edit(first, new Dictionary<string, string?> { ["Publisher"] = "DC" });
+    Check(backup != null && File.ReadAllBytes(backup).SequenceEqual(originalBytes), "Backup preserves original archive bytes");
+    Check(ComicArchive.ReadMetadata(first)?.Get("Publisher") == "DC", "Persist metadata to archive");
+    Check(ComicArchive.ReadMetadata(first)?.Get("Number") == "1", "Unedited issue number retained");
+    using (var zip = ZipFile.OpenRead(first))
+    {
+        using var reader = new StreamReader(zip.GetEntry("notes.txt")!.Open());
+        Check(reader.ReadToEnd() == "notes.txt", "Preserve unrelated archive entry");
+        using var metadata = zip.GetEntry("ComicInfo.xml")!.Open();
+        Check(XDocument.Load(metadata).Root!.Element("Custom")?.Attribute("keep")?.Value == "yes", "Preserve custom metadata");
+    }
+
+    var beforeFailure = File.ReadAllBytes(first);
+    try
+    {
+        ZipMetadataWriter.Edit(first, new Dictionary<string, string?> { ["Pages"] = "invalid" });
+        throw new Exception("Invalid edit was accepted");
+    }
+    catch (InvalidOperationException) { }
+    Check(beforeFailure.SequenceEqual(File.ReadAllBytes(first)), "Failed edit leaves original intact");
+    using (var cancellation = new CancellationTokenSource())
+    {
+        cancellation.Cancel();
+        try
+        {
+            ZipMetadataWriter.Edit(first, new Dictionary<string, string?> { ["Title"] = "cancelled" }, cancellationToken: cancellation.Token);
+            throw new Exception("Cancelled edit was accepted");
+        }
+        catch (OperationCanceledException) { }
+    }
+    Check(beforeFailure.SequenceEqual(File.ReadAllBytes(first)), "Cancelled edit leaves original intact");
+
+    var results = await ZipMetadataWriter.EditBatchAsync(new[] { first, bad, second, first },
+        new Dictionary<string, string?> { ["Writer"] = "Test Writer" }, keepBackup: false);
+    Check(results.Count == 3 && results.Count(x => x.Success) == 2, "Batch edits distinct files and isolates errors");
+    Check(ComicArchive.ReadMetadata(first)?.Get("Writer") == "Test Writer" &&
+          ComicArchive.ReadMetadata(second)?.Get("Writer") == "Test Writer", "Batch changes persisted to both issues");
+    Check(ComicArchive.ReadMetadata(first)?.Get("Number") == "1", "Batch preserves per-issue fields");
+
+    string tarPath = Path.Combine(directory, "Batman.cbt");
+    using (var writer = new System.Formats.Tar.TarWriter(File.Create(tarPath)))
+    {
+        var entry = new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "page1.png");
+        using var data = new MemoryStream(Encoding.UTF8.GetBytes("sample page"));
+        entry.DataStream = data;
+        writer.WriteEntry(entry);
+    }
+    var tarPages = ComicArchive.ListPages(tarPath);
+    Check(tarPages.Count == 1 && Encoding.UTF8.GetString(ComicArchive.ReadPage(tarPath, tarPages[0])) == "sample page", "Read real TAR archive");
+    Check(!Directory.EnumerateFiles(directory, "*.tmp").Any(), "No temporary files remain");
+}
+finally { Directory.Delete(directory, recursive: true); }
+Console.WriteLine("Native core smoke and archive integration tests passed.");
