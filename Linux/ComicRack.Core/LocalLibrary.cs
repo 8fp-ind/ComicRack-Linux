@@ -102,7 +102,7 @@ public sealed class LocalLibrary
                 book.Publisher = info.Get("Publisher") ?? "";
                 book.Volume = info.Get("Volume") ?? book.Volume;
                 book.Format = info.Get("Format") ?? book.Format;
-                foreach (string field in MetadataFields.All)
+                foreach (string field in MetadataFields.All.Where(MetadataFields.IsArchiveField))
                     if (info.Get(field) is string value) book.Metadata[field] = value;
             }
             before.Refresh();
@@ -154,6 +154,7 @@ public sealed class LocalLibrary
                     old.ScanError = book.ScanError;
                     continue;
                 }
+                if(old.Metadata.TryGetValue(CustomMetadata.Field,out var custom))book.Metadata[CustomMetadata.Field]=custom;
                 book.ApplyFields(old.LocalOverrides, local: true);
             }
             index[book.Path] = book;
