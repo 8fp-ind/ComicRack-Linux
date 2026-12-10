@@ -69,6 +69,8 @@ public sealed class ComicRule
         return Negate ? !match : match;
     }
 }
+public sealed record ScriptListSource(ScriptCommand Command,string ParameterA,string ParameterB);
+
 public sealed class SavedComicList
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -87,12 +89,13 @@ public sealed class SavedComicList
     public string? FolderMode {get;set;}
     public List<Guid> ChildListIds {get;set;}=new();
     public bool IsLibraryAlias {get;set;}
-    public bool IsStatic=>!Smart&&FolderMode==null&&!IsLibraryAlias&&UnsupportedReason==null;
+    public ScriptListSource? ScriptSource {get;set;}
+    public bool IsStatic=>!Smart&&FolderMode==null&&!IsLibraryAlias&&UnsupportedReason==null&&ScriptSource==null;
     public List<ComicRule> Rules { get; set; } = new();
     public List<Guid> BookIds { get; set; } = new();
     public string? UnsupportedReason { get; set; }
     public string? OriginalXml { get; set; }
-    public override string ToString() => Name + (UnsupportedReason != null ? " [unsupported]" : FolderMode!=null?" [folder]":Smart ? " [smart]" : "");
+    public override string ToString() => Name + (UnsupportedReason != null ? " [unsupported]" : FolderMode!=null?" [folder]":ScriptSource!=null?" [script snapshot]":Smart ? " [smart]" : "");
     public IEnumerable<LibraryBook> Resolve(IEnumerable<LibraryBook> books,IEnumerable<SavedComicList>? lists=null)
     {
         var all=books.ToArray();
