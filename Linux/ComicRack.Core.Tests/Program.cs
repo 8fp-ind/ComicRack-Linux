@@ -362,6 +362,22 @@ try
         Directory.CreateSymbolicLink(symlinkRoot,newRoot);
         Check(LibraryOrganizer.Plan(linkLibrary.Books,symlinkRoot,"{Series}/{Number}").Single().Error!=null,"Reject symlinked destination folders");
     }
+    string syncPath=Path.Combine(directory,"sync.cbz");File.Copy(first,syncPath);
+    var syncBook=LocalLibrary.Inspect(syncPath);
+    syncBook.ApplyFields(new Dictionary<string,string?>{["Publisher"]="Sync publisher",["Year"]="2025"},true);
+    var originalOverrides=new Dictionary<string,string?>(syncBook.LocalOverrides);
+    var syncPatch=MetadataSync.Prepare(syncBook);
+    string? syncBackup=MetadataSync.Write(syncPath,syncPatch);
+    syncBook.ApplyFields(new Dictionary<string,string?>{["Year"]="2026"},true);
+    MetadataSync.Complete(syncBook,originalOverrides,syncPatch);
+    Check(syncBackup!=null&&File.Exists(syncBackup)&&ComicArchive.ReadMetadata(syncPath)?.Get("Publisher")=="Sync publisher","Metadata synchronization writes embedded fields and preserves backup");
+    Check(!syncBook.LocalOverrides.ContainsKey("Publisher")&&syncBook.LocalOverrides["Year"]=="2026"&&syncBook.Year=="2026","Synchronization preserves newer local overrides");
+    var missingSync=new LibraryBook{Path=Path.Combine(directory,"missing-sync.cbz")};
+    missingSync.ApplyFields(new Dictionary<string,string?>{["Title"]="Pending"},true);
+    bool missingWriteFailed=false;
+    try{MetadataSync.Write(missingSync.Path,MetadataSync.Prepare(missingSync));}catch(IOException){missingWriteFailed=true;}
+    Check(missingWriteFailed&&missingSync.LocalOverrides["Title"]=="Pending","Failed synchronization retains pending overrides");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
