@@ -22,9 +22,11 @@ public class ScriptComicBook
     public int ReadPercentage=>HasBeenRead?100:HasBeenOpened&&PageCount>0?(int)Math.Min(99,100L*(LastPageRead+1)/PageCount):0;
     public string CaptionWithoutTitle=>Series+" #"+Number;
     public string Caption=>CaptionWithoutTitle+(Title.Length==0?"":" - "+Title);
-    public string FilePath=>data.Path;
-    public string FileName=>Path.GetFileName(data.Path);
-    public string FileDirectory=>Path.GetDirectoryName(data.Path)??"";
+    public string FilePath=>data.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":data.Path;
+    public string FileName=>Path.GetFileName(FilePath);
+    public string FileDirectory=>Path.GetDirectoryName(FilePath)??"";
+    public int OpenedCount=>HasBeenOpened?1:0;
+    public int FrontCoverPageIndex=>Math.Max(0,PreferredFrontCover);
     private string Get(string field)=>data.Fields.GetValueOrDefault(field)??"";
     private int GetInt(string field)=>int.TryParse(Get(field),NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:-1;
     private void Set(string field,string? value)=>data.Fields[field]=value;
