@@ -17,6 +17,7 @@ namespace cYo.Projects.ComicRack.Plugins
     public interface IDotNetCommand {}
     public interface IBooks : IDotNetCommand { void Execute(ComicBook[] books); }
     public interface ICreateBookList : IDotNetCommand { int PCount {get;set;} IEnumerable<ComicBook> Execute(ComicBook[] books,string a,string b); }
+    public interface IParseComicPath : IDotNetCommand { void Execute(string path,ComicNameInfo proposed); }
     public interface ISearch : IDotNetCommand { Dictionary<string,string> Execute(string hint,string text,int limit); }
     public interface IComicInfoHtml : IDotNetCommand { string Execute(ComicBook[] books); }
     public interface IQuickOpenHtml : IDotNetCommand { string Execute(ComicBook[] books); }
