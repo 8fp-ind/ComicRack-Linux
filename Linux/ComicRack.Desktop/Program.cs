@@ -44,7 +44,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
@@ -54,6 +54,9 @@ internal static class Program
                     void IConfig.Execute() { System.IO.File.WriteAllText(System.IO.Path.Combine(ScriptPath,"configured.txt"),"configured"); }
                     void IBookOpened.Execute(ComicBook book) { book.Title="Opened"; }
                     void INewBooks.Execute(ComicBook[] books) { foreach(var b in books) b.Title="NewBooks"; }
+                    System.Collections.Generic.Dictionary<string,string> ISearch.Execute(string hint,string text,int limit) => new() {{hint, "https://example.com/"+text}};
+                    string IComicInfoHtml.Execute(ComicBook[] books) => "<p>"+books[0].Series+"</p>";
+                    string IQuickOpenHtml.Execute(ComicBook[] books) => "<b>"+books[0].Number+"</b>";
                     public int PCount {get;set;}=2;
                     System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
@@ -93,6 +96,14 @@ internal static class Program
                 var eventRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),new[]{book});
                 var eventPlans=ScriptPlans.Preview(eventRequest,await ScriptWorker.RunAsync(eventRequest),new[]{book});
                 if(eventPlans.Single().Changes.Single().After!=(hook=="BookOpened"?"Opened":"NewBooks"))throw new InvalidOperationException("C# metadata event failed: "+hook);
+            }
+            var searchRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","NetSearch",""),Array.Empty<LibraryBook>()) with {ParameterA="Series",ParameterB="Batman"};
+            var links=await ScriptWorker.RunSearchAsync(searchRequest);
+            if(links.Single()!=new ScriptSearchLink("Series","https://example.com/Batman"))throw new InvalidOperationException("C# search provider failed.");
+            foreach(string hook in new[]{"ComicInfoHtml","QuickOpenHtml"}){
+                var htmlRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),new[]{book});
+                string html=await ScriptWorker.RunHtmlAsync(htmlRequest);
+                if(html!=(hook=="ComicInfoHtml"?"<p>Fixture</p>":"<b>1</b>"))throw new InvalidOperationException("C# HTML hook failed: "+hook);
             }
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
@@ -245,7 +256,15 @@ internal static class Program
                 var eventPlans=ScriptPlans.Preview(eventRequest,await ScriptWorker.RunAsync(eventRequest),new[]{book});
                 if(eventPlans.Single().Changes.Single().After!=(command.Hook=="BookOpened"?"Opened":"NewBooks"))throw new InvalidOperationException("Python metadata event failed: "+command.Hook);
             }
-            Console.WriteLine("Python metadata, list, lifecycle and config hooks passed.");return 0;
+            File.WriteAllText(scopes,"#@Hook NetSearch\ndef search(hint,text,limit):\n    return {hint:'https://example.com/'+text}\n#@Hook ComicInfoHtml\ndef info(books):\n    return '<p>'+books[0].Series+'</p>'\n#@Hook QuickOpenHtml\ndef quick(books):\n    return '<b>'+books[0].Number+'</b>'\n");
+            var providers=PluginCatalog.Discover(scopes);
+            var searchRequest=ScriptPlans.Snapshot(providers.Single(c=>c.Hook=="NetSearch"),Array.Empty<LibraryBook>()) with {ParameterA="Series",ParameterB="Batman"};
+            if((await ScriptWorker.RunSearchAsync(searchRequest)).Single()!=new ScriptSearchLink("Series","https://example.com/Batman"))throw new InvalidOperationException("Python search provider failed.");
+            foreach(string hook in new[]{"ComicInfoHtml","QuickOpenHtml"}){
+                var htmlRequest=ScriptPlans.Snapshot(providers.Single(c=>c.Hook==hook),new[]{book});
+                if(await ScriptWorker.RunHtmlAsync(htmlRequest)!=(hook=="ComicInfoHtml"?"<p>Fixture</p>":"<b>1</b>"))throw new InvalidOperationException("Python HTML provider failed: "+hook);
+            }
+            Console.WriteLine("Python metadata, list, lifecycle, config, search and HTML hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
