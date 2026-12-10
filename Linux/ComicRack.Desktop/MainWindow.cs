@@ -848,10 +848,8 @@ public sealed class MainWindow : Window
             dock.Children.Add(new ListBox{ItemsSource=plans.SelectMany(p=>p.Changes.Select(c=>System.IO.Path.GetFileName(p.Path)+" | "+c.Field+": "+c.Before+" → "+c.After)).ToArray()});
             preview.Content=dock;
             if(!await preview.ShowDialog<bool>(this))return;
-            var index=selected.ToDictionary(b=>b.Id);var applied=new List<DataPlan>();
-            try{foreach(var plan in plans){DataManager.ApplyLocal(index[plan.BookId],plan);applied.Add(plan);}}
-            finally{if(applied.Count>0){library.LastDataEdits=applied;Save();}}
-            status.Text=$"Applied script metadata to {applied.Count} comics. Undo via Data Manager.";
+            var result=DataManager.CommitBatch(library,plans,Save);
+            status.Text=$"Applied script metadata to {result.Updated} comics; {result.Skipped} skipped. Undo via Data Manager.";
         }finally{active.Dispose();active=null;Refresh();}
     }
 
