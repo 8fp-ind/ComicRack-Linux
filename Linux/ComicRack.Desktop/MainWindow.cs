@@ -406,58 +406,72 @@ public sealed class MainWindow : Window
     private async Task EditSmartList(SavedComicList? existing)
     {
         RequireWritable();
-        if (existing != null && (!existing.Smart || existing.UnsupportedReason != null))
+        if(existing!=null&&(!existing.Smart||existing.UnsupportedReason!=null))
             throw new InvalidOperationException("Choose a supported smart list.");
-        if (existing?.Rules.Any(r=>r.Children!=null)==true)
-            throw new NotSupportedException("Nested imported groups are supported by the engine but not this editor yet.");
-        var name = new TextBox { Text = existing?.Name ?? "", Watermark="List name" };
-        var mode = new ComboBox { ItemsSource = new[]{"Match all rules (AND)","Match any rule (OR)"}, SelectedIndex = existing?.MatchAny==true?1:0 };
-        var limit = new TextBox { Text=(existing?.MaxResults??0).ToString(), Watermark="Maximum results (0 = unlimited)" };
-        var rulesPanel=new StackPanel { Spacing=8 };
-        var editors = new List<(ComboBox Field,ComboBox Op,TextBox V1,TextBox V2,CheckBox Not,CheckBox Case,Grid Row)>();
-        void AddRule(ComicRule rule)
-        {
-            var field=new ComboBox { ItemsSource=ComicRule.Fields, SelectedItem=rule.Field };
-            var op=new ComboBox { ItemsSource=ComicRule.Operators, SelectedItem=rule.Operator };
-            var v1=new TextBox { Text=rule.Value,Watermark="Value" };
-            var v2=new TextBox { Text=rule.Value2,Watermark="Upper bound" };
-            var neg=new CheckBox { Content="Not",IsChecked=rule.Negate };
-            var cs=new CheckBox { Content="Case",IsChecked=!rule.IgnoreCase };
-            var remove=new Button { Content="Remove" };
-            var row=new Grid { ColumnDefinitions=new ColumnDefinitions("150,145,*,*,65,65,80") };
-            Control[] controls=[field,op,v1,v2,neg,cs,remove];
-            for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i); row.Children.Add(controls[i]);}
-            var item=(field,op,v1,v2,neg,cs,row);
-            editors.Add(item); rulesPanel.Children.Add(row);
-            remove.Click+=(_,_)=>{editors.Remove(item);rulesPanel.Children.Remove(row);};
-        }
-        foreach(var rule in existing?.Rules??new List<ComicRule>{new()}) AddRule(rule);
-        var add=new Button { Content="Add rule" }; add.Click+=(_,_)=>AddRule(new());
-        var message=new TextBlock { TextWrapping=TextWrapping.Wrap };
-        var save=new Button { Content="Save smart list" };
-        var dialog=new Window { Title=existing==null?"New smart list":"Edit smart list",Width=1000,Height=620,WindowStartupLocation=WindowStartupLocation.CenterOwner };
+        var name=new TextBox{Text=existing?.Name??"",Watermark="List name"};
+        var limit=new TextBox{Text=(existing?.MaxResults??0).ToString(),Watermark="Maximum results (0 = unlimited)"};
+        var rootEditor=BuildGroup(existing?.Rules??new List<ComicRule>{new()},existing?.MatchAny==true,false,0,true);
+        var message=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        var save=new Button{Content="Save smart list"};
+        var dialog=new Window{Title=existing==null?"New smart list":"Edit smart list",Width=1100,Height=700,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         SavedComicList? result=null;
-        save.Click+=(_,_)=>
-        {
-            try {
-                if(string.IsNullOrWhiteSpace(name.Text)||editors.Count==0)throw new ArgumentException("Enter a name and at least one rule.");
+        save.Click+=(_,_)=>{
+            try{
+                if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Enter a list name.");
                 if(!int.TryParse(limit.Text,out int max)||max<0)throw new ArgumentException("Maximum results must be a nonnegative integer.");
-                var entry=new SavedComicList { Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=mode.SelectedIndex==1,MaxResults=max };
-                foreach(var e in editors){
-                    var rule=new ComicRule { Field=(string)e.Field.SelectedItem!,Operator=(string)e.Op.SelectedItem!,Value=e.V1.Text??"",Value2=e.V2.Text??"",Negate=e.Not.IsChecked==true,IgnoreCase=e.Case.IsChecked!=true };
-                    rule.Validate(); entry.Rules.Add(rule);
-                }
-                result=entry;dialog.Close(true);
+                var group=rootEditor.Read();group.Validate();
+                result=new SavedComicList{Id=existing?.Id??Guid.NewGuid(),Name=name.Text,Smart=true,MatchAny=group.MatchAny,Rules=group.Children!,MaxResults=max,OriginalXml=existing?.OriginalXml};
+                dialog.Close(true);
             }catch(Exception ex){message.Text=ex.Message;}
         };
-        var panel=new StackPanel { Margin=new Thickness(16),Spacing=10 };
-        panel.Children.Add(name); panel.Children.Add(mode);
-        panel.Children.Add(new TextBlock { Text="Maximum results (0 = unlimited; ordered by series, volume and issue)" });
-        panel.Children.Add(limit);panel.Children.Add(rulesPanel);panel.Children.Add(add);panel.Children.Add(message);panel.Children.Add(save);
-        dialog.Content=new ScrollViewer { Content=panel };
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        panel.Children.Add(name);panel.Children.Add(new TextBlock{Text="Maximum results (0 = unlimited)"});panel.Children.Add(limit);
+        panel.Children.Add(rootEditor.View);panel.Children.Add(message);panel.Children.Add(save);
+        dialog.Content=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         if(!await dialog.ShowDialog<bool>(this)||result==null)return;
         if(existing!=null)library.Lists.Remove(existing);
-        library.Lists.Add(result); Save(); ReloadLists(); savedLists.SelectedItem=result;
+        library.Lists.Add(result);Save();ReloadLists();savedLists.SelectedItem=result;
+    }
+    private sealed record RuleEditor(Control View,Func<ComicRule> Read);
+    private static RuleEditor BuildGroup(IEnumerable<ComicRule> rules,bool any,bool negate,int depth,bool root=false)
+    {
+        var container=new StackPanel{Spacing=8,Margin=new Thickness(root?0:14,4,0,4)};
+        var header=new WrapPanel{Orientation=Orientation.Horizontal};
+        var mode=new ComboBox{ItemsSource=new[]{"Match all (AND)","Match any (OR)"},SelectedIndex=any?1:0};
+        var not=new CheckBox{Content="Not group",IsChecked=negate,IsVisible=!root};
+        header.Children.Add(mode);header.Children.Add(not);container.Children.Add(header);
+        var children=new StackPanel{Spacing=6};container.Children.Add(children);
+        var editors=new List<RuleEditor>();
+        void Add(ComicRule rule)
+        {
+            RuleEditor editor=rule.Children!=null?BuildGroup(rule.Children,rule.MatchAny,rule.Negate,depth+1):BuildLeaf(rule);
+            var row=new DockPanel{LastChildFill=true};
+            var remove=new Button{Content="Remove",Margin=new Thickness(4)};
+            DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);row.Children.Add(editor.View);
+            editors.Add(editor);children.Children.Add(row);
+            remove.Click+=(_,_)=>{editors.Remove(editor);children.Children.Remove(row);};
+        }
+        foreach(var rule in rules)Add(rule);
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};
+        var leaf=new Button{Content="+ Rule",Margin=new Thickness(4)};
+        leaf.Click+=(_,_)=>Add(new ComicRule());buttons.Children.Add(leaf);
+        var group=new Button{Content="+ Group",IsEnabled=depth<15,Margin=new Thickness(4)};
+        group.Click+=(_,_)=>Add(new ComicRule{Children=new(){new ComicRule()}});
+        buttons.Children.Add(group);container.Children.Add(buttons);
+        return new(container,()=>new ComicRule{Children=editors.Select(e=>e.Read()).ToList(),MatchAny=mode.SelectedIndex==1,Negate=not.IsChecked==true&&!root});
+    }
+    private static RuleEditor BuildLeaf(ComicRule rule)
+    {
+        var field=new ComboBox{ItemsSource=ComicRule.Fields,SelectedItem=rule.Field};
+        var op=new ComboBox{ItemsSource=ComicRule.Operators,SelectedItem=rule.Operator};
+        var v1=new TextBox{Text=rule.Value,Watermark="Value",MinWidth=90};
+        var v2=new TextBox{Text=rule.Value2,Watermark="Upper bound",MinWidth=90};
+        var neg=new CheckBox{Content="Not",IsChecked=rule.Negate};
+        var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,60,60"),MinWidth=570};
+        Control[] controls=[field,op,v1,v2,neg,cs];
+        for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i);row.Children.Add(controls[i]);}
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
 
     private async Task Scan()
