@@ -394,7 +394,7 @@ try
     string legacyScript=Path.Combine(directory,"legacy.py");
     File.WriteAllText(legacyScript,"#@Name Test\n#@Hook Books\ndef update(books):\n    pass\n#@Hook Startup\ndef init():\n    pass\n");
     var discovered=PluginCatalog.Discover(legacyScript);
-    Check(discovered.Count==2&&discovered[0].Supported&&!discovered[1].Supported,"Discover supported legacy Books annotation without execution");
+    Check(discovered.Count==2&&discovered[0].Supported&&discovered[1].Supported&&discovered[1].IsEvent,"Discover supported legacy Books annotation without execution");
     var scriptInput=ScriptPlans.Snapshot(discovered[0],new[]{recoveryBook});
     var modified=scriptInput.Books.Select(b=>b with{Fields=new Dictionary<string,string?>(b.Fields){["Publisher"]="Script publisher"}}).ToArray();
     var scriptPlans=ScriptPlans.Preview(scriptInput,modified,new[]{recoveryBook});
@@ -644,7 +644,7 @@ try
         using(var writer=new StreamWriter(package.CreateEntry("Fixture.cs").Open()))writer.Write("not compiled during installation");
     }
     var sourcePlugin=PluginPackages.Install(csharpPackage,Path.Combine(directory,"source-plugins"));
-    Check(sourcePlugin.Commands.Count==4&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor","CreateBookList"}),"Discover C# plugin marker without compilation");
+    Check(sourcePlugin.Commands.Count==9&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened"}),"Discover C# plugin marker without compilation");
 
     string relatedDb=Path.Combine(directory,"related-lists.xml");
     Guid folderId=Guid.NewGuid(),baseId=Guid.NewGuid(),dependentId=Guid.NewGuid(),excludedId=Guid.NewGuid(),outsideId=Guid.NewGuid(),allId=Guid.NewGuid();
@@ -780,6 +780,20 @@ try
     Check(!scriptList.IsStatic&&scriptList.Resolve(new[]{recoveryBook}).Single().Id==recoveryBook.Id,"Script snapshot resolves without executing plugin");
     var persistedScriptList=System.Text.Json.JsonSerializer.Deserialize<SavedComicList>(System.Text.Json.JsonSerializer.Serialize(scriptList))!;
     Check(persistedScriptList.ScriptSource?.ParameterB=="B"&&persistedScriptList.BookIds.SequenceEqual(scriptList.BookIds),"Script list definition persists with snapshot");
+
+    string eventRoot=Path.Combine(directory,"event-plugins"),eventFolder=Path.Combine(eventRoot,"plugin-fixture");
+    Directory.CreateDirectory(eventFolder);
+    string eventScript=Path.Combine(eventFolder,"event.py"),approvals=Path.Combine(directory,"event-trust.json");
+    File.WriteAllText(eventScript,"#@Hook Startup\n#@Enabled false\ndef start():\n    pass\n");
+    var eventCommand=PluginCatalog.Discover(eventScript).Single();
+    Check(eventCommand.IsEvent&&!eventCommand.DefaultEnabled&&PluginEventTrust.Authorized(eventRoot,approvals,"Startup").Count==0,"Startup event disabled absent approval");
+    PluginEventTrust.Save(approvals,new[]{new PluginEventApproval(eventScript,"start","Startup",PluginEventTrust.Fingerprint(eventFolder))});
+    Check(PluginEventTrust.Authorized(eventRoot,approvals,"Startup").Single().Path==eventScript,"Explicit unchanged-package event approval");
+    File.WriteAllText(Path.Combine(eventFolder,"helper.py"),"pass");
+    Check(PluginEventTrust.Authorized(eventRoot,approvals,"Startup").Count==0,"Package changes invalidate event approval");
+    PluginEventTrust.Save(approvals,new[]{new PluginEventApproval(eventScript,"start","Startup",PluginEventTrust.Fingerprint(eventFolder))});
+    PluginPackages.SetEnabled(eventRoot,PluginPackages.List(eventRoot).Single(),false);
+    Check(PluginEventTrust.Authorized(eventRoot,approvals,"Startup").Count==0,"Disabled package cannot run events");
 
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
