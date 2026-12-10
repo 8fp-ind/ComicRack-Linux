@@ -510,6 +510,30 @@ try
         Check(ComicArchive.ReadMetadata(convertedRar)?.Get("Series")=="RAR fixture"&&Encoding.UTF8.GetString(ComicArchive.ReadPage(convertedRar,ComicArchive.ListPages(convertedRar)[0]))=="RAR stored page","Convert RAR to CBZ preserving content");
     }
 
+    string reordered=Path.Combine(directory,"reordered.cbz");
+    var originalPageFile=File.ReadAllBytes(pageArchive);
+    PageExport.CreateComic(pageArchive,reordered,new[]{1,0});
+    var reorderedPages=ComicArchive.ListPages(reordered);
+    var reorderedInfo=ComicArchive.ReadMetadata(reordered)!;
+    Check(reorderedPages.Count==2&&Encoding.UTF8.GetString(ComicArchive.ReadPage(reordered,reorderedPages[0]))=="original page two","Reordered CBZ contains requested first page");
+    Check(reorderedInfo.GetPages()[0].Type=="Advertisement"&&reorderedInfo.GetPages()[0].Bookmark=="Bonus"&&reorderedInfo.Get("PageCount")=="2","Page attributes follow reordered images");
+    Check(File.ReadAllBytes(pageArchive).SequenceEqual(originalPageFile),"Page export preserves source bytes");
+    string subset=Path.Combine(directory,"subset.cbz");
+    PageExport.CreateComic(pageArchive,subset,new[]{0});
+    Check(ComicArchive.ListPages(subset).Count==1&&ComicArchive.ReadMetadata(subset)?.Get("PageCount")=="1","Export selected subset and update count");
+    string imageExport=Path.Combine(directory,"exported-page.jpg");
+    PageExport.ExportImage(pageArchive,ComicArchive.ListPages(pageArchive)[1],imageExport);
+    Check(File.ReadAllText(imageExport)=="original page two","Export page bytes");
+    bool duplicateOrderBlocked=false;
+    try{PageExport.CreateComic(pageArchive,Path.Combine(directory,"duplicate-order.cbz"),new[]{0,0});}catch(ArgumentException){duplicateOrderBlocked=true;}
+    Check(duplicateOrderBlocked&&!File.Exists(Path.Combine(directory,"duplicate-order.cbz")),"Reject duplicate source page indexes");
+    bool overwriteExportBlocked=false;
+    try{PageExport.CreateComic(pageArchive,reordered,new[]{0});}catch(IOException){overwriteExportBlocked=true;}
+    Check(overwriteExportBlocked,"Page export refuses existing destination");
+    string pdfCbz=Path.Combine(directory,"rendered-pdf.cbz");
+    PageExport.CreateComic(pdf,pdfCbz,new[]{1});
+    Check(ComicArchive.ListPages(pdfCbz).Count==1&&ComicArchive.ReadPage(pdfCbz,ComicArchive.ListPages(pdfCbz)[0]).AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}),"Export selected PDF page to CBZ");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
