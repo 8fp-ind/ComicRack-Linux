@@ -11,6 +11,7 @@ public sealed class ComicRule
     public string Value2 { get; set; } = "";
     public bool Negate { get; set; }
     public bool IgnoreCase { get; set; } = true;
+    public string? LegacyModifier {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
     public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path"}).ToArray();
@@ -26,6 +27,7 @@ public sealed class ComicRule
             foreach(var rule in Children) rule.Validate(depth+1);
             return;
         }
+        if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);return;}
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
         if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
@@ -41,6 +43,7 @@ public sealed class ComicRule
             bool grouped = MatchAny ? Children.Any(r=>r.Matches(b)) : Children.All(r=>r.Matches(b));
             return Negate ? !grouped : grouped;
         }
+        if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b);return Negate?!legacy:legacy;}
         string actual = Field switch {
             "Read" => b.Read ? "Yes" : "No", "Path" => b.Path,
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
