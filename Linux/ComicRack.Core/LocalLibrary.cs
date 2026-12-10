@@ -44,6 +44,8 @@ public sealed class LibraryBook
     public bool RightToLeft { get; set; }
     public bool Read { get; set; }
     public string? ScanError { get; set; }
+    public long? ScannedLength { get; set; }
+    public long? ScannedWriteTicks { get; set; }
     public override string ToString() => $"{Series}  #{Number}  {Title}  {Year}  {Publisher}" +
         (Read ? "  [Read]" : "") + (ScanError == null ? "" : "  [Error]");
 }
@@ -55,6 +57,7 @@ public sealed class LocalLibrary
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
     public List<DataRuleSet> DataRules { get; set; } = new();
+    public List<string> ScanRoots { get; set; } = new();
     public List<DataPlan> LastDataEdits { get; set; } = new();
 
     public static LocalLibrary Load(string path) =>
@@ -86,6 +89,8 @@ public sealed class LocalLibrary
             Title = name.Title, Year = name.Year > 0 ? name.Year.ToString() : "", Volume = name.Volume > 0 ? name.Volume.ToString() : "", Format = name.Format };
         try
         {
+            var before = new FileInfo(path);
+            long length = before.Length, ticks = before.LastWriteTimeUtc.Ticks;
             var info = ComicArchive.ReadMetadata(path, token);
             if (info != null)
             {
@@ -99,6 +104,10 @@ public sealed class LocalLibrary
                 foreach (string field in MetadataFields.All)
                     if (info.Get(field) is string value) book.Metadata[field] = value;
             }
+            before.Refresh();
+            if (before.Length != length || before.LastWriteTimeUtc.Ticks != ticks)
+                throw new IOException("File changed during inspection; rescan required.");
+            book.ScannedLength=length; book.ScannedWriteTicks=ticks;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { book.ScanError = ex.GetType().Name + ": " + ex.Message; }
@@ -122,6 +131,8 @@ public sealed class LocalLibrary
             return result;
         }, token);
 
+    public static bool IsComicPath(string path) => Extensions.Contains(System.IO.Path.GetExtension(path));
+
     public void Merge(IEnumerable<LibraryBook> books)
     {
         var index = Books.ToDictionary(b => b.Path, StringComparer.Ordinal);
@@ -135,7 +146,7 @@ public sealed class LocalLibrary
                 book.Bookmarks = old.Bookmarks.ToList();
                 book.RightToLeft = old.RightToLeft;
                 book.Read = old.Read;
-                if (book.ScanError != null && old.ScanError == null)
+                if (book.ScanError != null)
                 {
                     // Preserve known metadata on a failed rescan.
                     old.ScanError = book.ScanError;
