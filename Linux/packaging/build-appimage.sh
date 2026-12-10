@@ -15,19 +15,14 @@ chmod 755 "$work/AppDir/AppRun"
 cat > "$work/AppDir/comicrack-linux.desktop" <<'EOF'
 [Desktop Entry]
 Name=ComicRack Linux Preview
-Exec=ComicRack.Linux
+Exec=ComicRack.Linux %F
+MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;application/x-cb7;application/x-cbt;
 Icon=comicrack-linux
 Type=Application
 Categories=Graphics;Viewer;
 Terminal=false
 EOF
-cat > "$work/AppDir/comicrack-linux.svg" <<'EOF'
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-<rect x="8" y="8" width="240" height="240" rx="44" fill="#26344a"/>
-<path d="M45 58h78l5 12 5-12h78v137h-78l-5 12-5-12H45z" fill="#f0f3f7"/>
-<path d="M128 70v137M60 88h48M60 107h48M60 126h48M148 88h48M148 107h48M148 126h48" fill="none" stroke="#3874b9" stroke-width="8"/>
-</svg>
-EOF
+cp "$(dirname "${BASH_SOURCE[0]}")/comicrack-linux.svg" "$work/AppDir/comicrack-linux.svg"
 ln -s comicrack-linux.svg "$work/AppDir/.DirIcon"
 curl --fail --location --retry 3 -o "$work/appimagetool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 curl --fail --location --retry 3 -o "$work/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
