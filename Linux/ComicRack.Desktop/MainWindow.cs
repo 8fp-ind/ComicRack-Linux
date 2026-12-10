@@ -43,6 +43,8 @@ public sealed class MainWindow : Window
         }
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folder", Scan));
+        toolbar.Children.Add(ActionButton("Rescan library", () => Rescan(false)));
+        toolbar.Children.Add(ActionButton("Full rescan", () => Rescan(true)));
         toolbar.Children.Add(ActionButton("Backup library", BackupLibrary));
         toolbar.Children.Add(ActionButton("Restore library", RestoreLibrary));
         toolbar.Children.Add(ActionButton("Import ComicRack", ImportDatabase));
@@ -454,17 +456,28 @@ public sealed class MainWindow : Window
     private async Task Scan()
     {
         RequireWritable();
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Select comic library folder" });
-        if (folders.Count == 0) return;
-        var path = folders[0].TryGetLocalPath() ?? throw new IOException("Select a local folder.");
+        var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{AllowMultiple=true,Title="Select comic library folders"});
+        var paths=folders.Select(f=>f.TryGetLocalPath()).OfType<string>().Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).ToArray();
+        if(paths.Length==0)return;
+        await RunScan(paths,false,true);
+    }
+    private Task Rescan(bool force)
+    {
         RequireWritable();
-        active = new CancellationTokenSource();
-        try
-        {
-            var books = await LocalLibrary.ScanAsync(path, new Progress<int>(n => status.Text = $"Scanning… {n:N0} comics"), active.Token);
-            library.Merge(books); Save();
-        }
-        finally { active.Dispose(); active = null; Refresh(); }
+        if(library.ScanRoots.Count==0)throw new InvalidOperationException("Add a library folder first.");
+        return RunScan(library.ScanRoots.ToArray(),force,false);
+    }
+    private async Task RunScan(string[] roots,bool force,bool remember)
+    {
+        RequireWritable();active=new CancellationTokenSource();
+        ScanReport? report=null;
+        try{
+            report=await IncrementalScan.RunAsync(roots,library.Books,force,new Progress<ScanProgress>(p=>status.Text=$"Scanning {p.Seen:N0} comics — {p.Reused:N0} unchanged, {p.Inspected:N0} inspected"),active.Token);
+            library.Merge(report.Changed);
+            if(remember)library.ScanRoots=library.ScanRoots.Concat(roots).Distinct(StringComparer.Ordinal).ToList();
+            Save();
+        }finally{active.Dispose();active=null;Refresh();}
+        if(report!=null)status.Text=$"Scan complete: {report.Progress.Seen:N0} comics; {report.Progress.Reused:N0} unchanged; {report.Progress.Inspected:N0} inspected. Missing records retained.";
     }
 
     private async Task BrowseCovers()
