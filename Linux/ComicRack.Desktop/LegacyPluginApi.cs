@@ -70,16 +70,24 @@ namespace cYo.Projects.ComicRack.Plugins
         LegacyComicDisplay ComicDisplay {get;}
         string Localize(string resourceKey,string elementKey,string text);
     }
-    public sealed class LegacyApplication(ComicBook[] books,string hook)
+    public sealed class LegacyApplication(ComicBook[] books,string hook,List<ScriptBook> records)
     {
+        private readonly List<ComicBook> created=new();
+        public ComicBook AddNewBook(bool showDialog=false)
+        {
+            if(hook!="NewBooks"||showDialog)throw new NotSupportedException("Only noninteractive fileless creation in NewBooks is supported.");
+            if(created.Count>=101)throw new InvalidOperationException("NewBooks record limit reached.");
+            var id=Guid.NewGuid();var record=new ScriptBook(id,"unlinked:"+id,MetadataFields.All.ToDictionary(f=>f,f=>(string?)null));
+            records.Add(record);var book=new ComicBook(record);created.Add(book);return book;
+        }
         public string ProductVersion=>"0.1.0-linux-preview";
-        public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList" or "NewBooks"?books:throw new NotSupportedException("Full library snapshot is available only for Library commands.");
+        public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList" or "NewBooks"?books.Concat(created):throw new NotSupportedException("Full library snapshot is available only for Library commands.");
         public ComicBook? GetBook(string path)=>books.FirstOrDefault(b=>b.FilePath==path);
         public IDictionary<string,string> GetComicFields()=>MetadataFields.All.ToDictionary(f=>f,f=>f);
     }
-    internal sealed class LegacyEnvironment(ComicBook[] books,string hook):IPluginEnvironment
+    internal sealed class LegacyEnvironment(ComicBook[] books,string hook,List<ScriptBook> records):IPluginEnvironment
     {
-        public LegacyApplication App {get;}=new(books,hook);
+        public LegacyApplication App {get;}=new(books,hook,records);
         public LegacyComicDisplay ComicDisplay {get;}=new();
         public string Localize(string resourceKey,string elementKey,string text)=>text;
     }
