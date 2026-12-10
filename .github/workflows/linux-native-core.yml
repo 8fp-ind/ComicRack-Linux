@@ -107,7 +107,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: ComicRack Linux development
-          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu70 | libicu72 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils
           Description: Experimental native ComicRack Linux desktop
            Development preview; not feature complete.
           EOF
@@ -132,7 +132,7 @@ jobs:
         with:
           name: comicrack-linux-preview-x64
           path: /tmp/cr-artifacts/*
-          retention-days: 7
+          retention-days: 30
       - name: Build development AppImage
         run: |
           sudo apt-get install -y squashfs-tools
@@ -149,3 +149,38 @@ jobs:
           name: comicrack-linux-preview-appimage-x64
           path: /tmp/cr-appimage/*
           retention-days: 7
+
+  mint-compatibility:
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [linuxmintd/mint21.3-amd64:latest, linuxmintd/mint22.3-amd64:latest]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: comicrack-linux-preview-x64
+          path: /tmp/mint-test-artifact
+      - name: Test packaged desktop in Linux Mint userspace
+        env:
+          MINT_IMAGE: ${{ matrix.image }}
+        run: |
+          set -eu
+          docker pull "$MINT_IMAGE"
+          docker image inspect "$MINT_IMAGE" --format '{{json .RepoDigests}}'
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+            -v /tmp/mint-test-artifact:/packages:ro "$MINT_IMAGE" bash -euxc '
+              cat /etc/os-release
+              apt-get update
+              apt-get install -y xvfb xauth /packages/comicrack-linux-preview_0.1.0_amd64.deb
+              dpkg -s comicrack-linux-preview
+              useradd -m -s /bin/bash cr-test
+              runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
+              runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-covers
+              runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-reader
+              runuser -u cr-test -- timeout 120s comicrack-linux --smoke-cache
+              apt-get remove -y comicrack-linux-preview
+              test ! -e /usr/bin/comicrack-linux
+            '
