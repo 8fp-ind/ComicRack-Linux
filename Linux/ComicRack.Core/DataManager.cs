@@ -90,9 +90,9 @@ public static class DataManager
                     if(node.Steps!=null)foreach(var step in node.Steps)Evaluate(step);
                     foreach(var action in node.Actions){
                         token.ThrowIfCancellationRequested();
-                        var value=action.Evaluate(Get(action.Field),Get);
-                        var update=MetadataFields.Validate(new Dictionary<string,string?>{{action.Field,value}});
-                        patch[action.Field]=update[action.Field];working.ApplyFields(update,false);
+                        var update=action.LegacyModifier is "RegExVarReplace" or "RegExVarAppend"?LegacyDataOperations.Capture(action.Field,action.LegacyModifier,action.Value,Get,action.CustomValueName):MetadataFields.Validate(new Dictionary<string,string?>{{action.Field,action.Evaluate(Get(action.Field),Get)}});
+                        foreach(var pair in update)patch[pair.Key]=pair.Value;
+                        working.ApplyFields(update,false);
                     }
                 }
                 Evaluate(rule);
