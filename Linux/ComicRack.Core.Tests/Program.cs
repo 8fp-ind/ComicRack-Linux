@@ -644,7 +644,7 @@ try
         using(var writer=new StreamWriter(package.CreateEntry("Fixture.cs").Open()))writer.Write("not compiled during installation");
     }
     var sourcePlugin=PluginPackages.Install(csharpPackage,Path.Combine(directory,"source-plugins"));
-    Check(sourcePlugin.Commands.Count==12&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml"}),"Discover C# plugin marker without compilation");
+    Check(sourcePlugin.Commands.Count==13&&sourcePlugin.Commands.All(c=>c.Method=="Execute"&&c.Path.EndsWith(".csplugin"))&&sourcePlugin.Commands.Select(c=>c.Hook).ToHashSet().SetEquals(new[]{"Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath"}),"Discover C# plugin marker without compilation");
 
     string relatedDb=Path.Combine(directory,"related-lists.xml");
     Guid folderId=Guid.NewGuid(),baseId=Guid.NewGuid(),dependentId=Guid.NewGuid(),excludedId=Guid.NewGuid(),outsideId=Guid.NewGuid(),allId=Guid.NewGuid();
