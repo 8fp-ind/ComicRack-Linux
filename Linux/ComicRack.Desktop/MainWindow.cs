@@ -12,6 +12,7 @@ public sealed class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBox search = new() { Watermark = "Search series, title, publisher, issue…" };
+    private readonly ComboBox savedLists = new();
     private readonly ComboBox filter = new() { ItemsSource = new[] { "All", "Unread", "Read", "Errors" }, SelectedIndex = 0 };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock details = new() { TextWrapping = TextWrapping.Wrap };
@@ -34,6 +35,10 @@ public sealed class MainWindow : Window
         }
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folder", Scan));
+        toolbar.Children.Add(ActionButton("Import ComicRack", ImportDatabase));
+        toolbar.Children.Add(ActionButton("Import reading list", ImportList));
+        toolbar.Children.Add(ActionButton("New reading list", () => NewList(false)));
+        toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
         toolbar.Children.Add(ActionButton("Read comic", Read));
         toolbar.Children.Add(ActionButton("Fetch Comic Vine metadata", Scrape));
@@ -43,6 +48,10 @@ public sealed class MainWindow : Window
         var sidebar = new StackPanel { Spacing = 8, Margin = new Thickness(10) };
         sidebar.Children.Add(new TextBlock { Text = "Library", FontSize = 20 });
         sidebar.Children.Add(filter);
+        sidebar.Children.Add(new TextBlock { Text = "Saved lists" });
+        sidebar.Children.Add(savedLists);
+        ReloadLists();
+        savedLists.SelectionChanged += (_, _) => Refresh();
         sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
         sidebar.Children.Add(details);
         var center = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
@@ -75,9 +84,22 @@ public sealed class MainWindow : Window
     private LibraryBook[] Selected() => list.SelectedItems?.OfType<LibraryBook>().ToArray() ?? [];
     private void Refresh()
     {
-        list.ItemsSource = library.Search(search.Text ?? "", filter.SelectedItem as string ?? "All").ToArray();
+        var items = library.Search(search.Text ?? "", filter.SelectedItem as string ?? "All");
+        if (savedLists.SelectedItem is SavedComicList selected)
+        {
+            var allowed = items.Select(x => x.Id).ToHashSet();
+            items = selected.Resolve(library.Books).Where(x => allowed.Contains(x.Id));
+        }
+        list.ItemsSource = items.ToArray();
         if (!loadFailed && active == null) status.Text = $"{library.Books.Count:N0} comics in library";
         ShowDetails();
+        if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
+            status.Text = unsupported.UnsupportedReason;
+    }
+    private void ReloadLists()
+    {
+        savedLists.ItemsSource = new object[] { "All library books" }.Concat(library.Lists.Cast<object>()).ToArray();
+        savedLists.SelectedIndex = 0;
     }
     private void ShowDetails()
     {
@@ -92,6 +114,92 @@ public sealed class MainWindow : Window
         if (active != null) throw new InvalidOperationException("Another library operation is running.");
     }
     private void Save() => library.Save(libraryPath);
+    private async Task<string?> PickXml(string title, string[] patterns)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
+            Title = title, AllowMultiple = false, FileTypeFilter = new[] { new FilePickerFileType("ComicRack files") { Patterns = patterns } } });
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    private async Task ImportDatabase()
+    {
+        RequireWritable();
+        string? source = await PickXml("Select ComicRack database XML", new[] { "*.xml" });
+        if (source == null) return;
+        var windows = new TextBox { Watermark = @"Original Windows library root, e.g. D:\Comics" };
+        var linux = new TextBox { Watermark = "Linux library root, e.g. /home/user/Comics" };
+        var go = new Button { Content = "Import into local library" };
+        var dialog = new Window { Title = "Map existing ComicRack paths", Width = 620, Height = 250, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
+        panel.Children.Add(new TextBlock { Text = "The original database is read-only. Enter both roots to remap files, or leave both blank to preserve paths.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(windows); panel.Children.Add(linux); panel.Children.Add(go); dialog.Content = panel;
+        go.Click += (_, _) => dialog.Close(true);
+        if (!await dialog.ShowDialog<bool>(this)) return;
+        if (string.IsNullOrWhiteSpace(windows.Text) != string.IsNullOrWhiteSpace(linux.Text))
+            throw new ArgumentException("Provide both roots or neither.");
+        if (!string.IsNullOrWhiteSpace(linux.Text) && !Path.IsPathFullyQualified(linux.Text))
+            throw new ArgumentException("Linux root must be an absolute path.");
+        RequireWritable(); active = new CancellationTokenSource();
+        try
+        {
+            var imported = await Task.Run(() => ComicRackImport.ImportDatabase(source, windows.Text ?? "", linux.Text ?? "", active.Token), active.Token);
+            var paths = library.Books.ToDictionary(x => x.Path, StringComparer.Ordinal);
+            var ids = library.Books.ToDictionary(x => x.Id);
+            var remap = new Dictionary<Guid,Guid>();
+            int added = 0;
+            foreach (var book in imported.Books)
+            {
+                if (paths.TryGetValue(book.Path, out var old)) { remap[book.Id] = old.Id; old.OriginalXml ??= book.OriginalXml; continue; }
+                if (ids.TryGetValue(book.Id, out var existing)) { remap[book.Id] = existing.Id; continue; }
+                library.Books.Add(book); paths.Add(book.Path,book); ids.Add(book.Id,book); added++;
+            }
+            foreach (var item in imported.Lists)
+            {
+                item.BookIds = item.BookIds.Select(id => remap.GetValueOrDefault(id,id)).ToList();
+                if (!library.Lists.Any(x => x.Id == item.Id)) library.Lists.Add(item);
+            }
+            Save(); ReloadLists(); Refresh();
+            status.Text = $"Imported {added} books; {imported.Lists.Count} list definitions; {imported.Warnings.Count} warnings. " +
+                string.Join(" | ", imported.Warnings.Take(3));
+        }
+        finally { active.Dispose(); active = null; }
+    }
+
+    private async Task ImportList()
+    {
+        RequireWritable();
+        var path = await PickXml("Select ComicRack reading list", new[] { "*.cbl", "*.xml" });
+        if (path == null) return;
+        RequireWritable();
+        var result = await Task.Run(() => ComicRackImport.ImportReadingList(path, library.Books.ToArray()));
+        library.Lists.Add(result.List); Save(); ReloadLists(); savedLists.SelectedItem = result.List;
+        status.Text = $"Imported {result.List.BookIds.Count} list entries; {result.Warnings.Count} warnings. " + string.Join(" | ", result.Warnings.Take(3));
+    }
+
+    private async Task NewList(bool smart)
+    {
+        RequireWritable();
+        var selected = Selected();
+        if (!smart && selected.Length == 0) throw new InvalidOperationException("Select comics for the reading list.");
+        var name = new TextBox { Watermark = "List name" };
+        var field = new ComboBox { ItemsSource = new[] { "Series", "Title", "Publisher", "Number", "Year", "Volume", "Format", "Read", "Path" }, SelectedIndex = 0 };
+        var op = new ComboBox { ItemsSource = new[] { "Contains", "Equals", "Starts with", "Ends with" }, SelectedIndex = 0 };
+        var value = new TextBox { Watermark = "Match value" };
+        var negate = new CheckBox { Content = "Negate rule" };
+        var go = new Button { Content = "Create list" };
+        var dialog = new Window { Title = smart ? "New smart list" : "New reading list", Width = 420, Height = smart ? 350 : 160, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 10 };
+        panel.Children.Add(name);
+        if (smart) { panel.Children.Add(field); panel.Children.Add(op); panel.Children.Add(value); panel.Children.Add(negate); }
+        panel.Children.Add(go); dialog.Content = panel; go.Click += (_, _) => dialog.Close(true);
+        if (!await dialog.ShowDialog<bool>(this)) return;
+        if (string.IsNullOrWhiteSpace(name.Text)) throw new ArgumentException("List name required.");
+        var entry = new SavedComicList { Name = name.Text, Smart = smart };
+        if (smart) entry.Rules.Add(new ComicRule { Field = (string)field.SelectedItem!, Operator = (string)op.SelectedItem!, Value = value.Text ?? "", Negate = negate.IsChecked == true });
+        else entry.BookIds = selected.Select(x => x.Id).ToList();
+        library.Lists.Add(entry); Save(); ReloadLists(); savedLists.SelectedItem = entry;
+    }
+
     private async Task Scan()
     {
         RequireWritable();
