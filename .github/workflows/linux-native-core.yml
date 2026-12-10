@@ -97,12 +97,12 @@ jobs:
       - name: Build development Debian package
         run: |
           set -eu
-          mkdir -p /tmp/cr-package/DEBIAN /tmp/cr-package/opt/comicrack-linux /tmp/cr-package/usr/bin /tmp/cr-package/usr/share/applications
+          mkdir -p /tmp/cr-package/DEBIAN /tmp/cr-package/opt/comicrack-linux /tmp/cr-package/usr/bin /tmp/cr-package/usr/share/applications /tmp/cr-package/usr/share/icons/hicolor/scalable/apps
           cp -a /tmp/comicrack-publish/. /tmp/cr-package/opt/comicrack-linux/
           ln -s /opt/comicrack-linux/ComicRack.Linux /tmp/cr-package/usr/bin/comicrack-linux
           cat > /tmp/cr-package/DEBIAN/control <<'EOF'
           Package: comicrack-linux-preview
-          Version: 0.1.0
+          Version: 0.1.0+gitBUILD_NUMBER
           Section: graphics
           Priority: optional
           Architecture: amd64
@@ -111,10 +111,14 @@ jobs:
           Description: Experimental native ComicRack Linux desktop
            Development preview; not feature complete.
           EOF
+          sed -i "s/BUILD_NUMBER/$GITHUB_RUN_NUMBER/g" /tmp/cr-package/DEBIAN/control
+          cp Linux/packaging/comicrack-linux.svg /tmp/cr-package/usr/share/icons/hicolor/scalable/apps/
           cat > /tmp/cr-package/usr/share/applications/comicrack-linux.desktop <<'EOF'
           [Desktop Entry]
           Name=ComicRack Linux Preview
-          Exec=comicrack-linux
+          Exec=comicrack-linux %F
+          Icon=comicrack-linux
+          MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;application/x-cb7;application/x-cbt;
           Type=Application
           Categories=Graphics;Viewer;
           Terminal=false
@@ -122,6 +126,7 @@ jobs:
           mkdir -p /tmp/cr-artifacts
           dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
           tar -czf /tmp/cr-artifacts/comicrack-linux-preview-linux-x64.tar.gz -C /tmp/comicrack-publish .
+          (cd /tmp/cr-artifacts && sha256sum *.deb *.tar.gz > SHA256SUMS)
       - name: Install and launch generated Debian package
         run: |
           sudo apt-get install -y /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
