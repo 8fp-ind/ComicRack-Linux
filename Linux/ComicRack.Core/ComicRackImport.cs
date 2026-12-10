@@ -75,35 +75,57 @@ public static class ComicRackImport
             book.ApplyFields(book.Metadata.ToDictionary(x=>x.Key,x=>x.Value),local:true);
             result.Books.Add(book);
         }
-        void ParseItems(XElement? container, string prefix)
+        var listIds=new HashSet<Guid>();
+        List<Guid> ParseItems(XElement? container,string prefix,int depth=0)
         {
-            if (container == null) return;
-            foreach (var e in container.Elements("Item"))
-            {
+            if(depth>64)throw new InvalidDataException("List folder nesting exceeds migration limit.");
+            var children=new List<Guid>();
+            if(container==null)return children;
+            foreach(var e in container.Elements("Item")){
                 token.ThrowIfCancellationRequested();
-                var type = (string?)e.Attribute(Xsi + "type") ?? "";
-                var name = Value(e,"Name");
-                if (type == "ComicListItemFolder") { ParseItems(e.Element("Items"), prefix + name + " / "); continue; }
-                if (type == "ComicLibraryListItem") continue;
-                var list = new SavedComicList { Id = Id(e), Name = prefix + name, OriginalXml = e.ToString(SaveOptions.DisableFormatting) };
-                if (type == "ComicIdListItem")
-                    list.BookIds = e.Element("BookIds")?.Elements().Select(x => Guid.TryParse(x.Value,out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToList() ?? [];
-                else if (type == "ComicSmartListItem")
-                {
-                    list.Smart = true;
-                    if (Value(e,"BaseListId") is not ("" or "00000000-0000-0000-0000-000000000000") ||
-                        Value(e,"Limit") is not ("" or "false" or "0") || e.Element("FilteredIds")?.HasElements == true || Value(e,"NotInBaseList") == "true")
-                        list.UnsupportedReason = "Base lists or limits need migration.";
-                    else ParseRules(e,list);
-                }
-                else list.UnsupportedReason = "Unknown upstream list type: " + type;
-                if (list.UnsupportedReason != null) result.Warnings.Add(list.Name + ": " + list.UnsupportedReason);
-                result.Lists.Add(list);
+                var type=(string?)e.Attribute(Xsi+"type")??"";
+                var name=Value(e,"Name");
+                var list=new SavedComicList{Id=Id(e),Name=prefix+name,OriginalXml=e.ToString(SaveOptions.DisableFormatting)};
+                if(!listIds.Add(list.Id)){result.Warnings.Add("Duplicate list ID skipped: "+list.Id);continue;}
+                result.Lists.Add(list);children.Add(list.Id);
+                if(type=="ComicListItemFolder"){
+                    list.FolderMode=Value(e,"CombineMode") is ""?"Or":Value(e,"CombineMode");
+                    if(list.FolderMode is not ("And" or "Or" or "Empty"))list.UnsupportedReason="Unknown folder combine mode.";
+                    list.ChildListIds=ParseItems(e.Element("Items"),prefix+name+" / ",depth+1);
+                }else if(type=="ComicLibraryListItem")list.IsLibraryAlias=true;
+                else if(type=="ComicIdListItem")list.BookIds=ReadIds(e.Element("BookIds"));
+                else if(type=="ComicSmartListItem"){
+                    list.Smart=true;
+                    var baseId=Value(e,"BaseListId");
+                    if(baseId!=""&&!Guid.TryParse(baseId,out _))list.UnsupportedReason="Invalid base list ID.";
+                    if(Guid.TryParse(baseId,out var parsed))list.BaseListId=parsed;
+                    list.NotInBaseList=Value(e,"NotInBaseList").Equals("true",StringComparison.OrdinalIgnoreCase);
+                    list.ShowFiltered=Value(e,"ShowFiltered").Equals("true",StringComparison.OrdinalIgnoreCase);
+                    list.FilteredIds=ReadIds(e.Element("FilteredIds"));
+                    if(Value(e,"Limit").Equals("true",StringComparison.OrdinalIgnoreCase)||Value(e,"Limit")=="1"){
+                        var selection=Value(e,"LimitSelectionType");
+                        string limitValue=Value(e,"LimitValue");
+                        int max=limitValue==""?25:int.TryParse(limitValue,out var n)?n:-1;
+                        if(Value(e,"LimitType") is not ("" or "Count")||selection is not ("SortedBySeries" or "Position")||max<=0)
+                            list.UnsupportedReason="Random, size-based or nonpositive upstream limit needs migration.";
+                        else{list.MaxResults=max;list.LimitByPosition=selection=="Position";}
+                    }
+                    if(list.UnsupportedReason==null)ParseRules(e,list);
+                }else list.UnsupportedReason="Unknown upstream list type: "+type;
+                if(list.UnsupportedReason!=null)result.Warnings.Add(list.Name+": "+list.UnsupportedReason);
+            }
+            return children;
+        }
+        ParseItems(root.Element("ComicLists"),"");
+        foreach(var list in result.Lists.Where(l=>l.UnsupportedReason==null)){
+            if((list.BaseListId!=Guid.Empty&&!listIds.Contains(list.BaseListId))||list.ChildListIds.Any(id=>!listIds.Contains(id))){
+                list.UnsupportedReason="Referenced list missing from original database.";result.Warnings.Add(list.Name+": "+list.UnsupportedReason);
             }
         }
-        ParseItems(root.Element("ComicLists"), "");
         return result;
     }
+
+    private static List<Guid> ReadIds(XElement? parent)=>parent?.Elements().Select(x=>Guid.TryParse(x.Value,out var id)?id:Guid.Empty).Where(id=>id!=Guid.Empty).Distinct().ToList()??[];
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
         "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags"};
@@ -156,10 +178,10 @@ public static class ComicRackImport
     }
 
     // Export the resolved ordered issue list, not a translation of native-only rule operators.
-    public static void ExportReadingList(string path,SavedComicList list,IEnumerable<LibraryBook> books)
+    public static void ExportReadingList(string path,SavedComicList list,IEnumerable<LibraryBook> books,IEnumerable<SavedComicList>? lists=null)
     {
         if(list.UnsupportedReason!=null)throw new NotSupportedException("Unsupported smart list cannot be resolved.");
-        var entries=list.Resolve(books).Select(book=>new XElement("Book",
+        var entries=list.Resolve(books,lists).Select(book=>new XElement("Book",
             new XAttribute("Series",book.Series),new XAttribute("Number",book.Number),
             new XAttribute("Volume",int.TryParse(book.Volume,out int volume)?volume:-1),
             new XAttribute("Year",int.TryParse(book.Year,out int year)?year:-1),
