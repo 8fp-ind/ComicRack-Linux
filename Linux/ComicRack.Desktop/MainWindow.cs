@@ -50,6 +50,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
+        toolbar.Children.Add(ActionButton("Convert to CBZ", ConvertArchives));
         toolbar.Children.Add(ActionButton("Find exact duplicates", Duplicates));
         toolbar.Children.Add(ActionButton("Read comic", Read));
         toolbar.Children.Add(ActionButton("Fetch Comic Vine metadata", Scrape));
@@ -424,6 +425,39 @@ public sealed class MainWindow : Window
             library.Merge(books); Save();
         }
         finally { active.Dispose(); active = null; Refresh(); }
+    }
+
+    private async Task ConvertArchives()
+    {
+        RequireWritable();
+        var books=Selected();
+        if(books.Length==0)throw new InvalidOperationException("Select one or more comics.");
+        var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {Title="Choose destination for CBZ copies",AllowMultiple=false});
+        if(folders.Count==0)return;
+        string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+        var plans=books.Select(b=>(Book:b,Destination:Path.Combine(root,Path.GetFileNameWithoutExtension(b.Path)+".cbz"))).ToArray();
+        var review=new Window {Title="Convert archives to CBZ copies",Width=850,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel {Margin=new Thickness(12)};
+        var label=new TextBlock {Text="Originals remain unchanged. Existing destinations and unsafe archives will be skipped.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(label,Dock.Top);dock.Children.Add(label);
+        var go=new Button {Content="Convert copies"};go.Click+=(_,_)=>review.Close(true);
+        DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+        dock.Children.Add(new ListBox {ItemsSource=plans.Select(x=>x.Book.Path+" → "+x.Destination).ToArray()});review.Content=dock;
+        if(!await review.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        int done=0;var errors=new List<string>();
+        try{
+            foreach(var plan in plans){
+                active.Token.ThrowIfCancellationRequested();
+                try{
+                    await Task.Run(()=>ArchiveConverter.ConvertToCbz(plan.Book.Path,plan.Destination,active.Token),active.Token);
+                    done++;
+                }catch(OperationCanceledException){throw;}
+                catch(Exception ex){errors.Add(Path.GetFileName(plan.Book.Path)+": "+ex.Message);}
+                status.Text=$"Converted {done}; failed {errors.Count}.";
+            }
+            status.Text=$"Converted {done}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
+        }finally{active.Dispose();active=null;}
     }
 
     private async Task Organize()
