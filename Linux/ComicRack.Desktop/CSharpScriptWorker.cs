@@ -82,7 +82,7 @@ internal static class CSharpScriptWorker
             dll.Position=0;
             var assembly=AssemblyLoadContext.Default.LoadFromStream(dll);
             if(legacy){
-                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
+                var hookType=request.Hook switch{"Books"=>typeof(IBooks),"Library"=>typeof(ILibrary),"Editor"=>typeof(IEditor),"CreateBookList"=>typeof(ICreateBookList),"NewBooks"=>typeof(INewBooks),"Startup"=>typeof(IStartup),"Shutdown"=>typeof(IShutdown),"ConfigScript"=>typeof(IConfig),"BookOpened"=>typeof(IBookOpened),"NetSearch"=>typeof(ISearch),"ComicInfoHtml"=>typeof(IComicInfoHtml),"QuickOpenHtml"=>typeof(IQuickOpenHtml),_=>throw new NotSupportedException("Unsupported source plugin hook.")};
                 var types=assembly.GetTypes().Where(t=>!t.IsAbstract&&!t.ContainsGenericParameters&&typeof(DotNetPlugin).IsAssignableFrom(t)&&hookType.IsAssignableFrom(t)).ToArray();
                 if(types.Length!=1)throw new InvalidOperationException("The limited compatibility adapter requires exactly one DotNetPlugin implementing the selected hook.");
                 var plugin=(DotNetPlugin)(Activator.CreateInstance(types[0])??throw new InvalidOperationException("Cannot instantiate plugin."));
@@ -90,6 +90,15 @@ internal static class CSharpScriptWorker
                     if(string.IsNullOrWhiteSpace(plugin.Key)||!plugin.Enabled)throw new InvalidOperationException("Plugin key is empty or plugin is disabled.");
                     var books=request.Books.Select(b=>new ComicBook(b)).ToArray();
                     plugin.Initialize(Path.GetDirectoryName(request.ScriptPath)!,new LegacyEnvironment(books,request.Hook));
+                    if(request.Hook=="NetSearch"){
+                        var links=((ISearch)plugin).Execute(request.ParameterA,request.ParameterB,request.ResultLimit).Take(100).Select(p=>new ScriptSearchLink(p.Key,p.Value)).ToArray();
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(links));return 0;
+                    }
+                    if(request.Hook is "ComicInfoHtml" or "QuickOpenHtml"){
+                        string html=(request.Hook=="ComicInfoHtml"?((IComicInfoHtml)plugin).Execute(books):((IQuickOpenHtml)plugin).Execute(books))??"";
+                        if(html.Length>1024*1024)throw new InvalidDataException("HTML result too large.");
+                        File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{html}));return 0;
+                    }
                     if(request.Hook=="CreateBookList"){
                         var ids=((ICreateBookList)plugin).Execute(books,request.ParameterA,request.ParameterB).Take(books.Length+1).Select(b=>b.Id).ToArray();
                         File.WriteAllText(outputPath,JsonSerializer.Serialize(ids));return 0;
