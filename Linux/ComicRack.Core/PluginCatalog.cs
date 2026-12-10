@@ -35,7 +35,7 @@ public static class PluginCatalog
         return output;
     }
 }
-public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null);
+public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null);
 public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25);
 public sealed record ScriptSearchLink(string Name,string Url);
 public static class ScriptPlans
@@ -46,7 +46,13 @@ public static class ScriptPlans
         var targets=books.DistinctBy(b=>b.Id).ToArray();
         if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
-            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize)).ToList(),command.Hook);
+            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook);
+    }
+    private static Dictionary<string,string?> ProposedFields(string path)
+    {
+        var proposed=cYo.Projects.ComicRack.Engine.ComicNameInfo.FromFilePath(path);
+        return new(){{"Series",proposed.Series},{"Title",proposed.Title},{"Number",proposed.Number},{"Format",proposed.Format},
+            {"Volume",proposed.Volume.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"Count",proposed.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"Year",proposed.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"CoverCount",proposed.CoverCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}};
     }
     public static IReadOnlyList<Guid> ValidateList(ScriptInput request,IEnumerable<Guid> ids,IEnumerable<LibraryBook> current)
     {
