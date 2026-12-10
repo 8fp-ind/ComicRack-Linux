@@ -1345,7 +1345,7 @@ public sealed class MainWindow : Window
         var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
         form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats; embedded edits currently require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
-        var local = new CheckBox { Content = "Save in library only (do not change comic files)" };
+        var local = new CheckBox { Content = "Save in library only (do not change comic files)",IsChecked=true };
         form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
         foreach (string key in MetadataFields.All.Where(MetadataFields.IsArchiveField))
@@ -1372,28 +1372,35 @@ public sealed class MainWindow : Window
         RequireWritable();
         if (local.IsChecked == true)
         {
-            foreach (var book in books) book.ApplyFields(patch,local:true);
-            Save(); Refresh(); status.Text = $"Saved library metadata for {books.Length} comics; no files changed.";
+            var plans=books.Select(book=>new DataPlan(book.Id,book.Path,patch.Where(p=>book.Field(p.Key)!=p.Value).Select(p=>new FieldChange(p.Key,book.Field(p.Key),p.Value,book.LocalOverrides.ContainsKey(p.Key),book.LocalOverrides.GetValueOrDefault(p.Key))).ToArray())).Where(p=>p.Changes.Count>0).ToArray();
+            var result=DataManager.CommitBatch(library,plans,Persist);
+            RebuildFacets();Refresh();status.Text=$"Saved library metadata for {result.Updated} comics; no files changed. Undo via Data Manager.";
             return;
         }
         active = new CancellationTokenSource();
-        var results = new List<MetadataEditResult>();
-        try
-        {
-            var edits = await ZipMetadataWriter.EditBatchAsync(books.Select(x => x.Path), patch, true,
-                new Progress<MetadataEditResult>(r => status.Text = (r.Success ? "Saved " : "Failed ") + Path.GetFileName(r.Path)), active.Token);
-            results.AddRange(edits);
-            var savedPaths = results.Where(x=>x.Success).Select(x=>x.Path).ToHashSet(StringComparer.Ordinal);
-            foreach (var book in books.Where(x=>savedPaths.Contains(x.Path)))
-                foreach (string field in patch.Keys) book.LocalOverrides.Remove(field);
+        var results=new List<MetadataEditResult>();var changed=new List<LibraryBook>();
+        var token=active.Token;
+        try{
+            foreach(var book in books){
+                token.ThrowIfCancellationRequested();
+                try{
+                    string? backup=await Task.Run(()=>ZipMetadataWriter.Edit(book.Path,patch,true,token),token);
+                    results.Add(new(book.Path,true,backup,null));
+                    foreach(string field in patch.Keys)book.LocalOverrides.Remove(field);
+                    book.ApplyFields(patch,false);changed.Add(book);
+                }catch(OperationCanceledException){throw;}
+                catch(Exception ex){results.Add(new(book.Path,false,null,ex.Message));}
+                status.Text=$"Metadata: {changed.Count} saved; {results.Count(r=>!r.Success)} failed.";
+            }
+        }finally{
+            try{
+                if(changed.Count>0){
+                    library.Merge(await Task.Run(()=>changed.Select(b=>LocalLibrary.Inspect(b.Path)).ToList()));
+                    library.LastDataEdits.Clear();Save();
+                }
+            }finally{active.Dispose();active=null;Refresh();}
         }
-        finally
-        {
-            try { library.Merge(await Task.Run(() => books.Select(x => LocalLibrary.Inspect(x.Path)).ToList())); Save(); }
-            finally { active.Dispose(); active = null; Refresh(); }
-        }
-        status.Text = $"{results.Count(x => x.Success)} saved; {results.Count(x => !x.Success)} failed. " +
-            string.Join(" | ", results.Where(x => !x.Success).Take(3).Select(x => Path.GetFileName(x.Path) + ": " + x.Error));
+        status.Text=$"{changed.Count} saved; {results.Count(r=>!r.Success)} failed. "+string.Join(" | ",results.Where(r=>!r.Success).Take(3).Select(r=>Path.GetFileName(r.Path)+": "+r.Error));
     }
     private async Task EditCustomMetadata()
     {
@@ -1462,18 +1469,19 @@ public sealed class MainWindow : Window
         skip.Click+=(_,_)=>dialog.Close(null);
         bottom.Children.Add(choose);bottom.Children.Add(exact);bottom.Children.Add(skip);DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);dock.Children.Add(choices);dialog.Content=dock;
         bool searching=false,closed=false;
+        using var searchLifetime=CancellationTokenSource.CreateLinkedTokenSource(token);
         async Task Search()
         {
             if(searching||closed)return;searching=true;searchButton.IsEnabled=false;statusText.Text="Searching Comic Vine…";
             try{
-                var volumes=await client.SearchVolumesAsync(key,query.Text??"",token);
+                var volumes=await client.SearchVolumesAsync(key,query.Text??"",searchLifetime.Token);
                 if(!closed){choices.ItemsSource=volumes;statusText.Text=volumes.Count==0?"No matches; change the title or enter the exact ID.":$"{volumes.Count} possible volumes.";}
             }catch(OperationCanceledException){if(!closed)dialog.Close(null);}
             catch(Exception ex){if(!closed)statusText.Text=ex.Message;}
             finally{searching=false;if(!closed)searchButton.IsEnabled=true;}
         }
         using var cancellation=token.Register(()=>Avalonia.Threading.Dispatcher.UIThread.Post(()=>{if(!closed)dialog.Close(null);}));
-        dialog.Closed+=(_,_)=>closed=true;
+        dialog.Closed+=(_,_)=>{closed=true;searchLifetime.Cancel();};
         searchButton.Click+=async(_,_)=>await Search();
         dialog.Opened+=async(_,_)=>{if(!string.IsNullOrWhiteSpace(query.Text))await Search();};
         return await dialog.ShowDialog<OnlineVolume?>(this);
