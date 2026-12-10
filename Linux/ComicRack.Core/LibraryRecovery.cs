@@ -1,0 +1,51 @@
+using System.Text.Json;
+
+namespace ComicRack.Linux.Core;
+
+/// <summary>Validated library snapshots, never including API credentials or comic files.</summary>
+public static class LibraryRecovery
+{
+    public static LocalLibrary ReadValidated(string path)
+    {
+        if(!File.Exists(path))throw new FileNotFoundException("Library snapshot not found.",path);
+        using var input=File.OpenRead(path);
+        var library=JsonSerializer.Deserialize<LocalLibrary>(input)??throw new InvalidDataException("Empty library snapshot.");
+        Validate(library);
+        return library;
+    }
+    public static void Validate(LocalLibrary library)
+    {
+        if(library.Books==null||library.Lists==null||library.DataRules==null||library.LastDataEdits==null)
+            throw new InvalidDataException("Library collections are missing.");
+        var ids=new HashSet<Guid>();var paths=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var book in library.Books){
+            if(book==null||book.Id==Guid.Empty||!ids.Add(book.Id)||string.IsNullOrWhiteSpace(book.Path)||!paths.Add(book.Path))
+                throw new InvalidDataException("Missing or duplicate book ID/path.");
+            if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
+                throw new InvalidDataException("Invalid book metadata collections.");
+        }
+        if(library.Lists.Any(x=>x==null||x.Rules==null||x.BookIds==null)||library.Lists.Select(x=>x.Id).Distinct().Count()!=library.Lists.Count)
+            throw new InvalidDataException("Invalid or duplicate reading lists.");
+        if(library.DataRules.Any(x=>x==null||x.Actions==null||x.Conditions==null)||library.DataRules.Select(x=>x.Id).Distinct().Count()!=library.DataRules.Count)
+            throw new InvalidDataException("Invalid or duplicate data presets.");
+    }
+    public static string CreateBackup(LocalLibrary library,string directory)
+    {
+        Validate(library);Directory.CreateDirectory(directory);
+        string path=Path.Combine(directory,"comicrack-library-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8]+".json");
+        library.Save(path);return path;
+    }
+    public static LocalLibrary Restore(string snapshot,string livePath,string backupDirectory)
+    {
+        var restored=ReadValidated(snapshot);
+        if(File.Exists(livePath))
+        {
+            // Preserve raw bytes even when the live file is corrupted; no existing backup is overwritten.
+            Directory.CreateDirectory(backupDirectory);
+            string backup=Path.Combine(backupDirectory,"before-restore-"+Guid.NewGuid().ToString("N")+".json");
+            File.Copy(livePath,backup,overwrite:false);
+        }
+        restored.Save(livePath);
+        return restored;
+    }
+}
