@@ -28,6 +28,17 @@ jobs:
         run: dotnet build Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release
       - name: Install PDF and archive tools
         run: sudo apt-get update && sudo apt-get install -y poppler-utils p7zip-full
+      - name: Fetch pinned SharpCompress compressed RAR fixtures
+        run: |
+          set -eu
+          mkdir -p /tmp/cr-rar-fixtures
+          base=https://raw.githubusercontent.com/adamhathcock/sharpcompress/0.50.4/tests/TestArchives/Archives
+          for pair in 'Rar.rar 050509c347d6911db98f13db8aa33c8f914ba9de' 'Rar5.rar 0a05d520923cc46f1daebdddcf6faa89fbafee12' 'Rar.solid.rar ef56f892bf4ed17e1c54bd5f0fce65e3c1a5ec0b' 'Rar5.solid.rar e16a01da81526b480f9d006d73497e1a9656d010'; do
+            set -- $pair
+            curl --fail --location --retry 3 "$base/$1" -o "/tmp/cr-rar-fixtures/$1"
+            test "$(git hash-object "/tmp/cr-rar-fixtures/$1")" = "$2"
+          done
+          echo "COMICRACK_RAR_FIXTURES=/tmp/cr-rar-fixtures" >> "$GITHUB_ENV"
       - name: Run compatibility smoke tests
         run: dotnet run --project Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj --configuration Release --no-build
   desktop:
