@@ -50,7 +50,7 @@ public sealed class MainWindow : Window
         }
         void Group(string title,params MenuItem[] entries)=>menu.Items.Add(new MenuItem{Header=title,ItemsSource=entries});
         Group("_File",Item("Add library folders…",Scan),Item("Rescan library",()=>Rescan(false)),Item("Full rescan",()=>Rescan(true)),
-            Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
+            Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
         Group("_View",Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
@@ -318,6 +318,16 @@ public sealed class MainWindow : Window
                 string.Join(" | ", imported.Warnings.Take(3));
         }
         finally { active.Dispose(); active = null; }
+    }
+
+    private async Task ExportList()
+    {
+        if(savedLists.SelectedItem is not SavedComicList selected)throw new InvalidOperationException("Choose a saved list.");
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="Export resolved ComicRack reading list",SuggestedFileName="reading-list.cbl",DefaultExtension="cbl",FileTypeChoices=new[]{new FilePickerFileType("ComicRack reading list"){Patterns=new[]{"*.cbl"}}}});
+        if(file==null)return;
+        string path=file.TryGetLocalPath()??throw new IOException("Choose a local file.");
+        ComicRackImport.ExportReadingList(path,selected,library.Books);
+        status.Text="Exported reading list snapshot: "+path;
     }
 
     private async Task ImportList()
