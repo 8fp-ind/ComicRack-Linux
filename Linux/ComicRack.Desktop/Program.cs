@@ -44,7 +44,7 @@ internal static class Program
             File.WriteAllText(Path.Combine(legacy,"Fixture.cs"),"""
                 using cYo.Projects.ComicRack.Engine;
                 using cYo.Projects.ComicRack.Plugins;
-                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath, IReaderResized {
+                public sealed class Fixture : DotNetPlugin, IBooks, ILibrary, IEditor, ICreateBookList, IStartup, IShutdown, IConfig, IBookOpened, INewBooks, ISearch, IComicInfoHtml, IQuickOpenHtml, IParseComicPath, IReaderResized, IComicInfoUI, IQuickOpenUI, IDrawThumbnailOverlay {
                     public override string Key { get; set; } = "fixture";
                     protected override void OnLoad() { Log("Loaded"); }
                     void ILibrary.Execute(ComicBook[] books) { foreach(var b in ComicRack.App.GetLibraryBooks()) { b.Title=ComicRack.Localize("Fixture","Title","Library hook"); b.BlackAndWhite=YesNo.Yes; } }
@@ -59,6 +59,16 @@ internal static class Program
                     string IQuickOpenHtml.Execute(ComicBook[] books) => "<b>"+books[0].Number+"</b>";
                     void IParseComicPath.Execute(string path,ComicNameInfo proposed) { proposed.Series="Parsed fixture"; proposed.Number="8"; }
                     void IReaderResized.Execute(int width,int height) { ComicRack.ComicDisplay.TwoPageDisplay=width>height; }
+                    private sealed class Panel : UIControl {
+                        public override void ShowInfo(ComicBook[] books) { AddHeading("Fixture information"); AddField("Series",books[0].Series); AddLink("Details","https://example.com/"); }
+                    }
+                    UIControl IComicInfoUI.Execute() => new Panel();
+                    UIControl IQuickOpenUI.Execute() => new Panel();
+                    void IDrawThumbnailOverlay.Execute(ComicBook book, OverlayCanvas graphics, ComicRack.Linux.Core.PluginOverlayRect bounds, int flags) {
+                        graphics.FillRectangle("#FF0000",0,0,10,10);
+                        graphics.DrawRectangle("#FFFFFF",0,0,bounds.Width,bounds.Height);
+                        graphics.DrawText("#FFFFFF",book.Number,2,12,12);
+                    }
                     public int PCount {get;set;}=2;
                     System.Collections.Generic.IEnumerable<ComicBook> ICreateBookList.Execute(ComicBook[] books,string a,string b) { for(int i=books.Length-1;i>=0;i--) if(books[i].Series.StartsWith(a)&&books[i].Number!=b)yield return books[i]; }
                     void IBooks.Execute(ComicBook[] books) {
@@ -115,6 +125,16 @@ internal static class Program
             var resizeRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","ReaderResized",""),Array.Empty<LibraryBook>()) with{ReaderWidth=1200,ReaderHeight=800};
             if(!await ScriptWorker.RunEventAsync(resizeRequest)||await ScriptWorker.RunEventAsync(resizeRequest with{ReaderWidth=800,ReaderHeight=1200,TwoPageDisplay=true}))
                 throw new InvalidOperationException("C# reader resize hook failed.");
+            foreach(string hook in new[]{"ComicInfoUI","QuickOpenUI"}){
+                var panelRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture",hook,""),new[]{book});
+                var rows=await ScriptWorker.RunPanelAsync(panelRequest);
+                if(rows.Count!=3||rows[1]!=new PluginPanelRow("Field","Series","Fixture"))throw new InvalidOperationException("C# native information panel failed: "+hook);
+            }
+            var overlayRequest=ScriptPlans.Snapshot(new ScriptCommand(marker,"Execute","Fixture","DrawThumbnailOverlay",""),new[]{book});
+            var overlayRows=await ScriptWorker.RunOverlayAsync(overlayRequest);
+            var overlayBytes=PluginVisualRenderer.Overlay(null,overlayRows.Single().Marks,160,240);
+            using(var bitmap=SkiaSharp.SKBitmap.Decode(overlayBytes))
+                if(bitmap.GetPixel(5,5)!=SkiaSharp.SKColors.Red||bitmap.Width!=160||bitmap.Height!=240)throw new InvalidOperationException("C# overlay pixel rendering failed.");
             // Compile a real separate managed dependency and require the plugin to call it.
             string dependency=Path.Combine(legacy,"FixtureDependency.dll");
             var platform=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -217,7 +237,7 @@ internal static class Program
         try{
             string script=Path.Combine(directory,"fixture.py");
             File.WriteAllText(Path.Combine(directory,"helper.py"),"def publisher():\n    return \"Test Publisher\"\n");
-            File.WriteAllText(script,"import re\nimport json\nimport helper\n#@Name Legacy metadata script\n#@Hook Books\ndef update(books):\n    for book in books:\n        print book.Series\n        book.Publisher = re.sub(' +', ' ', helper.publisher())\n        book.Year = json.loads('2020')\n#@Name Unsupported\n#@Hook ComicInfoUI\ndef other():\n    pass\n");
+            File.WriteAllText(script,"import re\nimport json\nimport helper\n#@Name Legacy metadata script\n#@Hook Books\ndef update(books):\n    for book in books:\n        print book.Series\n        book.Publisher = re.sub(' +', ' ', helper.publisher())\n        book.Year = json.loads('2020')\n#@Name Unsupported\n#@Hook UnknownHook\ndef other():\n    pass\n");
             var commands=PluginCatalog.Discover(script);
             if(commands.Count!=2||!commands[0].Supported||commands[1].Supported)throw new InvalidOperationException("Script discovery failed.");
             var book=new LibraryBook{Series="Fixture",Publisher="Original",Year="2000"};
@@ -284,7 +304,17 @@ internal static class Program
             var resizeRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(scopes).Single(),Array.Empty<LibraryBook>()) with{ReaderWidth=1200,ReaderHeight=800};
             if(!await ScriptWorker.RunEventAsync(resizeRequest)||await ScriptWorker.RunEventAsync(resizeRequest with{ReaderWidth=800,ReaderHeight=1200,TwoPageDisplay=true}))
                 throw new InvalidOperationException("Python reader resize hook failed.");
-            Console.WriteLine("Python metadata, list, lifecycle, config, search, HTML, parser and resize hooks passed.");return 0;
+            File.WriteAllText(scopes,"class Panel(UIControl):\n    def ShowInfo(self, books):\n        self.AddHeading('Fixture information')\n        self.AddField('Series', books[0].Series)\n        self.AddLink('Details','https://example.com/')\n#@Hook ComicInfoUI, QuickOpenUI\ndef panel():\n    return Panel()\n#@Hook DrawThumbnailOverlay\ndef draw(book, graphics, bounds, flags):\n    graphics.FillRectangle('#FF0000',0,0,10,10)\n    graphics.DrawRectangle('#FFFFFF',0,0,bounds.Width,bounds.Height)\n    graphics.DrawText('#FFFFFF',book.Number,2,12,12)\n");
+            var visuals=PluginCatalog.Discover(scopes);
+            foreach(var command in visuals.Where(c=>c.Hook is "ComicInfoUI" or "QuickOpenUI")){
+                var rows=await ScriptWorker.RunPanelAsync(ScriptPlans.Snapshot(command,new[]{book}));
+                if(rows.Count!=3||rows[1]!=new PluginPanelRow("Field","Series","Fixture"))throw new InvalidOperationException("Python native information panel failed: "+command.Hook);
+            }
+            var overlayRequest=ScriptPlans.Snapshot(visuals.Single(c=>c.Hook=="DrawThumbnailOverlay"),new[]{book});
+            var overlays=await ScriptWorker.RunOverlayAsync(overlayRequest);
+            using(var bitmap=SkiaSharp.SKBitmap.Decode(PluginVisualRenderer.Overlay(null,overlays.Single().Marks,160,240)))
+                if(bitmap.GetPixel(5,5)!=SkiaSharp.SKColors.Red)throw new InvalidOperationException("Python overlay pixel rendering failed.");
+            Console.WriteLine("Python metadata, lists, events, providers, parser, resize, native panels and overlay hooks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
         finally{Directory.Delete(directory,true);}
     }
