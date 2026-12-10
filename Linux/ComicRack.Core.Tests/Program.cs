@@ -822,6 +822,17 @@ try
     bool foreignOverlay=false;try{PluginVisuals.ValidateOverlay(visualRequest,new[]{new PluginOverlayResult(Guid.NewGuid(),new())});}catch(InvalidDataException){foreignOverlay=true;}
     Check(foreignOverlay,"Reject unknown overlay book identity");
 
+    string xmlPluginFolder=Path.Combine(directory,"xml-plugin");Directory.CreateDirectory(xmlPluginFolder);
+    string plainScript=Path.Combine(xmlPluginFolder,"plain.py"),xmlCommands=Path.Combine(xmlPluginFolder,"commands.xml");
+    File.WriteAllText(plainScript,"def change(books):\n    pass\n");
+    File.WriteAllText(xmlCommands,"""<ArrayOfCommand xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Command xsi:type="PythonCommand" Hook="Books, Editor" Enabled="false"><Name>Plain command</Name><Method>change</Method><ScriptFile>plain.py</ScriptFile><PCount>0</PCount></Command></ArrayOfCommand>""");
+    var xmlDiscovered=PluginCatalog.DiscoverXml(xmlCommands);
+    Check(xmlDiscovered.Count==2&&xmlDiscovered.All(c=>c.Path==plainScript&&c.DefinitionPath==xmlCommands&&!c.DefaultEnabled&&c.ParameterCount==0),"Original XML-defined unannotated Python hook discovery");
+    Check(PluginCatalog.Discover(plainScript).Count==0&&ScriptPlans.Snapshot(xmlDiscovered[0],new[]{recoveryBook}).DefinitionPath==xmlCommands,"XML hook request carries exact declaration");
+    File.WriteAllText(xmlCommands,"""<ArrayOfCommand xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Command xsi:type="PythonCommand" Hook="Books"><Method>change</Method><ScriptFile>../outside.py</ScriptFile></Command></ArrayOfCommand>""");
+    bool xmlEscape=false;try{PluginCatalog.DiscoverXml(xmlCommands);}catch(InvalidDataException){xmlEscape=true;}
+    Check(xmlEscape,"Reject escaping XML plugin script path");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
