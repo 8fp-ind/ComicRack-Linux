@@ -133,7 +133,7 @@ public static class ScriptPlans
     {
         if(!command.Supported)throw new NotSupportedException("Unsupported plugin hook.");
         var targets=books.DistinctBy(b=>b.Id).ToArray();
-        if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "ReaderResized"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
+        if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "ReaderResized" or "NewBooks"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
             MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook,DefinitionPath:command.DefinitionPath);
     }
@@ -152,6 +152,26 @@ public static class ScriptPlans
         if(result.Length>original.Count||result.Distinct().Count()!=result.Length||result.Any(id=>!original.Contains(id)||!available.Contains(id)))
             throw new InvalidDataException("Script list returned duplicate, unknown or missing records.");
         return result;
+    }
+    public static IReadOnlyList<LibraryBook> PreviewNewBooks(ScriptInput input,IEnumerable<ScriptBook> result,IEnumerable<LibraryBook> current)
+    {
+        if(input.Hook!="NewBooks")throw new ArgumentException("Not a new-books hook.");
+        var known=input.Books.Select(b=>b.Id).ToHashSet();
+        var rows=result.ToArray();
+        if(rows.Select(b=>b.Id).Distinct().Count()!=rows.Length||known.Any(id=>!rows.Any(b=>b.Id==id)))throw new InvalidDataException("Missing or duplicate script records.");
+        var added=rows.Where(b=>!known.Contains(b.Id)).Take(102).ToArray();
+        if(added.Length>101)throw new InvalidDataException("Script created too many fileless records.");
+        var ids=current.Select(b=>b.Id).ToHashSet();
+        var paths=current.Select(b=>b.Path).ToHashSet(StringComparer.Ordinal);
+        var books=new List<LibraryBook>();
+        foreach(var row in added){
+            if(row.Id==Guid.Empty||!ids.Add(row.Id)||row.Path!="unlinked:"+row.Id||!paths.Add(row.Path)||row.Read||row.LastPage!=0||row.FileSize!=null||row.Fields==null||!row.Fields.Keys.ToHashSet().SetEquals(MetadataFields.All))throw new InvalidDataException("Invalid new fileless record.");
+            var book=new LibraryBook{Id=row.Id,Path=row.Path};
+            book.ApplyFields(MetadataFields.Validate(row.Fields.Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value)),true);
+            if(string.IsNullOrWhiteSpace(book.Series))throw new InvalidDataException("New record requires a series.");
+            books.Add(book);
+        }
+        return books;
     }
     public static IReadOnlyList<DataPlan> Preview(ScriptInput input,IEnumerable<ScriptBook> result,IEnumerable<LibraryBook> books)
     {
