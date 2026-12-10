@@ -7,6 +7,7 @@
     <AssemblyName>ComicRack.LegacyWorker</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ComicRack.Core/CustomMetadata.cs" Link="CustomMetadata.cs" />
     <Compile Include="../ComicRack.Core/MetadataFields.cs" Link="MetadataFields.cs" />
     <PackageReference Include="IronPython" Version="2.7.12" />
     <PackageReference Include="IronPython.StdLib" Version="2.7.12" GeneratePathProperty="true" />
