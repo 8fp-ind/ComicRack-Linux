@@ -196,6 +196,36 @@ try
     restored.Merge(new[] { LocalLibrary.Inspect(first) });
     Check(restored.Books.Single(b=>b.Path==first).Id == b1, "Rescan retains imported ID");
 
+    var patchAll = MetadataFields.Validate(new Dictionary<string,string?> {
+        ["Writer"]="New writer", ["Year"]="2026", ["Month"]="02", ["Manga"]="YesAndRightToLeft", ["CommunityRating"]="4.5", ["Summary"]="Local only" });
+    Check(patchAll["Month"]=="2" && patchAll["CommunityRating"]=="4.5","Validate original scalar field types");
+    bool badRating=false;
+    try { MetadataFields.Validate(new Dictionary<string,string?> { ["CommunityRating"]="6" }); } catch (ArgumentException) { badRating=true; }
+    Check(badRating,"Reject invalid community rating");
+    var editable = new LocalLibrary { Books = new() { LocalLibrary.Inspect(first) } };
+    var beforeLocal = File.ReadAllBytes(first);
+    editable.Books[0].ApplyFields(patchAll,local:true);
+    editable.Save(libraryFile);
+    editable=LocalLibrary.Load(libraryFile);
+    editable.Merge(new[] {LocalLibrary.Inspect(first)});
+    Check(editable.Books[0].Field("Writer")=="New writer" && editable.Books[0].Field("Summary")=="Local only" &&
+        editable.Books[0].Year=="2026" && File.ReadAllBytes(first).SequenceEqual(beforeLocal),"Library-only metadata persists across reload and rescan without touching archive");
+
+    string organizedRoot=Path.Combine(directory,"organized");
+    var plans=LibraryOrganizer.Plan(editable.Books,organizedRoot);
+    Check(plans.Count==1 && plans[0].Error==null && plans[0].Destination.StartsWith(organizedRoot+"/"),"Organizer plans destination");
+    var copyResult=await LibraryOrganizer.CopyAsync(plans);
+    Check(copyResult.Single().Success && File.Exists(first) && File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Organizer copies intact and preserves original");
+    var duplicate = await LibraryOrganizer.FindExactDuplicatesAsync(new[] { editable.Books[0],new LibraryBook { Path=plans[0].Destination },new LibraryBook { Path=second } });
+    Check(duplicate.Count==1 && duplicate[0].Count==2,"Exact duplicate detection by hash");
+    var noOverwrite=await LibraryOrganizer.CopyAsync(plans);
+    Check(!noOverwrite.Single().Success && File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Organizer refuses existing destination");
+    var collision=LibraryOrganizer.Plan(new[] {editable.Books[0],editable.Books[0]},Path.Combine(directory,"collision"));
+    Check(collision[1].Error!=null,"Organizer detects planned collision");
+    var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
+    var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
+    Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
+
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
         Path = "/fixture/comics/" + n + ".cbz", Series = "Series " + (n / 100), Number = (n % 100).ToString(), Read = n % 2 == 0 }));
