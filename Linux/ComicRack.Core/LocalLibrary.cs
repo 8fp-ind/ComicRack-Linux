@@ -45,6 +45,7 @@ public sealed class LibraryBook
     public bool Read { get; set; }
     public string? ScanError { get; set; }
     public long? ScannedLength { get; set; }
+    public long? ImportedFileSize {get;set;}
     public long? ScannedWriteTicks { get; set; }
     public override string ToString() => $"{Series}  #{Number}  {Title}  {Year}  {Publisher}" +
         (Read ? "  [Read]" : "") + (ScanError == null ? "" : "  [Error]");
@@ -142,6 +143,7 @@ public sealed class LocalLibrary
             {
                 book.Id = old.Id;
                 book.OriginalXml ??= old.OriginalXml;
+                book.ImportedFileSize ??=old.ImportedFileSize;
                 book.LastPage = old.LastPage;
                 book.Bookmarks = old.Bookmarks.ToList();
                 book.RightToLeft = old.RightToLeft;
