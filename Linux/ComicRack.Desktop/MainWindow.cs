@@ -308,11 +308,12 @@ public sealed class MainWindow : Window
         if (loadFailed) throw new InvalidOperationException("Library could not be loaded; refusing to overwrite it.");
         if (active != null) throw new InvalidOperationException("Another library operation is running.");
     }
-    private void Save()
+    private void Save(){Persist();RebuildFacets();}
+    private void Persist()
     {
         if(lockFailed||loadFailed)throw new InvalidOperationException("Library writes are disabled.");
         LibraryRecovery.CreateDailyBackup(libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"automatic-backups"));
-        library.Save(libraryPath);RebuildFacets();
+        library.Save(libraryPath);
     }
     private async Task BackupLibrary()
     {
@@ -1079,7 +1080,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(warning,Dock.Top);panel.Children.Add(warning);
         var choice=new ListBox{ItemsSource=commands};
         var go=new Button{Content="Run selected trusted command",IsEnabled=false};
-        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&candidate.Hook!="ReaderResized"&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript" or "NetSearch"?true:candidate.Hook is "Library" or "CreateBookList" or "NewBooks"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
+        choice.SelectionChanged+=(_,_)=>go.IsEnabled=choice.SelectedItem is ScriptCommand{Supported:true} candidate&&candidate.Hook!="ReaderResized"&&(candidate.Hook is "Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "NewBooks"?true:candidate.Hook is "Library" or "CreateBookList"?library.Books.Count>0:candidate.Hook is "Editor" or "BookOpened"?selected.Length==1:selected.Length>0);
         go.Click+=(_,_)=>dialog.Close(choice.SelectedItem as ScriptCommand);
         DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);panel.Children.Add(choice);dialog.Content=panel;
         var command=await dialog.ShowDialog<ScriptCommand?>(this);
@@ -1095,22 +1096,24 @@ public sealed class MainWindow : Window
         RequireWritable();active=new CancellationTokenSource();
         try{
             var targets=command.Hook is "Library" or "NewBooks"?library.Books.ToArray():selected;
-            if(targets.Length==0||command.Hook=="Editor"&&targets.Length!=1)throw new InvalidOperationException("Invalid command scope.");
+            if((targets.Length==0&&command.Hook!="NewBooks")||command.Hook=="Editor"&&targets.Length!=1)throw new InvalidOperationException("Invalid command scope.");
             var request=ScriptPlans.Snapshot(command,targets);
             status.Text="Running script in separate process…";
             var output=await ScriptWorker.RunAsync(request,active.Token);
-            var plans=ScriptPlans.Preview(request,output,targets);
-            if(plans.Count==0){status.Text="No metadata changes.";return;}
+            var newBooks=command.Hook=="NewBooks"?ScriptPlans.PreviewNewBooks(request,output,library.Books):Array.Empty<LibraryBook>();
+            var targetIds=targets.Select(b=>b.Id).ToHashSet();
+            var plans=ScriptPlans.Preview(request,command.Hook=="NewBooks"?output.Where(b=>targetIds.Contains(b.Id)):output,targets);
+            if(plans.Count==0&&newBooks.Count==0){status.Text="No metadata changes or new records.";return;}
             var preview=new Window{Title="Review script metadata changes",Width=900,Height=600,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var dock=new DockPanel{Margin=new Thickness(12)};
-            var commit=new Button{Content="Apply metadata changes to library"};
+            var commit=new Button{Content=newBooks.Count==0?"Apply metadata changes to library":$"Apply metadata and add {newBooks.Count} fileless records"};
             commit.Click+=(_,_)=>preview.Close(true);
             DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
-            dock.Children.Add(new ListBox{ItemsSource=plans.SelectMany(p=>p.Changes.Select(c=>System.IO.Path.GetFileName(p.Path)+" | "+c.Field+": "+c.Before+" → "+c.After)).ToArray()});
+            dock.Children.Add(new ListBox{ItemsSource=plans.SelectMany(p=>p.Changes.Select(c=>System.IO.Path.GetFileName(p.Path)+" | "+c.Field+": "+c.Before+" → "+c.After)).Concat(newBooks.Select(b=>"NEW FILELESS | "+b.Series+" #"+b.Number+" — "+b.Title)).ToArray()});
             preview.Content=dock;
             if(!await preview.ShowDialog<bool>(this))return;
-            var result=DataManager.CommitBatch(library,plans,Save);
-            status.Text=$"Applied script metadata to {result.Updated} comics; {result.Skipped} skipped. Undo via Data Manager.";
+            var result=ScriptPlans.CommitNewBooks(library,plans,newBooks,Persist);
+            RebuildFacets();status.Text=$"Applied script metadata to {result.Updated} comics; {result.Created} created; {result.Skipped} skipped. Undo metadata via Data Manager; remove new records from library if needed.";
         }finally{active.Dispose();active=null;Refresh();}
     }
 
