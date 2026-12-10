@@ -87,3 +87,19 @@ jobs:
           name: comicrack-linux-preview-x64
           path: /tmp/cr-artifacts/*
           retention-days: 7
+      - name: Build development AppImage
+        run: |
+          sudo apt-get install -y squashfs-tools
+          bash Linux/packaging/build-appimage.sh /tmp/comicrack-publish /tmp/cr-appimage/ComicRack-Linux-Preview-x86_64.AppImage
+      - name: Test AppImage without FUSE
+        run: |
+          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-Preview-x86_64.AppImage --appimage-extract-and-run --smoke-ui
+          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-Preview-x86_64.AppImage --appimage-extract-and-run --smoke-covers
+          cd /tmp/cr-appimage
+          sha256sum *.AppImage > SHA256SUMS
+      - name: Store development AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: comicrack-linux-preview-appimage-x64
+          path: /tmp/cr-appimage/*
+          retention-days: 7
