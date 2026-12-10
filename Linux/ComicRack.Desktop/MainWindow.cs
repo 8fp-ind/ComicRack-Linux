@@ -627,10 +627,12 @@ public sealed class MainWindow : Window
         var v2=new TextBox{Text=rule.Value2,Watermark="Upper bound",MinWidth=90};
         var neg=new CheckBox{Content="Not",IsChecked=rule.Negate};
         var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
-        var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,60,60"),MinWidth=570};
-        Control[] controls=[field,op,v1,v2,neg,cs];
+        var custom=new TextBox{Text=rule.CustomValueName,Watermark="Custom field name",MinWidth=120,IsVisible=rule.Field=="CustomValue"};
+        field.SelectionChanged+=(_,_)=>custom.IsVisible=(string?)field.SelectedItem=="CustomValue";
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,*,60,60"),MinWidth=660};
+        Control[] controls=[field,op,v1,v2,custom,neg,cs];
         for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i);row.Children.Add(controls[i]);}
-        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
 
     private async Task ManageScanFolders()
