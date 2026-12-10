@@ -116,7 +116,23 @@ internal static class ScriptWorker
                     def GetLibraryBooks(self):
                         if _cr_hook not in ('Library','CreateBookList','NewBooks'):
                             raise NotImplementedError('Full library snapshot available only in Library hook')
-                        return list(_cr_books)
+                        return list(_cr_books) + list(_cr_new_books)
+                    def AddNewBook(self, add_to_library):
+                        if _cr_hook != 'NewBooks':
+                            raise NotImplementedError('Fileless creation is only available in NewBooks')
+                        if len(_cr_new_books) >= 101:
+                            raise ValueError('NewBooks record limit reached')
+                        book = _CRBook()
+                        book.Id = _cr_available_ids[len(_cr_new_books)]
+                        book.FilePath = book.FileName = book.FileDirectory = ''
+                        book.HasBeenRead = book.HasBeenOpened = False
+                        book.LastPageRead = book.OpenedCount = book.FrontCoverPageIndex = 0
+                        book.FileSize = -1
+                        for field in _cr_fields:
+                            setattr(book, field, -1 if field in _cr_numeric_fields else 0.0 if field == 'CommunityRating' else u'')
+                        book._cr_ready = True
+                        _cr_new_books.append(book)
+                        return book
                     def GetBook(self, path):
                         for book in _cr_books:
                             if book.FilePath == path:
@@ -171,11 +187,15 @@ internal static class ScriptWorker
                         return text
                 ComicRack = _CRHost()
                 _cr_books = []
+                _cr_new_books = []
                 """);
             source.AppendLine();
             source.AppendLine("_cr_hook = "+Quote(request.Hook));
             source.AppendLine("ComicRack.ComicDisplay.TwoPageDisplay = "+(request.TwoPageDisplay?"True":"False"));
             source.AppendLine("_cr_fields = ["+string.Join(",",MetadataFields.All.Select(Quote))+"]");
+            source.AppendLine("_cr_numeric_fields = ["+string.Join(",",numbers.Select(Quote))+"]");
+            var allocatedIds=request.Hook=="NewBooks"?Enumerable.Range(0,101).Select(_=>Guid.NewGuid()).ToHashSet():new HashSet<Guid>();
+            source.AppendLine("_cr_available_ids = ["+string.Join(",",allocatedIds.Select(id=>Quote(id.ToString())))+"]");
             foreach(var book in request.Books)
             {
                 source.AppendLine("_cr_book = _CRBook()");
@@ -273,14 +293,19 @@ internal static class ScriptWorker
             source.AppendLine(command.Method+(request.Hook=="BookOpened"?"(_cr_books[0])":"(_cr_books)"));
             // Read fields in Python, then return ordinary Python tuples to the host.
             source.AppendLine("_cr_result = [(b.Id, b.FilePath, [getattr(b, f) for f in ["+
-                string.Join(",",MetadataFields.All.Select(Quote))+"]]) for b in _cr_books]");
+                string.Join(",",MetadataFields.All.Select(Quote))+"]]) for b in _cr_books + _cr_new_books]");
             engine.Execute(source.ToString(),scope);
             var outputRows=(System.Collections.IEnumerable)scope.GetVariable("_cr_result");
             int index=0;
             foreach(var value in outputRows)
             {
                 var row=((System.Collections.IEnumerable)value!).Cast<object?>().ToArray();
-                if(index>=request.Books.Count||row.Length!=3)throw new InvalidDataException("Unexpected script records.");
+                if(row.Length!=3)throw new InvalidDataException("Unexpected script records.");
+                if(index>=request.Books.Count){
+                    if(request.Hook!="NewBooks"||!Guid.TryParse(Convert.ToString(row[0]),out var newId)||!allocatedIds.Remove(newId)||Convert.ToString(row[1])!="")
+                        throw new InvalidDataException("Unexpected new script record.");
+                    request.Books.Add(new ScriptBook(newId,"unlinked:"+newId,MetadataFields.All.ToDictionary(f=>f,f=>(string?)null)));
+                }
                 var book=request.Books[index++];
                 if(Convert.ToString(row[0],CultureInfo.InvariantCulture)!=book.Id.ToString()||Convert.ToString(row[1],CultureInfo.InvariantCulture)!=(book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path))
                     throw new InvalidDataException("Script changed identity or path.");
