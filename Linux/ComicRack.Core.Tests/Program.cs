@@ -627,6 +627,17 @@ try
     var searchLibrary=new LocalLibrary{Books=new(){searchBook}};
     Check(searchLibrary.Search("specific writer","All").Single().Id==searchBook.Id&&searchLibrary.Search("specific character","All").Count()==1&&searchLibrary.Search("specific tag","All").Count()==1,"Quick search includes creators, characters and tags");
 
+    var numbered=new LocalLibrary{Books=new(){new LibraryBook{Path="/fixture/a.cbz",Number="8"},new LibraryBook{Path="/fixture/b.cbz",Number="4"}}};
+    var numberPlans=AutoNumber.Preview(numbered.Books,3,false,10);
+    Check(DataManager.CommitBatch(numbered,numberPlans,()=>{}).Updated==2&&numbered.Books[0].Number=="3"&&numbered.Books[1].Number=="4"&&numbered.Books[0].Field("Count")=="10","Autonumber honors supplied order and total");
+    DataManager.UndoBatch(numbered,()=>{});
+    Check(numbered.Books[0].Number=="8"&&numbered.Books[0].Field("Count")==null,"Autonumber undo");
+    var altPlans=AutoNumber.Preview(numbered.Books,1,true,2);
+    DataManager.CommitBatch(numbered,altPlans,()=>{});
+    Check(numbered.Books[0].Number=="8"&&numbered.Books[1].Field("AlternateNumber")=="2"&&numbered.Books[0].Field("AlternateCount")=="2","Alternate numbering preserves primary issue");
+    bool badTotal=false;try{AutoNumber.Preview(numbered.Books,5,false,4);}catch(ArgumentException){badTotal=true;}
+    Check(badTotal,"Autonumber rejects invalid total");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
