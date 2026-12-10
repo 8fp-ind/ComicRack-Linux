@@ -117,8 +117,8 @@ internal static class ScriptWorker
                         if _cr_hook not in ('Library','CreateBookList','NewBooks'):
                             raise NotImplementedError('Full library snapshot available only in Library hook')
                         return list(_cr_books) + list(_cr_new_books)
-                    def AddNewBook(self, add_to_library):
-                        if _cr_hook != 'NewBooks':
+                    def AddNewBook(self, showDialog=False):
+                        if _cr_hook != 'NewBooks' or showDialog:
                             raise NotImplementedError('Fileless creation is only available in NewBooks')
                         if len(_cr_new_books) >= 101:
                             raise ValueError('NewBooks record limit reached')
@@ -140,6 +140,18 @@ internal static class ScriptWorker
                         return None
                     def GetComicFields(self):
                         return dict((field, field) for field in _cr_fields)
+                    def ReadInternet(self, url):
+                        import urllib2, urlparse
+                        if urlparse.urlparse(url).scheme not in ("http","https"):
+                            raise ValueError("Only HTTP(S) is supported")
+                        response = urllib2.urlopen(url, timeout=30)
+                        try:
+                            data = response.read(8*1024*1024+1)
+                            if len(data)>8*1024*1024:
+                                raise ValueError("Plugin response exceeds 8 MiB")
+                            return data.decode("utf-8","replace")
+                        finally:
+                            response.close()
                     ProductVersion = '0.1.0-linux-preview'
                 class _CRDisplay:
                     def __setattr__(self,name,value):
@@ -191,6 +203,8 @@ internal static class ScriptWorker
                 """);
             source.AppendLine();
             source.AppendLine("_cr_hook = "+Quote(request.Hook));
+            source.AppendLine("ComicRack.CommandPath = "+Quote(request.ScriptPath));
+            source.AppendLine("ComicRack.LibraryPaths = ["+string.Join(",",(request.LibraryPaths??Array.Empty<string>()).Select(Quote))+"]");
             source.AppendLine("ComicRack.ComicDisplay.TwoPageDisplay = "+(request.TwoPageDisplay?"True":"False"));
             source.AppendLine("_cr_fields = ["+string.Join(",",MetadataFields.All.Select(Quote))+"]");
             source.AppendLine("_cr_numeric_fields = ["+string.Join(",",numbers.Select(Quote))+"]");
