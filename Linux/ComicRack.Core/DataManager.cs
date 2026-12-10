@@ -8,13 +8,13 @@ public sealed class MetadataAction
     public string Operation { get; set; } = "Set";
     public string Value { get; set; } = "";
     public string Replacement { get; set; } = "";
-    public static readonly string[] Operations = ["Set","Set if empty","Clear","Copy field","Replace text","Regex replace","Append","Remove list item","Trim"];
+    public static readonly string[] Operations = ["Set","Set if empty","Clear","Copy field","Replace text","Regex replace","Append","Remove list item","Trim","Concatenate","Legacy regex replace"];
     public void Validate()
     {
         if(!MetadataFields.All.Contains(Field)||!Operations.Contains(Operation))throw new ArgumentException("Unknown metadata field or operation.");
         if(Operation=="Copy field"&&!MetadataFields.All.Contains(Value))throw new ArgumentException("Copy field requires a valid source field name.");
         if(Operation=="Replace text"&&Value.Length==0)throw new ArgumentException("Replacement search cannot be empty.");
-        if(Operation=="Regex replace")_=new Regex(Value,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+        if(Operation is "Regex replace" or "Legacy regex replace")_=new Regex(Value,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
         if(Operation is "Set" or "Set if empty")MetadataFields.Validate(new Dictionary<string,string?>{{Field,Value}});
     }
     internal string? Evaluate(string? previous,Func<string,string?> get)
@@ -30,6 +30,8 @@ public sealed class MetadataAction
             "Append"=>Append(old,Value),
             "Remove list item"=>string.Join(", ",Split(old).Where(x=>!x.Equals(Value.Trim(),StringComparison.OrdinalIgnoreCase))),
             "Trim"=>old.Trim(),
+            "Concatenate"=>old+Value,
+            "Legacy regex replace"=>Regex.Replace(old,Value,Replacement,RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)),
             _=>throw new ArgumentException("Unknown metadata operation.")
         };
     }
@@ -43,12 +45,16 @@ public sealed class DataRuleSet
     public bool MatchAny { get; set; }
     public List<ComicRule> Conditions { get; set; }=new();
     public List<MetadataAction> Actions { get; set; }=new();
+    public List<DataRuleSet>? Steps {get;set;}
+    public string? LegacySource {get;set;}
     public override string ToString()=>Name;
-    public void Validate()
+    public void Validate(int depth=0)
     {
-        if(string.IsNullOrWhiteSpace(Name)||Actions.Count==0)throw new ArgumentException("Name and at least one action required.");
+        if(depth>16)throw new ArgumentException("Data Manager profile nesting exceeds limit.");
+        if(string.IsNullOrWhiteSpace(Name)||(Actions.Count==0&&(Steps==null||Steps.Count==0)))throw new ArgumentException("Name and at least one action required.");
         foreach(var condition in Conditions)condition.Validate();
         foreach(var action in Actions)action.Validate();
+        if(Steps!=null)foreach(var step in Steps)step.Validate(depth+1);
     }
 }
 public sealed record FieldChange(string Field,string? Before,string? After,bool HadOverride,string? PreviousOverride);
@@ -64,14 +70,23 @@ public static class DataManager
             token.ThrowIfCancellationRequested();
             try
             {
-                if(rule.Conditions.Count>0&&!(rule.MatchAny?rule.Conditions.Any(c=>c.Matches(book)):rule.Conditions.All(c=>c.Matches(book))))continue;
                 var patch=new Dictionary<string,string?>();
                 string? Get(string field)=>patch.TryGetValue(field,out var val)?val:book.Field(field);
-                foreach(var action in rule.Actions)
-                {
+                // A private working copy allows later rules to see earlier edits without modifying the live record.
+                var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read};
+                working.ApplyFields(MetadataFields.All.ToDictionary(k=>k,k=>book.Field(k)),local:false);
+                void Evaluate(DataRuleSet node){
                     token.ThrowIfCancellationRequested();
-                    patch[action.Field]=action.Evaluate(Get(action.Field),Get);
+                    if(node.Conditions.Count>0&&!(node.MatchAny?node.Conditions.Any(c=>c.Matches(working)):node.Conditions.All(c=>c.Matches(working))))return;
+                    if(node.Steps!=null)foreach(var step in node.Steps)Evaluate(step);
+                    foreach(var action in node.Actions){
+                        token.ThrowIfCancellationRequested();
+                        var value=action.Evaluate(Get(action.Field),Get);
+                        var update=MetadataFields.Validate(new Dictionary<string,string?>{{action.Field,value}});
+                        patch[action.Field]=update[action.Field];working.ApplyFields(update,false);
+                    }
                 }
+                Evaluate(rule);
                 var validated=MetadataFields.Validate(patch);
                 var changes=validated.Where(x=>!string.Equals(book.Field(x.Key),x.Value,StringComparison.Ordinal))
                     .Select(x=>new FieldChange(x.Key,book.Field(x.Key),x.Value,book.LocalOverrides.ContainsKey(x.Key),book.LocalOverrides.GetValueOrDefault(x.Key))).ToArray();
