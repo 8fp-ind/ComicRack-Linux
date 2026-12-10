@@ -49,6 +49,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("New smart list", () => NewList(true)));
         toolbar.Children.Add(ActionButton("Edit smart list", () => EditSmartList(savedLists.SelectedItem as SavedComicList ?? throw new InvalidOperationException("Select a smart list."))));
         toolbar.Children.Add(ActionButton("Edit metadata", Edit));
+        toolbar.Children.Add(ActionButton("Browse covers / stacks", BrowseCovers));
         toolbar.Children.Add(ActionButton("Organize copies", Organize));
         toolbar.Children.Add(ActionButton("Convert to CBZ", ConvertArchives));
         toolbar.Children.Add(ActionButton("Find exact duplicates", Duplicates));
@@ -202,8 +203,9 @@ public sealed class MainWindow : Window
         {
             byte[]? bytes = await Task.Run(() => {
                 request.Token.ThrowIfCancellationRequested();
-                var pages = ComicArchive.ListPages(book.Path);
+                var pages = ComicArchive.ListPages(book.Path,request.Token);
                 if (pages.Count == 0) return null;
+                if (ArchiveDetector.DetectFile(book.Path)==ArchiveFormat.Pdf) return PdfComic.Render(book.Path,0,request.Token,520);
                 return ComicArchive.ReadPage(book.Path,pages[0],request.Token);
             },request.Token);
             if (request.IsCancellationRequested || bytes == null || !IsVisible) return;
@@ -425,6 +427,23 @@ public sealed class MainWindow : Window
             library.Merge(books); Save();
         }
         finally { active.Dispose(); active = null; Refresh(); }
+    }
+
+    private async Task BrowseCovers()
+    {
+        if(active!=null)throw new InvalidOperationException("Another library operation is running.");
+        var visible=list.ItemsSource?.OfType<LibraryBook>().ToArray()??[];
+        if(visible.Length==0)throw new InvalidOperationException("No comics match the current library filters.");
+        var group=await new CoverBrowserWindow(visible).ShowDialog<BrowserGroup?>(this);
+        if(group==null)return;
+        var ids=group.Books.Select(b=>b.Id).ToHashSet();
+        if(list.SelectedItems!=null)
+        {
+            list.SelectedItems.Clear();
+            foreach(var book in visible.Where(b=>ids.Contains(b.Id)))list.SelectedItems.Add(book);
+        }
+        list.ScrollIntoView(group.Cover);
+        status.Text=$"{group.Books.Count} comic(s) selected from {group.Label}.";
     }
 
     private async Task ConvertArchives()
