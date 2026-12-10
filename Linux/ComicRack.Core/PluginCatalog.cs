@@ -94,7 +94,7 @@ public static class PluginCatalog
     }
 }
 public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null);
-public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false,int OverlayWidth=160,int OverlayHeight=240,int OverlayFlags=0,string? DefinitionPath=null);
+public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false,int OverlayWidth=160,int OverlayHeight=240,int OverlayFlags=0,string? DefinitionPath=null,string[]? LibraryPaths=null);
 public sealed record ScriptSearchLink(string Name,string Url);
 public sealed record PluginPanelRow(string Kind,string Label,string Value);
 public sealed record PluginOverlayRect(int X,int Y,int Width,int Height);
