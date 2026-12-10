@@ -125,8 +125,14 @@ internal static class ScriptWorker
                     def GetComicFields(self):
                         return dict((field, field) for field in _cr_fields)
                     ProductVersion = '0.1.0-linux-preview'
+                class _CRDisplay:
+                    def __setattr__(self,name,value):
+                        if name != "TwoPageDisplay":
+                            raise NotImplementedError("Unsupported native reader property: "+name)
+                        self.__dict__[name]=bool(value)
                 class _CRHost:
                     App = _CRApplication()
+                    ComicDisplay = _CRDisplay()
                     def Localize(self, resourceKey, elementKey, text):
                         return text
                 ComicRack = _CRHost()
@@ -134,6 +140,7 @@ internal static class ScriptWorker
                 """);
             source.AppendLine();
             source.AppendLine("_cr_hook = "+Quote(request.Hook));
+            source.AppendLine("ComicRack.ComicDisplay.TwoPageDisplay = "+(request.TwoPageDisplay?"True":"False"));
             source.AppendLine("_cr_fields = ["+string.Join(",",MetadataFields.All.Select(Quote))+"]");
             foreach(var book in request.Books)
             {
@@ -154,6 +161,11 @@ internal static class ScriptWorker
             engine.Execute(source.ToString(),scope);
             engine.ExecuteFile(command.Path,scope);
             source.Clear();
+            if(request.Hook=="ReaderResized"){
+                engine.Execute(command.Method+"("+request.ReaderWidth.ToString(CultureInfo.InvariantCulture)+","+request.ReaderHeight.ToString(CultureInfo.InvariantCulture)+")",scope);
+                engine.Execute("_cr_two_pages = ComicRack.ComicDisplay.TwoPageDisplay",scope);
+                File.WriteAllText(outputPath,JsonSerializer.Serialize(new[]{Convert.ToBoolean(scope.GetVariable("_cr_two_pages"))}));return 0;
+            }
             if(request.Hook=="ParseComicPath"){
                 foreach(var book in request.Books){
                     var proposed=book.Proposed??throw new InvalidDataException("Missing filename proposal.");
