@@ -7,6 +7,8 @@ namespace cYo.Projects.ComicRack.Engine
     public sealed class ComicBook : ScriptComicBook
     {
         public ComicBook(ScriptBook data):base(data){}
+        public new YesNo BlackAndWhite {get=>Enum.TryParse<YesNo>(base.BlackAndWhite,out var v)?v:YesNo.Unknown;set=>base.BlackAndWhite=value.ToString();}
+        public new MangaYesNo Manga {get=>Enum.TryParse<MangaYesNo>(base.Manga,out var v)?v:MangaYesNo.Unknown;set=>base.Manga=value.ToString();}
     }
 }
 namespace cYo.Projects.ComicRack.Plugins
@@ -14,6 +16,25 @@ namespace cYo.Projects.ComicRack.Plugins
     using cYo.Projects.ComicRack.Engine;
     public interface IDotNetCommand {}
     public interface IBooks : IDotNetCommand { void Execute(ComicBook[] books); }
+    public interface ILibrary : IDotNetCommand { void Execute(ComicBook[] books); }
+    public interface IEditor : IDotNetCommand { void Execute(ComicBook[] books); }
+    public interface IPluginEnvironment
+    {
+        LegacyApplication App {get;}
+        string Localize(string resourceKey,string elementKey,string text);
+    }
+    public sealed class LegacyApplication(ComicBook[] books,string hook)
+    {
+        public string ProductVersion=>"0.1.0-linux-preview";
+        public IEnumerable<ComicBook> GetLibraryBooks()=>hook=="Library"?books:throw new NotSupportedException("Full library snapshot is available only for Library commands.");
+        public ComicBook? GetBook(string path)=>books.FirstOrDefault(b=>b.FilePath==path);
+        public IDictionary<string,string> GetComicFields()=>MetadataFields.All.ToDictionary(f=>f,f=>f);
+    }
+    internal sealed class LegacyEnvironment(ComicBook[] books,string hook):IPluginEnvironment
+    {
+        public LegacyApplication App {get;}=new(books,hook);
+        public string Localize(string resourceKey,string elementKey,string text)=>text;
+    }
     public abstract class DotNetPlugin
     {
         public abstract string Key {get;set;}
@@ -23,8 +44,9 @@ namespace cYo.Projects.ComicRack.Plugins
         public virtual string? Image {get;set;}
         public virtual bool Enabled {get;set;}=true;
         protected string ScriptPath {get;private set;}="";
+        protected IPluginEnvironment ComicRack {get;private set;}=null!;
         protected virtual void OnLoad(){}
         protected void Log(string message,[System.Runtime.CompilerServices.CallerMemberName]string caller="")=>Console.WriteLine($"[{Key}.{caller}] {message}");
-        internal void Initialize(string folder){ScriptPath=folder;OnLoad();}
+        internal void Initialize(string folder,IPluginEnvironment environment){ScriptPath=folder;ComicRack=environment;OnLoad();}
     }
 }
