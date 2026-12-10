@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 
 namespace ComicRack.Linux.Core;
 
@@ -11,6 +13,24 @@ public sealed record ScriptCommand(string Path,string Method,string Name,string 
 }
 public static class PluginCatalog
 {
+    public static readonly string[] SourceHooks=["Books","Library","Editor","CreateBookList","NewBooks","Startup","Shutdown","ConfigScript","BookOpened","NetSearch","ComicInfoHtml","QuickOpenHtml","ParseComicPath","ReaderResized","ComicInfoUI","QuickOpenUI","DrawThumbnailOverlay"];
+    public static bool IsCompiledCandidate(string path)
+    {
+        try{
+            var info=new FileInfo(path);
+            if(!info.Exists||info.LinkTarget!=null||info.Length>64L*1024*1024)return false;
+            using var input=File.OpenRead(path);using var pe=new PEReader(input);
+            if(!pe.HasMetadata)return false;
+            var metadata=pe.GetMetadataReader();
+            return metadata.IsAssembly&&metadata.AssemblyReferences.Any(handle=>{
+                var name=metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+                return name is "ComicRack.Plugins" or "ComicRack.Linux";
+            })&&metadata.TypeReferences.Any(handle=>{
+                var type=metadata.GetTypeReference(handle);
+                return metadata.GetString(type.Name)=="DotNetPlugin"&&metadata.GetString(type.Namespace)=="cYo.Projects.ComicRack.Plugins";
+            });
+        }catch(BadImageFormatException){return false;}catch(IOException){return false;}
+    }
     private static readonly Regex Annotation=new(@"^\s*#\s*@([A-Za-z][\w_]*)\s+(.+)$",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     private static readonly Regex Function=new(@"^def\s+([A-Za-z_][\w_]*)\s*\(",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static IReadOnlyList<ScriptCommand> Discover(string path)
