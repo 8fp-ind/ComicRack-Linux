@@ -795,6 +795,21 @@ try
     PluginPackages.SetEnabled(eventRoot,PluginPackages.List(eventRoot).Single(),false);
     Check(PluginEventTrust.Authorized(eventRoot,approvals,"Startup").Count==0,"Disabled package cannot run events");
 
+    var fileless=BundledScriptActions.NewFilelessSeries(new[]{new LibraryBook{Series="Fixture",Volume="1",Number="2"}},"Fixture",1,1,3);
+    Check(fileless.Select(b=>b.Number).SequenceEqual(new[]{"1","3"})&&fileless.All(b=>b.Path=="unlinked:"+b.Id)&&fileless.Select(b=>b.Path).Distinct().Count()==2,"Fileless series creates unique records and skips existing issues");
+    bool largeSeriesBlocked=false;try{BundledScriptActions.NewFilelessSeries(Array.Empty<LibraryBook>(),"Fixture",1,1,102);}catch(ArgumentException){largeSeriesBlocked=true;}
+    Check(largeSeriesBlocked,"Fileless series respects original range limit");
+    var proposedBook=new LibraryBook{Path="/fixture/Batman 3.cbz",Series="Existing"};
+    var proposedPlan=BundledScriptActions.Proposed(new[]{proposedBook},false);
+    Check(proposedPlan.Single().Changes.All(x=>x.Field!="Series")&&proposedPlan.Single().Changes.Any(x=>x.Field=="Number"&&x.After=="3"),"Commit proposed fills only missing fields by default");
+    Check(BundledScriptActions.Proposed(new[]{proposedBook},true).Single().Changes.Any(x=>x.Field=="Series"&&x.After=="Batman"),"Explicit overwrite enables proposed series change");
+    string csv=Path.Combine(directory,"fixture-export.csv");
+    BundledScriptActions.ExportCsv(csv,new[]{new LibraryBook{Series="=1+1",Title="Title, with \"quotes\"",Number="1"}});
+    string csvText=File.ReadAllText(csv);
+    Check(csvText.Contains("\"'=1+1\"")&&csvText.Contains("\"Title, with \"\"quotes\"\"\""),"CSV quotes delimiters and neutralizes spreadsheet formulas");
+    bool existingCsvBlocked=false;try{BundledScriptActions.ExportCsv(csv,fileless);}catch(IOException){existingCsvBlocked=true;}
+    Check(existingCsvBlocked&&File.ReadAllText(csv)==csvText,"CSV export never overwrites existing file");
+
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
