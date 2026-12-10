@@ -5,78 +5,122 @@ using System.Text.RegularExpressions;
 
 namespace ComicRack.Linux.Core;
 
-public sealed record OnlineIssue(string Number, string Title, string Date, string Summary, string Web);
-
+public sealed record OnlineIssue(string Number,string Title,string Date,string Summary,string Web,int Id=0)
+{
+    public Dictionary<string,string?> Extra {get;init;}=new();
+}
+public sealed record OnlineVolume(int Id,string Name,string Year,string Publisher,int Count)
+{
+    public override string ToString()=>$"{Name} ({Year}) — {Publisher} — {Count} issues [ID {Id}]";
+}
 public sealed class ComicVineClient
 {
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
-    { Timeout = TimeSpan.FromSeconds(30) };
-
-    public static string NormalizeIssue(string value) =>
-        decimal.TryParse(value.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out var n) ? n.ToString("G29", CultureInfo.InvariantCulture) : value.Trim().ToUpperInvariant();
-
-    public static OnlineIssue? Match(IEnumerable<OnlineIssue> issues, string number)
+    private static readonly HttpClient DefaultHttp=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(30)};
+    private readonly HttpClient http;
+    private readonly TimeSpan interval;
+    private readonly SemaphoreSlim gate=new(1);
+    private DateTimeOffset lastRequest=DateTimeOffset.MinValue;
+    public ComicVineClient():this(DefaultHttp,TimeSpan.FromMilliseconds(1500)){}
+    public ComicVineClient(HttpClient http,TimeSpan interval){this.http=http;this.interval=interval;}
+    public static string NormalizeIssue(string value)=>
+        decimal.TryParse(value.Trim(),NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var n)?n.ToString("G29",CultureInfo.InvariantCulture):value.Trim().ToUpperInvariant();
+    public static OnlineIssue? Match(IEnumerable<OnlineIssue> issues,string number)
     {
-        var matches = issues.Where(x => NormalizeIssue(x.Number) == NormalizeIssue(number)).Take(2).ToArray();
-        return matches.Length == 1 && !string.IsNullOrWhiteSpace(number) ? matches[0] : null;
+        var matches=issues.Where(x=>NormalizeIssue(x.Number)==NormalizeIssue(number)).Take(2).ToArray();
+        return matches.Length==1&&!string.IsNullOrWhiteSpace(number)?matches[0]:null;
     }
-
-    public async Task<IReadOnlyList<OnlineIssue>> GetVolumeIssuesAsync(string key, int volume,
-        IProgress<int>? progress = null, CancellationToken token = default)
+    private async Task<JsonDocument> Request(string key,string endpoint,IEnumerable<KeyValuePair<string,string>> parameters,CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(key) || volume <= 0) throw new ArgumentException("An API key and valid volume ID are required.");
-        var issues = new List<OnlineIssue>();
-        for (int offset = 0; offset < 10000;)
-        {
-            if (offset > 0) await Task.Delay(TimeSpan.FromSeconds(1.2), token);
-            var url = "https://comicvine.gamespot.com/api/issues/?format=json&limit=100&offset=" + offset +
-                "&filter=volume:" + volume + "&field_list=issue_number,name,cover_date,description,site_detail_url&api_key=" +
-                Uri.EscapeDataString(key);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if(string.IsNullOrWhiteSpace(key))throw new ArgumentException("Enter a Comic Vine API key.");
+        await gate.WaitAsync(token);
+        try{
+            var wait=interval-(DateTimeOffset.UtcNow-lastRequest);
+            if(wait>TimeSpan.Zero)await Task.Delay(wait,token);
+            var args=parameters.Concat(new[]{KeyValuePair.Create("format","json"),KeyValuePair.Create("api_key",key.Trim())});
+            string url="https://comicvine.gamespot.com/api/"+endpoint+"?"+string.Join("&",args.Select(x=>Uri.EscapeDataString(x.Key)+"="+Uri.EscapeDataString(x.Value)));
+            using var request=new HttpRequestMessage(HttpMethod.Get,url);
             request.Headers.UserAgent.ParseAdd("ComicRack-Linux-Preview/0.1");
-            try
-            {
-                using var response = await Http.SendAsync(request, token);
-                if (!response.IsSuccessStatusCode)
-                    throw new IOException("Comic Vine HTTP status " + (int)response.StatusCode);
-                await using var stream = await response.Content.ReadAsStreamAsync(token);
-                using var json = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-                var root = json.RootElement;
-                if (root.GetProperty("status_code").GetInt32() != 1) throw new IOException("Comic Vine rejected the request; check key or rate limit.");
-                var entries = root.GetProperty("results");
-                int count = entries.GetArrayLength();
-                foreach (var issue in entries.EnumerateArray())
-                    issues.Add(new OnlineIssue(Text(issue,"issue_number"), Text(issue,"name"), Text(issue,"cover_date"),
-                        WebUtility.HtmlDecode(Regex.Replace(Text(issue,"description"), "<[^>]*>", " ")).Trim(), Text(issue,"site_detail_url")));
-                progress?.Report(issues.Count);
-                offset += count;
-                if (count == 0 || offset >= root.GetProperty("number_of_total_results").GetInt32()) return issues;
-            }
-            catch (HttpRequestException) { throw new IOException("Comic Vine network request failed."); }
-            catch (JsonException) { throw new IOException("Comic Vine returned invalid JSON."); }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException("Comic Vine request timed out."); }
+            lastRequest=DateTimeOffset.UtcNow;
+            using var response=await http.SendAsync(request,token);
+            if(!response.IsSuccessStatusCode)throw new IOException("Comic Vine HTTP status "+(int)response.StatusCode);
+            await using var stream=await response.Content.ReadAsStreamAsync(token);
+            var json=await JsonDocument.ParseAsync(stream,cancellationToken:token);
+            if(Int(json.RootElement,"status_code")!=1){json.Dispose();throw new IOException("Comic Vine rejected the request; check key or rate limit.");}
+            return json;
+        }catch(HttpRequestException){throw new IOException("Comic Vine network request failed.");}
+        catch(JsonException){throw new IOException("Comic Vine returned invalid JSON.");}
+        catch(OperationCanceledException) when(!token.IsCancellationRequested){throw new IOException("Comic Vine request timed out.");}
+        finally{gate.Release();}
+    }
+    public async Task<IReadOnlyList<OnlineVolume>> SearchVolumesAsync(string key,string query,CancellationToken token=default)
+    {
+        if(string.IsNullOrWhiteSpace(query))throw new ArgumentException("Enter a series title.");
+        using var json=await Request(key,"search/",new Dictionary<string,string>{
+            ["query"]=query.Trim(),["resources"]="volume",["limit"]="100",["field_list"]="id,name,start_year,publisher,count_of_issues"},token);
+        return json.RootElement.GetProperty("results").EnumerateArray().Select(v=>new OnlineVolume(Int(v,"id"),Text(v,"name"),Text(v,"start_year"),NestedName(v,"publisher"),Int(v,"count_of_issues"))).Where(v=>v.Id>0).ToArray();
+    }
+    public async Task<IReadOnlyList<OnlineIssue>> GetVolumeIssuesAsync(string key,int volume,IProgress<int>? progress=null,CancellationToken token=default)
+    {
+        if(volume<=0)throw new ArgumentException("Enter a valid volume ID.");
+        var issues=new List<OnlineIssue>();
+        for(int offset=0;offset<10000;){
+            using var json=await Request(key,"issues/",new Dictionary<string,string>{
+                ["limit"]="100",["offset"]=offset.ToString(CultureInfo.InvariantCulture),["filter"]="volume:"+volume,
+                ["field_list"]="id,issue_number,name,cover_date,description,site_detail_url"},token);
+            var root=json.RootElement;var entries=root.GetProperty("results");int count=entries.GetArrayLength();
+            foreach(var issue in entries.EnumerateArray())issues.Add(ParseIssue(issue));
+            progress?.Report(issues.Count);offset+=count;
+            if(count==0||offset>=Int(root,"number_of_total_results"))return issues;
         }
         throw new IOException("Volume exceeds the preview pagination limit.");
     }
-
+    public async Task<OnlineIssue> GetIssueDetailsAsync(string key,int id,CancellationToken token=default)
+    {
+        if(id<=0)throw new ArgumentException("Invalid issue ID.");
+        using var json=await Request(key,"issue/4000-"+id+"/",new Dictionary<string,string>{
+            ["field_list"]="id,issue_number,name,cover_date,description,site_detail_url,person_credits,character_credits,team_credits,location_credits,story_arc_credits,volume"},token);
+        var value=json.RootElement.GetProperty("results");
+        var issue=ParseIssue(value);
+        if(issue.Id!=id)throw new IOException("Comic Vine returned a different issue ID.");
+        var extras=new Dictionary<string,string?>();
+        void Add(string field,string text){if(!string.IsNullOrWhiteSpace(text))extras[field]=text;}
+        Add("Series",NestedName(value,"volume"));
+        foreach(var (source,field) in new[]{("character_credits","Characters"),("team_credits","Teams"),("location_credits","Locations"),("story_arc_credits","StoryArc")})
+            if(value.TryGetProperty(source,out var array)&&array.ValueKind==JsonValueKind.Array)
+                Add(field,Join(array.EnumerateArray().Select(x=>Text(x,"name"))));
+        var roles=new Dictionary<string,List<string>>();
+        if(value.TryGetProperty("person_credits",out var people)&&people.ValueKind==JsonValueKind.Array)
+            foreach(var person in people.EnumerateArray()){
+                string name=Text(person,"name");
+                foreach(var role in Text(person,"role").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)){
+                    string? field=role.ToLowerInvariant() switch{
+                        "writer"=>"Writer","penciler" or "penciller"=>"Penciller","inker"=>"Inker","colorist"=>"Colorist",
+                        "letterer"=>"Letterer","cover"=>"CoverArtist","editor"=>"Editor","translator"=>"Translator",_=>null};
+                    if(field==null)continue;
+                    if(!roles.TryGetValue(field,out var names))roles[field]=names=new();
+                    names.Add(name);
+                }
+            }
+        foreach(var pair in roles)Add(pair.Key,Join(pair.Value));
+        return issue with {Extra=extras};
+    }
+    private static string Join(IEnumerable<string> names)=>string.Join(", ",names.Where(n=>!string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase));
+    private static OnlineIssue ParseIssue(JsonElement issue)=>new(Text(issue,"issue_number"),Text(issue,"name"),Text(issue,"cover_date"),
+        WebUtility.HtmlDecode(Regex.Replace(Text(issue,"description"),"<[^>]*>"," ",RegexOptions.None,TimeSpan.FromSeconds(1))).Trim(),Text(issue,"site_detail_url"),Int(issue,"id"));
     public static Dictionary<string,string?> Patch(OnlineIssue issue)
     {
-        var patch = new Dictionary<string,string?>();
-        if (!string.IsNullOrWhiteSpace(issue.Title)) patch["Title"] = issue.Title;
-        if (!string.IsNullOrWhiteSpace(issue.Summary)) patch["Summary"] = issue.Summary;
-        if (!string.IsNullOrWhiteSpace(issue.Web)) patch["Web"] = issue.Web;
-        if (DateOnly.TryParseExact(issue.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-        {
-            patch["Year"] = date.Year.ToString(CultureInfo.InvariantCulture);
-            patch["Month"] = date.Month.ToString(CultureInfo.InvariantCulture);
-            patch["Day"] = date.Day.ToString(CultureInfo.InvariantCulture);
+        var patch=new Dictionary<string,string?>(issue.Extra);
+        if(!string.IsNullOrWhiteSpace(issue.Title))patch["Title"]=issue.Title;
+        if(!string.IsNullOrWhiteSpace(issue.Summary))patch["Summary"]=issue.Summary;
+        if(!string.IsNullOrWhiteSpace(issue.Web))patch["Web"]=issue.Web;
+        if(DateOnly.TryParseExact(issue.Date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)){
+            patch["Year"]=date.Year.ToString(CultureInfo.InvariantCulture);patch["Month"]=date.Month.ToString(CultureInfo.InvariantCulture);patch["Day"]=date.Day.ToString(CultureInfo.InvariantCulture);
         }
         return patch;
     }
-
-    private static string Text(JsonElement value, string key) =>
-        value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() ?? "" : "";
+    private static string Text(JsonElement value,string key)=>value.ValueKind==JsonValueKind.Object&&value.TryGetProperty(key,out var p)?p.ValueKind==JsonValueKind.String?p.GetString()??"":p.ValueKind==JsonValueKind.Number?p.GetRawText():"":"";
+    private static int Int(JsonElement value,string key)=>int.TryParse(Text(value,key),out int n)?n:0;
+    private static string NestedName(JsonElement value,string key)=>value.TryGetProperty(key,out var nested)?Text(nested,"name"):"";
 }
 
 public static class LocalApiKey
