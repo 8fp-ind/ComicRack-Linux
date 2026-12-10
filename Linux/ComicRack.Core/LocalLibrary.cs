@@ -10,6 +10,30 @@ public sealed class LibraryBook
     public string Volume { get; set; } = "";
     public string Format { get; set; } = "";
     public string? OriginalXml { get; set; }
+    public Dictionary<string,string?> Metadata { get; set; } = new();
+    public Dictionary<string,string?> LocalOverrides { get; set; } = new();
+    public string? Field(string key) => key switch {
+        "Series" => Series, "Number" => Number, "Title" => Title, "Year" => Year,
+        "Publisher" => Publisher, "Volume" => Volume, "Format" => Format,
+        _ => Metadata.GetValueOrDefault(key)
+    };
+    public void ApplyFields(IReadOnlyDictionary<string,string?> changes, bool local)
+    {
+        foreach (var (key,value) in changes)
+        {
+            Metadata[key] = value;
+            if (local) LocalOverrides[key] = value;
+            switch (key) {
+                case "Series": Series = value ?? ""; break;
+                case "Number": Number = value ?? ""; break;
+                case "Title": Title = value ?? ""; break;
+                case "Year": Year = value ?? ""; break;
+                case "Publisher": Publisher = value ?? ""; break;
+                case "Volume": Volume = value ?? ""; break;
+                case "Format": Format = value ?? ""; break;
+            }
+        }
+    }
     public string Series { get; set; } = "";
     public string Number { get; set; } = "";
     public string Title { get; set; } = "";
@@ -68,6 +92,8 @@ public sealed class LocalLibrary
                 book.Publisher = info.Get("Publisher") ?? "";
                 book.Volume = info.Get("Volume") ?? book.Volume;
                 book.Format = info.Get("Format") ?? book.Format;
+                foreach (string field in MetadataFields.All)
+                    if (info.Get(field) is string value) book.Metadata[field] = value;
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -103,6 +129,13 @@ public sealed class LocalLibrary
                 book.OriginalXml ??= old.OriginalXml;
                 book.LastPage = old.LastPage;
                 book.Read = old.Read;
+                if (book.ScanError != null && old.ScanError == null)
+                {
+                    // Preserve known metadata on a failed rescan.
+                    old.ScanError = book.ScanError;
+                    continue;
+                }
+                book.ApplyFields(old.LocalOverrides, local: true);
             }
             index[book.Path] = book;
         }
