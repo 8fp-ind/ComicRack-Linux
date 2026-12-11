@@ -1374,6 +1374,31 @@ try
     var legacyDateReload=LibraryRecovery.ReadValidated(legacyDateJson);
     Check(legacyDateReload.Lists[0].Rules.Single().LegacyDateSemantics&&legacyDateReload.Lists[3].Rules.Single().MissingNumericAsZero,"Legacy matcher semantics persist in native library");
     
+    // Last opened is collection state, not an archive metadata field.
+    string openedFixture=Path.Combine(directory,"legacy-opened.xml");
+    File.WriteAllText(openedFixture,"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book><Series>Opened fixture</Series><Opened>2024-03-01T12:30:00</Opened><CurrentPage>0</CurrentPage></Book></Books>
+          <ComicLists><Item xsi:type="ComicSmartListItem"><Name>Opened dates</Name><Matchers><ComicBookMatcher xsi:type="ComicBookOpenedMatcher" MatchOperator="0"><MatchValue>2024-03-01</MatchValue></ComicBookMatcher></Matchers></Item></ComicLists>
+        </ComicDatabase>
+        """);
+    var openedImport=ComicRackImport.ImportDatabase(openedFixture,"","");
+    var openedBook=openedImport.Books.Single();
+    Check(openedBook.Field("OpenedTime")=="2024-03-01T12:30:00","Import original Opened element");
+    Check(openedImport.Lists.Single().Resolve(openedImport.Books).Single().Id==openedBook.Id,"Original last-opened matcher migration");
+    var openedRule=new ComicRule{Field="OpenedTime",Operator="Date in last days",Value="7"};
+    openedRule.Validate();
+    Check(openedRule.Matches(openedBook,new DateOnly(2024,3,7)),"Native recently opened smart list");
+    Check(MetadataFields.IsLocalOnlyField("OpenedTime")&&!MetadataFields.IsArchiveField("OpenedTime"),"Last opened excluded from archive writes");
+    Check(MetadataFields.Validate(new Dictionary<string,string?>{{"OpenedTime","2024-03-01"}})["OpenedTime"]!=null,"Validate last-opened collection metadata");
+    Check(LegacyDataOperations.Match("HasBeenOpened","Is","True",openedBook),"Legacy opened condition includes first-page sessions");
+    var neverOpened=new LibraryBook{Path="/fixture/never-opened.cbz"};
+    neverOpened.ApplyFields(new Dictionary<string,string?>{{"OpenedTime","0001-01-01"}},true);
+    Check(!LegacyDataOperations.Match("HasBeenOpened","Is","True",neverOpened),"Original minimum date does not imply opened");
+    var openedLibrary=new LocalLibrary{Books=openedImport.Books};
+    openedLibrary.Merge(new[]{new LibraryBook{Path=openedBook.Path}});
+    Check(openedLibrary.Books.Single().Field("OpenedTime")==openedBook.Field("OpenedTime"),"Rescan retains last-opened metadata");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
