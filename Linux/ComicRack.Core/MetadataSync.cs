@@ -1,6 +1,6 @@
 namespace ComicRack.Linux.Core;
 
-/// <summary>Write an explicit snapshot of library overrides to a ZIP archive; retain an original-file backup.</summary>
+/// <summary>Write an explicit snapshot of library overrides to a supported archive; retain an original-file backup.</summary>
 public static class MetadataSync
 {
     public static Dictionary<string,string?> Prepare(LibraryBook book) => MetadataFields.Validate(book.LocalOverrides.Where(p=>MetadataFields.IsArchiveField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
@@ -8,8 +8,18 @@ public static class MetadataSync
     {
         if(patch.Keys.Any(MetadataFields.IsLocalOnlyField))throw new ArgumentException("Collection metadata cannot be embedded.");
         if(patch.Count==0)return null;
-        return ZipMetadataWriter.Edit(path,MetadataFields.Validate(patch),keepBackup:true,cancellationToken:token);
+        var validated=MetadataFields.Validate(patch);
+        return ArchiveDetector.DetectFile(path) switch {
+            ArchiveFormat.Zip=>ZipMetadataWriter.Edit(path,validated,keepBackup:true,cancellationToken:token),
+            ArchiveFormat.Tar=>TarMetadataWriter.Edit(path,validated,true,token),
+            _=>throw new NotSupportedException("Metadata writing supports ZIP and ordinary uncompressed TAR archives; convert other formats to CBZ.")
+        };
     }
+    public static string? WritePages(string path,IReadOnlyList<PageMetadata> changes,CancellationToken token=default)=>ArchiveDetector.DetectFile(path) switch{
+        ArchiveFormat.Zip=>ZipMetadataWriter.EditPages(path,changes,token),
+        ArchiveFormat.Tar=>TarMetadataWriter.EditPages(path,changes,token),
+        _=>throw new NotSupportedException("Page metadata writing supports ZIP and ordinary uncompressed TAR archives.")
+    };
     // Only call after Write succeeds. Later changes to the local override are not discarded.
     public static void Complete(LibraryBook book,IReadOnlyDictionary<string,string?> original,IReadOnlyDictionary<string,string?> validated)
     {
