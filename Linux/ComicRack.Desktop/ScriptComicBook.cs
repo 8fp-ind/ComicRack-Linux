@@ -16,16 +16,19 @@ public class ScriptComicBook
     public int ShadowCount=>Count;
     public string ShadowFormat=>Format;
     public bool HasBeenRead=>data.Read;
-    public bool HasBeenOpened=>data.Read||data.LastPage>0;
-    public int LastPageRead=>data.LastPage;
+    public bool HasBeenOpened=>data.RecordedOpen??(data.Read||data.LastPage>0||data.FurthestPageRead>0||data.OpenedCount>0);
+    public int LastPageRead=>data.FurthestPageRead??data.LastPage;
+    public int CurrentPage=>data.LastPage;
+    public int BookmarkCount=>data.BookmarkCount;
     public long FileSize=>data.FileSize??-1;
-    public int ReadPercentage=>HasBeenRead?100:HasBeenOpened&&PageCount>0?(int)Math.Min(99,100L*(LastPageRead+1)/PageCount):0;
+    public int ReadPercentage=>HasBeenRead?100:HasBeenOpened&&PageCount>0?(int)Math.Min(99,100L*((long)LastPageRead+1)/PageCount):0;
     public string CaptionWithoutTitle=>Series+" #"+Number;
     public string Caption=>CaptionWithoutTitle+(Title.Length==0?"":" - "+Title);
     public string FilePath=>data.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":data.Path;
     public string FileName=>Path.GetFileName(FilePath);
     public string FileDirectory=>Path.GetDirectoryName(FilePath)??"";
-    public int OpenedCount=>HasBeenOpened?1:0;
+    public int OpenedCount=>data.OpenedCount??(HasBeenOpened?1:0);
+    public string FileNameWithExtension=>Path.GetFileName(FilePath);
     public bool FileIsMissing=>FilePath.Length>0&&!File.Exists(FilePath);
     public bool IsLinked=>FilePath.Length>0;
     public string FileFormat=>Path.GetExtension(FilePath).TrimStart('.').ToUpperInvariant();
@@ -83,6 +86,7 @@ public class ScriptComicBook
     public string BookStore {get=>Get("BookStore");set=>Set("BookStore",value);}
     public string BookAge {get=>Get("BookAge");set=>Set("BookAge",value);}
     public string BookCondition {get=>Get("BookCondition");set=>Set("BookCondition",value);}
+    public string BookCollectionStatus {get=>Get("BookCollectionStatus");set=>Set("BookCollectionStatus",value);}
     public string BookLocation {get=>Get("BookLocation");set=>Set("BookLocation",value);}
     public string ISBN {get=>Get("ISBN");set=>Set("ISBN",value);}
     public float Rating {get=>float.TryParse(Get("Rating"),NumberStyles.Float,CultureInfo.InvariantCulture,out float f)?f:0;set=>Set("Rating",value.ToString(CultureInfo.InvariantCulture));}
