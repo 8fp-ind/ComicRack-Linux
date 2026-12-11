@@ -370,7 +370,7 @@ internal static class ScriptWorker
                     if(numbers.Contains(field)){
                         int baseline=int.TryParse(before,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:-1;
                         if(after==baseline.ToString(CultureInfo.InvariantCulture))continue;
-                    }else if(field=="CommunityRating"){
+                    }else if(field is "CommunityRating" or "Rating" or "BookPrice"){
                         decimal baseline=decimal.TryParse(before,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating:0;
                         if(decimal.TryParse(after,NumberStyles.Number,CultureInfo.InvariantCulture,out var actual)&&actual==baseline)continue;
                     }else if(after==(before??""))continue;
