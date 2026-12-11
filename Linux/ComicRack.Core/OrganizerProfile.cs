@@ -4,6 +4,7 @@ namespace ComicRack.Linux.Core;
 public sealed record OrganizerFormatting(string EmptyFolder,bool CollapseSpaces,Dictionary<string,string> Replacements,Dictionary<int,string> Months)
 {
     public string CultureName {get;init;}="";
+    [System.Text.Json.Serialization.JsonIgnore]
     public System.Globalization.CultureInfo Culture=>System.Globalization.CultureInfo.GetCultureInfo(CultureName);
     public string[] RequiredFields {get;init;}=Array.Empty<string>();
     public void Validate(){
