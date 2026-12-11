@@ -58,9 +58,10 @@ public static class SevenZipMetadataWriter
             token.ThrowIfCancellationRequested();throw new TimeoutException("7z metadata update timed out.");
         }
     }
-    private static void Copy(Stream source,string destination,CancellationToken token)
+    private static void Copy(Stream source,string destination,CancellationToken token,Action? onCreated=null)
     {
         using var target=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        onCreated?.Invoke();
         byte[] buffer=new byte[128*1024];int n;
         while((n=source.Read(buffer,0,buffer.Length))>0){token.ThrowIfCancellationRequested();target.Write(buffer,0,n);}
         target.Flush(true);
@@ -102,7 +103,7 @@ public static class SevenZipMetadataWriter
                 throw new IOException("7z entry verification failed; original retained.");
             using(var flush=new FileStream(temp,FileMode.Open,FileAccess.Write,FileShare.None))flush.Flush(true);
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(temp,File.GetUnixFileMode(path));
-            source.Position=0;Copy(source,backup,token);backupCreated=true;
+            source.Position=0;Copy(source,backup,token,()=>backupCreated=true);
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(backup,File.GetUnixFileMode(path));
             token.ThrowIfCancellationRequested();original.Refresh();
             if(original.LinkTarget!=null||original.Length!=length||original.LastWriteTimeUtc!=modified)throw new IOException("Original 7z changed while editing.");
