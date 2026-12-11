@@ -82,7 +82,7 @@ public static class DataManager
             {
                 var patch=new Dictionary<string,string?>();
                 // A private working copy allows later rules to see earlier edits without modifying the live record.
-                var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read,LastPage=book.LastPage,FurthestPageRead=book.FurthestPageRead,Bookmarks=book.Bookmarks.ToList(),ScannedLength=book.ScannedLength,ImportedFileSize=book.ImportedFileSize};
+                var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read,LastPage=book.LastPage,FurthestPageRead=book.FurthestPageRead,OpenedCount=book.OpenedCount,Bookmarks=book.Bookmarks.ToList(),ScannedLength=book.ScannedLength,ImportedFileSize=book.ImportedFileSize};
                 working.ApplyFields(MetadataFields.All.ToDictionary(k=>k,k=>book.Field(k)),local:false);
                 string? Get(string field)=>patch.TryGetValue(field,out var val)?val:LegacyDataOperations.ReadField(working,field);
                 void Evaluate(DataRuleSet node,LegacyDataPreferences? inherited=null){
