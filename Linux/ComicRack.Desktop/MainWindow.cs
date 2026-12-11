@@ -1314,7 +1314,7 @@ public sealed class MainWindow : Window
         if(selected.Length==0)throw new InvalidOperationException("Select comics with library-only metadata changes.");
         var dialog=new Window{Title="Synchronize library metadata to files",Width=800,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
-        var header=new TextBlock{Text="Only ZIP-based archives are writable. A backup is kept for every changed file. Successful writes clear the corresponding library overrides; unsupported files retain them.",TextWrapping=TextWrapping.Wrap};
+        var header=new TextBlock{Text="ZIP and ordinary uncompressed TAR archives are writable. A backup is kept for every changed file. Successful writes clear the corresponding library overrides; unsupported files retain them.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
         var commit=new Button{Content="Write overrides with backups"};commit.Click+=(_,_)=>dialog.Close(true);
         DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
@@ -1739,7 +1739,7 @@ public sealed class MainWindow : Window
         if (books.Length == 0) throw new InvalidOperationException("Select one or more comics first.");
         var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
-        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
+        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP or ordinary uncompressed TAR archives.", TextWrapping = TextWrapping.Wrap });
         var local = new CheckBox { Content = "Save in library only (do not change comic files)",IsChecked=true };
         form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
@@ -1780,7 +1780,7 @@ public sealed class MainWindow : Window
             foreach(var book in books){
                 token.ThrowIfCancellationRequested();
                 try{
-                    string? backup=await Task.Run(()=>ZipMetadataWriter.Edit(book.Path,patch,true,token),token);
+                    string? backup=await Task.Run(()=>MetadataSync.Write(book.Path,patch,token),token);
                     results.Add(new(book.Path,true,backup,null));
                     foreach(string field in patch.Keys)book.LocalOverrides.Remove(field);
                     book.ApplyFields(patch,false);changed.Add(book);
@@ -2002,7 +2002,7 @@ public sealed class MainWindow : Window
             var fields=new WrapPanel{Orientation=Orientation.Horizontal};
             foreach(var check in enabled.Values)fields.Children.Add(check);
             var bottom=new StackPanel{Spacing=8};bottom.Children.Add(new ScrollViewer{Content=fields,MaxHeight=100});
-            var commit=new Button{Content=local.IsChecked==true?"Apply library changes (undo available)":"Write selected fields to ZIP archives with backups",IsEnabled=matches.Count>0};
+            var commit=new Button{Content=local.IsChecked==true?"Apply library changes (undo available)":"Write selected fields to supported archives with backups",IsEnabled=matches.Count>0};
             commit.Click+=(_,_)=>confirm.Close(true);bottom.Children.Add(commit);
             DockPanel.SetDock(bottom,Dock.Bottom);reviewDock.Children.Add(bottom);
             reviewDock.Children.Add(new ListBox{ItemsSource=reviewLines.Concat(errors).Concat(matches.SelectMany(m=>m.Patch.Select(p=>m.Book.Series+" #"+m.Book.Number+" | "+p.Key+": "+(m.Book.Field(p.Key)??"(unset)")+" → "+(p.Value??"(unset)")))).ToArray()});
@@ -2018,7 +2018,7 @@ public sealed class MainWindow : Window
                     var patch=match.Patch.Where(p=>enabled[p.Key].IsChecked==true).ToDictionary(p=>p.Key,p=>p.Value);
                     if(patch.Count==0)continue;
                     try{
-                        await Task.Run(()=>ZipMetadataWriter.Edit(match.Book.Path,patch,true,token),token);
+                        await Task.Run(()=>MetadataSync.Write(match.Book.Path,patch,token),token);
                         foreach(var field in patch.Keys)match.Book.LocalOverrides.Remove(field);
                         match.Book.ApplyFields(patch,false);successfulEmbedded.Add(match.Book);saved++;
                     }catch(OperationCanceledException){throw;}
@@ -2083,12 +2083,12 @@ public sealed class MainWindow : Window
     {
         RequireWritable();
         var selected=Selected();
-        if(selected.Length!=1)throw new InvalidOperationException("Select one ZIP-based comic.");
+        if(selected.Length!=1)throw new InvalidOperationException("Select one ZIP or TAR-based comic.");
         var book=selected[0];
         active=new CancellationTokenSource();
         try{
             var snapshot=await Task.Run(()=>{
-                if(ArchiveDetector.DetectFile(book.Path)!=ArchiveFormat.Zip)throw new NotSupportedException("Page metadata editing requires a ZIP-based comic.");
+                if(ArchiveDetector.DetectFile(book.Path) is not (ArchiveFormat.Zip or ArchiveFormat.Tar))throw new NotSupportedException("Page metadata editing requires ZIP or ordinary uncompressed TAR.");
                 var file=new FileInfo(book.Path);long length=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
                 var pages=ComicArchive.ListPages(book.Path,active.Token);
                 var metadata=ComicArchive.ReadMetadata(book.Path,active.Token)?.GetPages()??[];
@@ -2100,7 +2100,7 @@ public sealed class MainWindow : Window
             var backup=await Task.Run(()=>{
                 var info=new FileInfo(book.Path);
                 if(info.Length!=snapshot.length||info.LastWriteTimeUtc.Ticks!=snapshot.ticks)throw new IOException("Archive changed while editing pages.");
-                return ZipMetadataWriter.EditPages(book.Path,changes,active.Token);
+                return MetadataSync.WritePages(book.Path,changes,active.Token);
             },active.Token);
             status.Text=$"Saved {changes.Length} page metadata records. Backup: {backup}";
         }finally{active.Dispose();active=null;}
