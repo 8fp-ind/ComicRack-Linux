@@ -88,6 +88,7 @@ public sealed class LocalLibrary
     public LegacyOrganizerFilter? OrganizerImportedFilter {get;set;}
     public OrganizerFormatting? OrganizerFormatting {get;set;}
     public bool OrganizerNumberCollisions { get; set; }
+    public List<string> OrganizerExcludedFolders {get;set;}=new();
     public List<OrganizerRelink> LastOrganizerRelinks { get; set; } = new();
 
     public static LocalLibrary Load(string path) =>
