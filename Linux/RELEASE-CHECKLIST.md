@@ -4,6 +4,29 @@
 
 A development preview is not a stable release. Do not publish a 1.0 tag until the release gates are satisfied on a single revision. The build record in NOTICE/BUILD-INFO.txt identifies the source and workflow. This checklist does not establish legal permission.
 
+## Three final development groups
+
+### Group 3 — Feature completion
+
+- Organizer: remaining legacy counters, interactive multi-value choices, exact date and transformation semantics.
+- Data Manager: legacy field/operator coverage, graphical editing of imported groups, safe calculation functions, original settings.
+- Desktop: native customizable browsing, metadata editing, reader and library controls; document missing original behaviors.
+- Archives: resolve or clearly document unsupported in-place archive write operations and codec limitations.
+- Plugins: extend portable host contracts and test representative scripts; document Windows Forms/GDI and original binary ABI gaps.
+- Comic Vine: reliable matching, credential handling, batch review, errors and cancellation. Deferred variant covers and scan whitening are outside the current release scope.
+
+### Group 2 — Testing, reliability and optimization
+
+- Complete reproducible automated core/desktop/Mint/package verification on the same revision.
+- Validate upgrade, uninstall, backup/restore, metadata changes, archive integrity and organizer recovery.
+- Run synthetic scale tests and representative actual library and live metadata tests; distinguish simulated results from real-world results.
+
+### Group 1 — Final release
+
+- Resolve distribution permissions and corresponding-source/notice requirements.
+- Finish physical desktop validation, real-world library migration and supported plugin verification.
+- Verify DEB/AppImage checksums and source provenance, finalize user instructions and release notes, and tag only the verified release revision.
+
 ## Required verification
 
 - Core tests, desktop GUI smoke tests, Debian package, AppImage and both Mint userspace jobs must pass on the release revision.

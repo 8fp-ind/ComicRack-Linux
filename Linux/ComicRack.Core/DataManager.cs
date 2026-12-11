@@ -107,6 +107,32 @@ public static class DataManager
         }
         return output;
     }
+    public static void ExportPreviewCsv(string path,IEnumerable<DataPlan> plans,CancellationToken token=default)
+    {
+        static string Cell(string? value){
+            string text=value??"";
+            if(text.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@'||text.StartsWith('\t')||text.StartsWith('\r'))text="'"+text;
+            return "\""+text.Replace("\"","\"\"")+"\"";
+        }
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(stream,new System.Text.UTF8Encoding(true))){
+                writer.WriteLine("Book ID,Path,Field,Before,After,Error");
+                foreach(var plan in plans){
+                    token.ThrowIfCancellationRequested();
+                    if(plan.Error!=null)
+                        writer.WriteLine(string.Join(",",new[]{plan.BookId.ToString(),plan.Path,"","","",plan.Error}.Select(Cell)));
+                    else foreach(var change in plan.Changes){
+                        token.ThrowIfCancellationRequested();
+                        writer.WriteLine(string.Join(",",new[]{plan.BookId.ToString(),plan.Path,change.Field,change.Before,change.After,""}.Select(Cell)));
+                    }
+                }
+            }
+            token.ThrowIfCancellationRequested();File.Move(temp,path,false);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+
     public static void ApplyLocal(LibraryBook book,DataPlan plan)
     {
         Verify(book,plan,false);

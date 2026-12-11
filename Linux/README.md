@@ -277,3 +277,8 @@ Build 48713723883 passed all jobs. Data Manager now supports editing complete ne
 ## Release validation and provenance
 
 A read-only Comic Vine connection test is available in Tools, with optional saving only after a successful probe. This helps validate a real credential without touching comic metadata. The latest workflow copies the original root and application notices, release checklist and exact build/source identifier into both portable payload and DEB documentation. Mint container tests now verify reinstall and removal preserve a user-data marker. Library restore also reapplies saved column settings. See RELEASE-CHECKLIST.md for real-world validation and rights-holder review. These changes do not resolve conflicting upstream license notices or prove a live API/physical desktop test. New CI verification is required.
+
+
+## Three-group release plan and regression correction
+
+The release checklist organizes remaining objectives into feature completion, testing/reliability/optimization and final release. Build 48766211683 passed core and desktop tests but both Mint jobs failed at the installed /usr/share/doc provenance check. Mint container images may exclude documentation through dpkg path filters. Commit 8c273ae5f912a2ae2cb9a220ce5ed826722f4250 changes the workflow to inspect the DEB manifest for both notice locations and check the installed application NOTICE directory inside Mint. It also verifies artifact SHA-256 checksums before install. Data Manager CSV preview export records field changes and per-book errors, neutralizes spreadsheet formula prefixes and never overwrites an existing report. All new changes require CI verification. Real desktop, live credentials, full plugin parity and distribution authorization are outstanding.

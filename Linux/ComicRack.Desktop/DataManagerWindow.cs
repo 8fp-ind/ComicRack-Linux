@@ -55,6 +55,7 @@ internal sealed class DataManagerWindow : Window
         AddButton(body,"Add action",()=>{AddAction(new());return Task.CompletedTask;});
         var run=new WrapPanel{Orientation=Orientation.Horizontal};
         AddButton(run,"Preview changes",BuildPreview);
+        AddButton(run,"Export preview CSV",ExportPreview);
         AddButton(run,"Apply preview to library",Apply);
         AddButton(run,"Undo last Data Manager batch",Undo);
         var cancel=new Button{Content="Cancel preview",Margin=new Thickness(3)};
@@ -284,6 +285,16 @@ internal sealed class DataManagerWindow : Window
         await Undo();
         if(books.Any(b=>b.Publisher!="Original"))throw new InvalidOperationException("Data Manager undo failed.");
         Console.WriteLine("Data Manager preview, apply and undo succeeded.");
+    }
+    private async Task ExportPreview()
+    {
+        if(changed||plan.Count==0)throw new InvalidOperationException("Generate a preview first.");
+        var snapshot=plan.ToArray();
+        var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="Export Data Manager preview",SuggestedFileName="data-manager-preview.csv",DefaultExtension="csv",FileTypeChoices=new[]{new FilePickerFileType("CSV"){Patterns=new[]{"*.csv"}}}});
+        if(file==null)return;
+        string path=file.TryGetLocalPath()??throw new IOException("Choose a local file.");
+        await Task.Run(()=>DataManager.ExportPreviewCsv(path,snapshot));
+        status.Text="Preview report exported. No metadata changed.";
     }
     private Task Apply()
     {

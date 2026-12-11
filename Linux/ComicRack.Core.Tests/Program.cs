@@ -1151,6 +1151,13 @@ try
     bool unsafeCalculation=false;try{LegacyArithmetic.Evaluate("__import__('os')");}catch(ArgumentException){unsafeCalculation=true;}
     Check(unsafeCalculation,"Calculation never evaluates arbitrary Python");
 
+    string dataPreviewCsv=Path.Combine(directory,"data-manager-preview.csv");
+    DataManager.ExportPreviewCsv(dataPreviewCsv,stageSixBatch.Append(new DataPlan(Guid.NewGuid(),"=formula",Array.Empty<FieldChange>(),"fixture error")));
+    string dataPreviewText=File.ReadAllText(dataPreviewCsv);
+    Check(dataPreviewText.Contains("Book ID,Path,Field,Before,After,Error")&&dataPreviewText.Contains("\"'=formula\"")&&dataPreviewText.Contains("fixture error"),"Data Manager preview report includes per-book errors and neutralizes formulas");
+    bool dataPreviewExists=false;
+    try{DataManager.ExportPreviewCsv(dataPreviewCsv,stageSixBatch);}catch(IOException){dataPreviewExists=true;}
+    Check(dataPreviewExists&&File.ReadAllText(dataPreviewCsv)==dataPreviewText,"Data Manager preview report refuses overwrite");
     var editedStageSix=DataPresetExchange.ParseEdited(DataPresetExchange.EditableJson(LegacyDataManagerImport.Import(stageSixFixture)).Replace("12 / {Volume}","24 / {Volume}"));
     Check(DataManager.Preview(new[]{stageSixNonzero},editedStageSix).Single().Changes.Single().After=="8","Editable hierarchical profile validates and changes nested actions");
     var columnLibrary=new LocalLibrary{BrowserColumns=new(){"Series","Writer","ReadingProgress"}};
