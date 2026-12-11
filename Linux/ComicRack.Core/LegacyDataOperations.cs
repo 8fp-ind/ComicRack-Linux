@@ -11,7 +11,7 @@ public static class LegacyDataOperations
     private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
     public static readonly string[] ConditionModifiers=["Is","IsAnyOf","Not","NotIsAnyOf","Contains","NotContains","ContainsAnyOf","NotContainsAnyOf","ContainsAllOf","NotContainsAllOf","StartsWith","NotStartsWith","StartsWithAnyOf","NotStartsWithAnyOf","Greater","GreaterEq","Less","LessEq","Range","NotRange","RegEx","NotRegEx"];
     public static readonly string[] ActionModifiers=["SetValue","Calc","Add","Remove","Replace","RemoveLeading","RegexReplace","RegExVarReplace","RegExVarAppend"];
-    public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize","Published","CurrentPage","LastPageRead","BookmarkCount","IsLinked","FileNameWithExtension"];
+    public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize","Published","CurrentPage","LastPageRead","BookmarkCount","IsLinked","FileNameWithExtension","OpenedCount"];
     private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published";
     private static bool HasRecordedOpen(LibraryBook book)=>DateTimeOffset.TryParse(book.Field("OpenedTime"),CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out var date)&&date.Date.Year>1;
     internal static bool IsConditionField(string field)=>MetadataFields.All.Contains(field)||ReadOnlyFields.Contains(field);
@@ -29,8 +29,9 @@ public static class LegacyDataOperations
             "FileFormat"=>Path.GetExtension(path).TrimStart('.').ToUpperInvariant(),
             "FileIsMissing"=>path.Length>0&&!File.Exists(path)?"True":"False",
             "HasBeenRead"=>book.Read?"True":"False",
-            "HasBeenOpened"=>book.Read||book.LastPage>0||HasRecordedOpen(book)?"True":"False",
-            "ReadPercentage"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
+            "HasBeenOpened"=>book.HasRecordedOpen?"True":"False",
+            "OpenedCount"=>(book.OpenedCount??(book.HasRecordedOpen?1:0)).ToString(CultureInfo.InvariantCulture),
+            "ReadPercentage"=>book.ReadingPercentage.ToString(CultureInfo.InvariantCulture),
             "FileSize"=>(book.ScannedLength??book.ImportedFileSize??-1).ToString(CultureInfo.InvariantCulture),
             "Published"=>int.TryParse(book.Year,out int year)&&int.TryParse(book.Field("Month"),out int month)&&int.TryParse(book.Field("Day"),out int day)&&year>=1&&year<=9999&&month>=1&&month<=12&&day>=1&&day<=DateTime.DaysInMonth(year,month)?new DateTime(year,month,day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):null,
             _=>book.Field(field)
@@ -69,7 +70,7 @@ public static class LegacyDataOperations
     {
         if(!IsConditionField(field))throw new NotSupportedException("Unknown legacy field: "+field);
         ValidateTemplate(value);
-        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize" or "CurrentPage" or "LastPageRead" or "BookmarkCount",multi=Multi.Contains(field);
+        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize" or "CurrentPage" or "LastPageRead" or "BookmarkCount" or "OpenedCount",multi=Multi.Contains(field);
         string op=modifier switch{"Not"=>"Is","NotIsAnyOf"=>"IsAnyOf","NotContains"=>"Contains","NotContainsAnyOf"=>"ContainsAnyOf","NotContainsAllOf"=>"ContainsAllOf","NotStartsWith"=>"StartsWith","NotStartsWithAnyOf"=>"StartsWithAnyOf","NotRange"=>"Range","NotRegEx"=>"RegEx",_=>modifier};
         bool valid=op switch{
             "Is" or "IsAnyOf"=>true,
@@ -86,7 +87,7 @@ public static class LegacyDataOperations
     {
         ValidateCondition(field,modifier,value);
         string actual=(customName==null?ReadField(book,field):CustomMetadata.Get(book.Field(CustomMetadata.Field),customName))??"",expected=Expand(value,f=>ReadField(book,f));
-        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize" or "CurrentPage" or "LastPageRead" or "BookmarkCount",multi=Multi.Contains(field);
+        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize" or "CurrentPage" or "LastPageRead" or "BookmarkCount" or "OpenedCount",multi=Multi.Contains(field);
         string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
         DateTime Date(string input)=>DateTime.TryParse(input,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var dt)?dt:throw new ArgumentException("Invalid date: "+input);
         bool Equal(string left,string right)=>DateField(field)?Date(left)==Date(right):numeric?Number(left)==Number(right):field is "FileIsMissing" or "HasBeenRead" or "HasBeenOpened" or "IsLinked"?NormalizeBool(left)==NormalizeBool(right):left.Equals(right,Compare);
