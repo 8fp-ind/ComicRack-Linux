@@ -178,6 +178,7 @@ jobs:
       matrix:
         image: [linuxmintd/mint21.3-amd64:latest, linuxmintd/mint22.3-amd64:latest]
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: comicrack-linux-preview-x64
@@ -190,14 +191,17 @@ jobs:
           docker pull "$MINT_IMAGE"
           docker image inspect "$MINT_IMAGE" --format '{{json .RepoDigests}}'
           docker run --rm -e DEBIAN_FRONTEND=noninteractive \
-            -v /tmp/mint-test-artifact:/packages:ro "$MINT_IMAGE" bash -euxc '
+            -v /tmp/mint-test-artifact:/packages:ro \
+            -v "$GITHUB_WORKSPACE/Linux/packaging/test-installed-library.sh:/test-installed-library.sh:ro" "$MINT_IMAGE" bash -euxc '
               cat /etc/os-release
               cd /packages
               sha256sum -c SHA256SUMS
               apt-get update
-              apt-get install -y xvfb xauth /packages/comicrack-linux-preview_0.1.0_amd64.deb
+              apt-get install -y xvfb xauth python3 /packages/comicrack-linux-preview_0.1.0_amd64.deb
               dpkg -s comicrack-linux-preview
               useradd -m -s /bin/bash cr-test
+              runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh prepare
+              runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh check
               runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-covers
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-reader
@@ -213,7 +217,9 @@ jobs:
               apt-get install -y --reinstall /packages/comicrack-linux-preview_0.1.0_amd64.deb
               test "$(cat /home/cr-test/.local/share/comicrack-linux/upgrade-marker)" = preserved
               runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
+              runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh check
               apt-get remove -y comicrack-linux-preview
+              runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh preserved
               test ! -e /usr/bin/comicrack-linux
               test "$(cat /home/cr-test/.local/share/comicrack-linux/upgrade-marker)" = preserved
             '
