@@ -13,7 +13,7 @@ namespace ComicRack.Linux.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple,HorizontalContentAlignment=HorizontalAlignment.Stretch };
+    private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly ContentControl columnHeader=new();
     private readonly ComboBox classicMode=new(){ItemsSource=new[]{"Thumbnails","Details","Series stacks"},SelectedIndex=0,MinWidth=120};
     private readonly WrapPanel classicTiles=new(){Orientation=Orientation.Horizontal};
