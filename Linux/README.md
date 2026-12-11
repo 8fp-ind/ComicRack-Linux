@@ -232,3 +232,8 @@ Original ExcludeRules XML now imports a bounded native subset using the serializ
 
 
 Build 48705610185 reported a desktop compiler access error because the natural filename comparer is internal. The correction exposes its IComparer<string> through the public LocalLibrary API and uses that API for issue and volume sorting. A regression verifies numeric ordering. The new Organizer filter status now identifies both saved-list and imported profile exclusions. Verification of the corrected commit is required.
+
+
+## Named Organizer profiles
+
+Build 48705832360 passed all four jobs, including desktop sorting and imported metadata exclusions. The new named-profile manager stages add/update/remove operations and saves only on confirmation. Up to 256 case-insensitive names are persisted in library snapshots, with their template, collision policy and supported imported filters. Imported legacy profiles are saved under their names and reject existing name collisions until explicitly removed. The Organizer can select a saved profile before preview; the last-used settings follow the selected configuration. No profile automatically triggers copying, relinking or file removal. The new commit requires CI verification.

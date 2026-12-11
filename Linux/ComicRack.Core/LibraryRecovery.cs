@@ -30,6 +30,10 @@ public static class LibraryRecovery
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
         library.OrganizerImportedFilter?.Validate();
+        if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
+           library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)
+            throw new InvalidDataException("Invalid Organizer profile collection.");
+        foreach(var profile in library.OrganizerProfiles)profile.Validate();
         if(library.LastOrganizerRelinks.Any(x=>x==null||x.BookId==Guid.Empty||string.IsNullOrWhiteSpace(x.OriginalPath)||string.IsNullOrWhiteSpace(x.CopyPath))||
            library.LastOrganizerRelinks.Select(x=>x.BookId).Distinct().Count()!=library.LastOrganizerRelinks.Count)
             throw new InvalidDataException("Invalid organizer relink journal.");

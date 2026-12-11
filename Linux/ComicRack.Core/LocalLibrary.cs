@@ -60,6 +60,7 @@ public sealed class LocalLibrary
     public List<DataRuleSet> DataRules { get; set; } = new();
     public List<string> ScanRoots { get; set; } = new();
     public List<DataPlan> LastDataEdits { get; set; } = new();
+    public List<OrganizerProfile> OrganizerProfiles {get;set;}=new();
     public string? OrganizerTemplate { get; set; }
     public LegacyOrganizerFilter? OrganizerImportedFilter {get;set;}
     public bool OrganizerNumberCollisions { get; set; }

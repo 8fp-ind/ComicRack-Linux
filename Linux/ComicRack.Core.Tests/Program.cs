@@ -300,6 +300,13 @@ try
     bool legacyOrganizerXmlBlocked=false;
     try{LegacyOrganizerImport.Import(legacyOrganizerPath);}catch(System.Xml.XmlException){legacyOrganizerXmlBlocked=true;}
     Check(legacyOrganizerXmlBlocked,"Original Organizer importer rejects external XML entities");
+    var organizerNamedProfiles=OrganizerProfile.Upsert(Array.Empty<OrganizerProfile>(),new OrganizerProfile("Marvel","{Publisher}/{Series}/{Number:000}",true,null));
+    organizerNamedProfiles=OrganizerProfile.Upsert(organizerNamedProfiles,new OrganizerProfile("DC","{Series}/{Number}",false,organizerOnlyFilter));
+    organizerNamedProfiles=OrganizerProfile.Upsert(organizerNamedProfiles,new OrganizerProfile("marvel","{Series}/{Title}",false,null));
+    Check(organizerNamedProfiles.Count==2&&organizerNamedProfiles[0].Template=="{Series}/{Title}","Organizer profiles are case-insensitive and reusable");
+    var organizerProfileLibrary=new LocalLibrary{OrganizerProfiles=organizerNamedProfiles};
+    organizerProfileLibrary.Save(organizerSettingsPath);
+    Check(LibraryRecovery.ReadValidated(organizerSettingsPath).OrganizerProfiles[1].Filter?.Rules.Length==2,"Organizer named profiles persist with imported filters");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
