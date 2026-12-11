@@ -25,6 +25,13 @@ checkedBook.ApplyFields(MetadataFields.Validate(new Dictionary<string,string?> {
 Check(checkedRule.Matches(checkedBook), "Checked smart-list matcher");
 Check(MetadataFields.IsLocalOnlyField("Checked"), "Checked remains library-only");
 
+var weekRule = new ComicRule { Field="Week", Operator="Numeric equals", Value="2" };
+weekRule.Validate();
+var weekBook = new LibraryBook { Year="2024" };
+weekBook.ApplyFields(new Dictionary<string,string?> { ["Month"]="1", ["Day"]="8" },false);
+Check(weekRule.Matches(weekBook), "Publication week matcher");
+Check(!weekRule.Matches(new LibraryBook()), "Unknown publication week");
+
 var parsed = ComicNameInfo.FromFilePath("/comics/Batman 001 (2011).cbz", false);
 Check(parsed.Series == "Batman" && parsed.Number == "1" && parsed.Year == 2011, "Original parser: issue and year");
 Check(ComicNameInfo.FromFilePath("/comics/Batman 002 (2011).cbz", false).Number == "2", "Original parser: consecutive issue");
