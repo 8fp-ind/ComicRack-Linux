@@ -12,13 +12,15 @@ public static class MetadataSync
         return ArchiveDetector.DetectFile(path) switch {
             ArchiveFormat.Zip=>ZipMetadataWriter.Edit(path,validated,keepBackup:true,cancellationToken:token),
             ArchiveFormat.Tar=>TarMetadataWriter.Edit(path,validated,true,token),
-            _=>throw new NotSupportedException("Metadata writing supports ZIP and ordinary uncompressed TAR archives; convert other formats to CBZ.")
+            ArchiveFormat.SevenZip=>SevenZipMetadataWriter.Edit(path,validated,token),
+            _=>throw new NotSupportedException("Metadata writing supports ZIP, 7z and ordinary uncompressed TAR archives; convert other formats to CBZ.")
         };
     }
     public static string? WritePages(string path,IReadOnlyList<PageMetadata> changes,CancellationToken token=default)=>ArchiveDetector.DetectFile(path) switch{
         ArchiveFormat.Zip=>ZipMetadataWriter.EditPages(path,changes,token),
         ArchiveFormat.Tar=>TarMetadataWriter.EditPages(path,changes,token),
-        _=>throw new NotSupportedException("Page metadata writing supports ZIP and ordinary uncompressed TAR archives.")
+        ArchiveFormat.SevenZip=>SevenZipMetadataWriter.EditPages(path,changes,token),
+        _=>throw new NotSupportedException("Page metadata writing supports ZIP, 7z and ordinary uncompressed TAR archives.")
     };
     // Only call after Write succeeds. Later changes to the local override are not discarded.
     public static void Complete(LibraryBook book,IReadOnlyDictionary<string,string?> original,IReadOnlyDictionary<string,string?> validated)
