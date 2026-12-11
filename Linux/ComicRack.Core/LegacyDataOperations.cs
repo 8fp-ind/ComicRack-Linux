@@ -27,6 +27,16 @@ public static class LegacyDataOperations
     }
     private static string[] Items(string value)=>value.Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
     private static string[] Params(string value)=>value.Split("||",StringSplitOptions.None);
+    private static bool PseudoNumeric(string field)=>field is "Number" or "AlternateNumber";
+    private static readonly Regex IssueParts=new(@"^([^0-9]*)([0-9]+)(.*)$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+    private static int CompareIssue(string left,string right){
+        var a=IssueParts.Match(left);var b=IssueParts.Match(right);
+        if(!a.Success||!b.Success)return LocalLibrary.IssueNumberComparer.Compare(left,right);
+        int prefix=string.CompareOrdinal(a.Groups[1].Value,b.Groups[1].Value);
+        if(prefix!=0)return prefix;
+        int number=System.Numerics.BigInteger.Parse(a.Groups[2].Value,CultureInfo.InvariantCulture).CompareTo(System.Numerics.BigInteger.Parse(b.Groups[2].Value,CultureInfo.InvariantCulture));
+        return number!=0?number:string.CompareOrdinal(a.Groups[3].Value,b.Groups[3].Value);
+    }
     private static decimal Number(string value)=>decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var n)?n:throw new ArgumentException("Invalid legacy numeric value: "+value);
     internal static void ValidateCondition(string field,string modifier,string value)
     {
@@ -38,7 +48,7 @@ public static class LegacyDataOperations
             "Is" or "IsAnyOf"=>true,
             "Contains" or "ContainsAnyOf" or "ContainsAllOf" or "StartsWithAnyOf"=>!numeric,
             "StartsWith"=>!numeric&&!multi,
-            "Greater" or "GreaterEq" or "Less" or "LessEq" or "Range"=>numeric,
+            "Greater" or "GreaterEq" or "Less" or "LessEq" or "Range"=>numeric||PseudoNumeric(field),
             "RegEx"=>!multi,
             _=>false
         };
@@ -68,7 +78,8 @@ public static class LegacyDataOperations
         bool AnyEqual()=>parameters.Any(x=>items.Any(y=>Equal(y,x)));
         bool Contains(string x)=>items.Any(y=>y.Contains(x,Compare));
         bool Starts(string x)=>items.Any(y=>y.StartsWith(x,Compare));
-        bool Range()=>Number(actual)>=Number(parameters[0])&&Number(actual)<=Number(parameters[1]);
+        int Order(string expectedValue)=>PseudoNumeric(field)?CompareIssue(actual,expectedValue):Number(actual).CompareTo(Number(expectedValue));
+        bool Range()=>PseudoNumeric(field)?Number(actual)>=Number(parameters[0])&&Number(actual)<=Number(parameters[1]):Order(parameters[0])>=0&&Order(parameters[1])<=0;
         bool RegexMatch()=>Regex.IsMatch(actual,expected,RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
         return modifier switch{
             "Is"=>Is(),"Not"=>!Is(),"IsAnyOf"=>AnyEqual(),"NotIsAnyOf"=>!AnyEqual(),
@@ -79,8 +90,8 @@ public static class LegacyDataOperations
             "NotContainsAllOf"=>!parameters.All(x=>items.All(y=>y.Contains(x,Compare))),
             "StartsWith"=>Starts(expected),"NotStartsWith"=>!Starts(expected),
             "StartsWithAnyOf"=>parameters.Any(Starts),"NotStartsWithAnyOf"=>!parameters.Any(Starts),
-            "Greater"=>Number(actual)>Number(expected),"GreaterEq"=>Number(actual)>=Number(expected),
-            "Less"=>Number(actual)<Number(expected),"LessEq"=>Number(actual)<=Number(expected),
+            "Greater"=>Order(expected)>0,"GreaterEq"=>Order(expected)>0||Equal(actual,expected),
+            "Less"=>Order(expected)<0,"LessEq"=>Order(expected)<0||Equal(actual,expected),
             "Range"=>Range(),"NotRange"=>!Range(),"RegEx"=>RegexMatch(),"NotRegEx"=>!RegexMatch(),
             _=>throw new NotSupportedException(modifier)
         };
@@ -90,7 +101,7 @@ public static class LegacyDataOperations
         if(!MetadataFields.All.Contains(field))throw new NotSupportedException("Unknown legacy field: "+field);
         ValidateTemplate(value);
         bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
-        if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric||multi,"Calc"=>!numeric&&field is not ("Number" or "AlternateNumber"),"RegExVarReplace" or "RegExVarAppend"=>multi||numeric,_=>true})
+        if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric,"Calc"=>!numeric&&field is not ("Number" or "AlternateNumber"),"RegExVarReplace" or "RegExVarAppend"=>multi||numeric,_=>true})
             throw new NotSupportedException("Unsupported legacy action: "+field+"."+modifier);
         if(modifier is "RegexReplace" or "Replace"&&Params(value).Length!=2)throw new ArgumentException("Legacy replacement requires two parameters.");
         if(modifier=="Calc"&&!Regex.IsMatch(Reference.Replace(value,"1"),@"^[0-9.()+*/%\s-]+$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))throw new NotSupportedException("Calc supports arithmetic only, not executable Python.");
@@ -108,7 +119,7 @@ public static class LegacyDataOperations
             string captured=match.Groups[name].Value;
             if(modifier=="RegExVarAppend"){
                 string before=get(name)??"";
-                captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured).Where(s=>s.Length>0).Distinct(StringComparer.OrdinalIgnoreCase)):before+captured;
+                captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured)):before+(name is "Summary" or "Notes" or "Review"?Environment.NewLine:" ")+captured;
             }
             result[name]=captured;
         }
@@ -128,6 +139,7 @@ public static class LegacyDataOperations
             // Original string Remove starts again from the initial string for each token.
             "Remove"=>parts[^1].Length==0?old:old.Replace(parts[^1],"",Compare),
             "RemoveLeading"=>old.StartsWith(expanded,Compare)?old[expanded.Length..]:old,
+            "Replace" when multi=>string.Join(", ",Items(old).Select(x=>x.Equals(parts[0],StringComparison.Ordinal)?parts[1]:x)),
             "Replace"=>parts[0].Length==0?throw new ArgumentException("Empty replacement search."):old.Replace(parts[0],parts[1],StringComparison.Ordinal),
             "RegexReplace"=>Regex.Replace(old,parts[0],parts[1],RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)),
             _=>throw new NotSupportedException(modifier)

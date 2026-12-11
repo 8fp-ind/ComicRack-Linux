@@ -1129,6 +1129,25 @@ try
     Check(quantifierPlan.Count==1&&quantifierPlan[0].Error==null,"Regex quantifiers survive template validation");
     DataManager.ApplyLocal(quantifierBook,quantifierPlan[0]);
     Check(quantifierBook.Year=="11"&&quantifierBook.Publisher=="Original","Power and floor division in imported profiles; duplicate list values do not falsely match");
+    string stageSixFixture=Path.Combine(directory,"stage-six.xml");
+    File.WriteAllText(stageSixFixture,"""
+        <collection version="2"><ruleset name="Issue comparison" rulesetmode="AND"><rule field="Number" modifier="Greater" value="2A"/><action field="Writer" modifier="Replace" value="Smith||Jones"/><action field="Title" modifier="RegExVarAppend" value="^(?&lt;Notes&gt;.*)$"/></ruleset></collection>
+        """);
+    var stageSixBook=new LibraryBook{Path=first,Number="12A",Title="New note"};
+    stageSixBook.ApplyFields(new Dictionary<string,string?>{["Writer"]="Smith, Smithson",["Notes"]="Old note"},true);
+    var stageSixPlan=DataManager.Preview(new[]{stageSixBook},LegacyDataManagerImport.Import(stageSixFixture)).Single();
+    Check(stageSixPlan.Error==null&&stageSixPlan.Changes.Any(c=>c.Field=="Writer"&&c.After=="Jones, Smithson")&&stageSixPlan.Changes.Any(c=>c.Field=="Notes"&&c.After=="Old note"+Environment.NewLine+"New note"),"Data Manager pseudo-numeric ordering, exact list replacement and multiline capture append");
+    File.WriteAllText(stageSixFixture,"""
+        <collection version="2"><ruleset name="Division" rulesetmode="AND"><action field="Number" modifier="Calc" value="12 / {Volume}"/></ruleset></collection>
+        """);
+    var stageSixZero=new LibraryBook{Path=first,Volume="0",Number="1"};
+    var stageSixNonzero=new LibraryBook{Path=second,Volume="3",Number="1"};
+    var stageSixBatch=DataManager.Preview(new[]{stageSixZero,stageSixNonzero},LegacyDataManagerImport.Import(stageSixFixture));
+    Check(stageSixBatch.Count==2&&stageSixBatch[0].Error!=null&&stageSixBatch[1].Changes.Single().After=="4","Arithmetic error affects only the invalid comic, not whole batch");
+    var stageSixReadBook=new LibraryBook{Path=first,LastPage=4,Bookmarks=new(){1,3},ScannedLength=2097152};
+    stageSixReadBook.ApplyFields(new Dictionary<string,string?>{["PageCount"]="10"},true);
+    var stageSixReadRule=new DataRuleSet{Name="Read progress",Conditions=new(){new ComicRule{Field="ReadPercentage",Operator="Numeric equals",Value="50"},new ComicRule{Field="BookmarkCount",Operator="Numeric equals",Value="2"},new ComicRule{Field="FileSizeMB",Operator="Numeric equals",Value="2"}},Actions=new(){new MetadataAction{Field="Publisher",Value="Verified"}}};
+    Check(DataManager.Preview(new[]{stageSixReadBook},stageSixReadRule).Single().Changes.Single().After=="Verified","Working preview preserves read progress, bookmarks and file size");
     bool unsafeCalculation=false;try{LegacyArithmetic.Evaluate("__import__('os')");}catch(ArgumentException){unsafeCalculation=true;}
     Check(unsafeCalculation,"Calculation never evaluates arbitrary Python");
 

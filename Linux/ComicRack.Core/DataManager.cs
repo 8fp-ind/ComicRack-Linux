@@ -82,7 +82,7 @@ public static class DataManager
                 var patch=new Dictionary<string,string?>();
                 string? Get(string field)=>patch.TryGetValue(field,out var val)?val:book.Field(field);
                 // A private working copy allows later rules to see earlier edits without modifying the live record.
-                var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read};
+                var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read,LastPage=book.LastPage,Bookmarks=book.Bookmarks.ToList(),ScannedLength=book.ScannedLength,ImportedFileSize=book.ImportedFileSize};
                 working.ApplyFields(MetadataFields.All.ToDictionary(k=>k,k=>book.Field(k)),local:false);
                 void Evaluate(DataRuleSet node){
                     token.ThrowIfCancellationRequested();
@@ -102,7 +102,7 @@ public static class DataManager
                 if(changes.Length>0)output.Add(new(book.Id,book.Path,changes));
             }
             catch(OperationCanceledException){throw;}
-            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or NotSupportedException or RegexMatchTimeoutException)
+            catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or NotSupportedException or RegexMatchTimeoutException or ArithmeticException)
             {output.Add(new(book.Id,book.Path,[],ex.Message));}
         }
         return output;

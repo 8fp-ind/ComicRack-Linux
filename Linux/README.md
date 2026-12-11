@@ -262,3 +262,8 @@ Organizer naming supports original startyear/EndYear, startmonth/EndMonth (numer
 ### Recoverable move workflow and simulation export
 
 Organizer now offers a single recoverable move operation: copy and verify, relink and persist the journal, then park originals. Finalization remains a distinct explicit action to reclaim disk space. The preview includes a CSV export of source, destination, status and size; it writes no comic files, neutralizes spreadsheet formulas and refuses overwrite. Canceling a batch can leave completed copies or links, which remain recoverable. Newly added code requires CI verification. Exact compatibility with every original plugin option remains incomplete, notably interactive multivalue selection, counters and some legacy derived fields.
+
+
+## Stage 6: Data Manager rule compatibility
+
+All six Organizer development builds 48711557732 through 48712257679 passed core, desktop and both Mint userspace jobs. Advanced Organizer edge cases remain noted above. Data Manager now accepts pseudo-numeric issue comparisons using the original prefix/digit/suffix ordering for common issue identifiers, numeric decimal ranges, and exact list-item replacement rather than substring replacement. Named-capture append uses line breaks for multiline metadata and spaces for ordinary text, matching the original dmClasses.py behavior. Per-comic arithmetic errors are isolated as preview errors instead of terminating the batch. Working preview records now preserve reading progress, bookmark counts and scanned/imported file size for native conditions. Exact legacy comparison edge cases and original configuration settings remain incomplete. New tests require CI verification.
