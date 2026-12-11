@@ -33,7 +33,7 @@ public static class LibraryOrganizer
 
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
-    private static readonly Regex Placeholder=new(@"\{([A-Za-z]+)(?:\(([^{}()/\\]+)\)|:(0{1,8}))?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    private static readonly Regex Placeholder=new(@"\{([?!]?)([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*))?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static string BuildRelativePath(LibraryBook book,string template)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
@@ -47,21 +47,34 @@ public static class LibraryOrganizer
             if(withoutTokens.Contains('{')||withoutTokens.Contains('}'))
                 throw new ArgumentException("Invalid template placeholder.");
             string expanded=Placeholder.Replace(part,m=>{
-                string key=m.Groups[1].Value;
+                string condition=m.Groups[1].Value,key=m.Groups[2].Value;
+                bool optional=m.Groups[6].Success;
+                if((condition.Length>0&&!optional)||(m.Groups[5].Success&&condition.Length==0)||
+                    (condition=="?"&&!m.Groups[5].Success))
+                    throw new ArgumentException("Invalid optional or conditional template token.");
                 string? value;
-                if(key=="Custom"&&m.Groups[2].Success)
-                    value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[2].Value.Trim());
+                if(key=="Custom"&&m.Groups[3].Success)
+                    value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[3].Value.Trim());
                 else {
-                    if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[2].Success)
+                    if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[3].Success)
                         throw new ArgumentException("Unknown template field: "+key);
                     value=key=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(key);
                 }
-                if(m.Groups[3].Success){
+                if(m.Groups[4].Success){
                     if(key is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
                         throw new ArgumentException("Numeric padding is not supported for "+key);
                     // Preserve non-integer issue identifiers such as 1.5 or 12A.
                     if(long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out long number))
-                        value=number.ToString(m.Groups[3].Value,CultureInfo.InvariantCulture);
+                        value=number.ToString(m.Groups[4].Value,CultureInfo.InvariantCulture);
+                }
+                if(optional){
+                    bool missing=string.IsNullOrWhiteSpace(value)||(value=="-1"&&key is ("Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"));
+                    if(condition.Length>0){
+                        bool match=m.Groups[5].Success?string.Equals(missing?"":value,m.Groups[5].Value,StringComparison.Ordinal):missing;
+                        if(condition=="!"&&m.Groups[5].Success)match=!match;
+                        return match?m.Groups[6].Value+m.Groups[7].Value:"";
+                    }
+                    return missing?"":m.Groups[6].Value+Component(value,"")+m.Groups[7].Value;
                 }
                 return Component(value,"Unknown "+key.ToLowerInvariant());
             });

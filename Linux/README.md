@@ -209,3 +209,8 @@ Build 48691083810 passed all four CI jobs, including the persistent relink-undo 
 ## Original Library Organizer naming import
 
 Tools > Import Organizer naming profile accepts exported .lop/XML Profile/Profiles and older Setting/Settings files. The importer is based on the XML serialization and token syntax in Stonepaw/comicrack-library-organizer (losettings.py and lobookmover.py). Supported plain metadata tokens, fixed numeric padding and custom values translate into the native template; unsupported conditional, calculated or complex tokens report an error. This is deliberately a naming-only conversion: original Windows paths, filters, substitutions, spacing, illegal-character maps and move/delete rules are not imported. Optional affixes and empty-field behavior differ; all copied paths must be previewed and a Linux destination selected separately. XML external entities are disabled and import does not touch comic files. New tests require CI verification.
+
+
+### Optional legacy naming tokens
+
+The native naming engine now accepts optional affixes (for example {Title| - |}) and literal case-sensitive equality/inequality and missing-field conditions. Original simple tokens translate to optional native tokens so absent fields do not emit affixes or Unknown field labels inside a filename. An entirely empty path component still uses Unknown for safety. Advanced regex conditions, complex arguments, user substitutions, per-profile empty defaults and filter/move options remain unsupported. Existing already-imported native templates are not automatically rewritten; reimport to use the new syntax. New regression tests require CI verification.

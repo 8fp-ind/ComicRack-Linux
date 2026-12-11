@@ -22,7 +22,7 @@ public static class LegacyOrganizerImport
         ["penciller"]="Penciller",["storyarc"]="StoryArc",["seriesgroup"]="SeriesGroup",
         ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["CommunityRating"]="CommunityRating"
     };
-    private static readonly Regex Token=new(@"\{([^{}<>]*)<([A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
+    private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private static string Translate(string text)
     {
@@ -31,18 +31,31 @@ public static class LegacyOrganizerImport
             throw new NotSupportedException("Conditional, nested or malformed legacy naming token.");
         return Token.Replace(text,m=>{
             string prefix=m.Groups[1].Value,name=m.Groups[2].Value,args=m.Groups[3].Value,suffix=m.Groups[4].Value;
+            string condition="";
+            if(name.StartsWith('?')||name.StartsWith('!')){condition=name[..1];name=name[1..];}
+            if(prefix.Contains('|')||suffix.Contains('|'))throw new NotSupportedException("Literal pipes in legacy affixes are unsupported.");
             string field;
             if(name=="Custom"&&args.StartsWith('(')&&args.EndsWith(')')){
                 field="Custom"+args;args="";
             }else if(!Fields.TryGetValue(name,out field!))
                 throw new NotSupportedException("Unsupported legacy naming token: "+name);
+            if(condition.Length>0){
+                if(name=="Custom")throw new NotSupportedException("Custom conditional fields are unsupported.");
+                string comparison="";
+                if(args.Length>0){
+                    if(!args.StartsWith('(')||!args.EndsWith(')')||args[1..^1].StartsWith('!')||args.Contains('|'))
+                        throw new NotSupportedException("Only literal equality conditions are supported.");
+                    comparison="="+args[1..^1];
+                }else if(condition=="?")throw new NotSupportedException("Equality condition needs a value.");
+                return "{"+condition+field+comparison+"|"+prefix+"|"+suffix+"}";
+            }
             if(args.Length>0){
                 if(!int.TryParse(args,out int pad)||pad<1||pad>8||
                     field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
                     throw new NotSupportedException("Unsupported naming token arguments: "+name+args);
                 field+=":"+new string('0',pad);
             }
-            return prefix+"{"+field+"}"+suffix;
+            return "{"+field+"|"+prefix+"|"+suffix+"}";
         });
     }
     public static IReadOnlyList<LegacyOrganizerTemplate> Import(string path)
