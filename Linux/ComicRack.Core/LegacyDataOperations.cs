@@ -12,7 +12,8 @@ public static class LegacyDataOperations
     public static readonly string[] ConditionModifiers=["Is","IsAnyOf","Not","NotIsAnyOf","Contains","NotContains","ContainsAnyOf","NotContainsAnyOf","ContainsAllOf","NotContainsAllOf","StartsWith","NotStartsWith","StartsWithAnyOf","NotStartsWithAnyOf","Greater","GreaterEq","Less","LessEq","Range","NotRange","RegEx","NotRegEx"];
     public static readonly string[] ActionModifiers=["SetValue","Calc","Add","Remove","Replace","RemoveLeading","RegexReplace","RegExVarReplace","RegExVarAppend"];
     public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize","Published"];
-    private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "Published";
+    private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published";
+    private static bool HasRecordedOpen(LibraryBook book)=>DateTimeOffset.TryParse(book.Field("OpenedTime"),CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out var date)&&date.Date.Year>1;
     internal static bool IsConditionField(string field)=>MetadataFields.All.Contains(field)||ReadOnlyFields.Contains(field);
     internal static string? ReadField(LibraryBook book,string field){
         string path=book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path;
@@ -23,7 +24,7 @@ public static class LegacyDataOperations
             "FileFormat"=>Path.GetExtension(path).TrimStart('.').ToUpperInvariant(),
             "FileIsMissing"=>path.Length>0&&!File.Exists(path)?"True":"False",
             "HasBeenRead"=>book.Read?"True":"False",
-            "HasBeenOpened"=>book.Read||book.LastPage>0?"True":"False",
+            "HasBeenOpened"=>book.Read||book.LastPage>0||HasRecordedOpen(book)?"True":"False",
             "ReadPercentage"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
             "FileSize"=>(book.ScannedLength??book.ImportedFileSize??-1).ToString(CultureInfo.InvariantCulture),
             "Published"=>int.TryParse(book.Year,out int year)&&int.TryParse(book.Field("Month"),out int month)&&int.TryParse(book.Field("Day"),out int day)&&year>=1&&year<=9999&&month>=1&&month<=12&&day>=1&&day<=DateTime.DaysInMonth(year,month)?new DateTime(year,month,day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):null,
