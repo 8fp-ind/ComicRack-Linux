@@ -61,6 +61,7 @@ public sealed class LocalLibrary
     public List<string> ScanRoots { get; set; } = new();
     public List<DataPlan> LastDataEdits { get; set; } = new();
     public string? OrganizerTemplate { get; set; }
+    public LegacyOrganizerFilter? OrganizerImportedFilter {get;set;}
     public bool OrganizerNumberCollisions { get; set; }
     public List<OrganizerRelink> LastOrganizerRelinks { get; set; } = new();
 

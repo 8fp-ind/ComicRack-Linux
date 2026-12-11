@@ -865,19 +865,19 @@ public sealed class MainWindow : Window
         var accept=new Button{Content="Use converted naming template"};
         void Update(){
             var selected=choice.SelectedItem as LegacyOrganizerTemplate;
-            explanation.Text=selected?.Error??selected?.Template??"Select a profile.";
+            explanation.Text=selected?.Error??(selected?.Template==null?"Select a profile.":selected.Template+"\n\n"+(selected.Filter?.ToString()??"No supported metadata exclusion rules."));
             accept.IsEnabled=selected?.Template!=null;
         }
         choice.SelectionChanged+=(_,_)=>Update();Update();
         var dialog=new Window{Title="Import original Organizer naming pattern",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal and limited regex conditions, missing-field conditions and simple empty-field defaults are supported; complex regex syntax and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Naming and supported metadata exclusions only: original destination, folder exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal and limited regex conditions, missing-field conditions and simple empty-field defaults are supported; complex regex syntax and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(choice);panel.Children.Add(explanation);panel.Children.Add(accept);
         accept.Click+=(_,_)=>dialog.Close(true);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this)||choice.SelectedItem is not LegacyOrganizerTemplate {Template:not null} selectedProfile)return;
-        RequireWritable();string? previous=library.OrganizerTemplate;
-        library.OrganizerTemplate=selectedProfile.Template;
-        try{Persist();}catch{library.OrganizerTemplate=previous;throw;}
+        RequireWritable();string? previous=library.OrganizerTemplate;var previousFilter=library.OrganizerImportedFilter;
+        library.OrganizerTemplate=selectedProfile.Template;library.OrganizerImportedFilter=selectedProfile.Filter;
+        try{Persist();}catch{library.OrganizerTemplate=previous;library.OrganizerImportedFilter=previousFilter;throw;}
         status.Text="Imported naming pattern. Select comics and open Organizer to review destinations.";
     }
 
@@ -890,27 +890,34 @@ public sealed class MainWindow : Window
         if(folders.Count==0)return;
         string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
         var template=new TextBox{Text=library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate};
+        var importedFilter=library.OrganizerImportedFilter;
+        var applyImportedFilter=new CheckBox{Content=importedFilter?.ToString()??"No imported metadata exclusions",IsChecked=importedFilter!=null,IsEnabled=importedFilter!=null};
         var eligibleLists=library.Lists.Where(l=>l.UnsupportedReason==null).ToArray();
         var listFilter=new ComboBox{ItemsSource=new object[]{"All selected comics"}.Concat(eligibleLists.Cast<object>()).ToArray(),SelectedIndex=0};
         var numberCollisions=new CheckBox{Content="Add numbered suffixes to conflicting destinations (never overwrite)",IsChecked=library.OrganizerNumberCollisions};
         var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
         var next=new Button{Content="Preview destinations"};
-        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=460,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=510,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
         form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
-        form.Children.Add(template);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
+        form.Children.Add(template);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
         if(relink.IsChecked==true&&LibraryOrganizer.HasParkedOriginals(library))
             throw new InvalidOperationException("Undo the previous recoverable relocation before replacing its journal. Copy-only organization is still available.");
         string selectedTemplate=template.Text??"";bool addSuffix=numberCollisions.IsChecked==true;
         var chosenList=listFilter.SelectedItem as SavedComicList;
+        bool useImportedFilter=applyImportedFilter.IsChecked==true;
         RequireWritable();active=new CancellationTokenSource();
         IReadOnlyList<OrganizePlan> plan;
         try{
             plan=await Task.Run(()=>{
                 active.Token.ThrowIfCancellationRequested();
                 var allowed=chosenList?.Resolve(library.Books,library.Lists).Select(b=>b.Id).ToHashSet();
+                if(useImportedFilter&&importedFilter!=null){
+                    var matches=books.Where(importedFilter.Includes).Select(b=>b.Id).ToHashSet();
+                    if(allowed==null)allowed=matches;else allowed.IntersectWith(matches);
+                }
                 return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed);
             },active.Token);
         }finally{active.Dispose();active=null;}

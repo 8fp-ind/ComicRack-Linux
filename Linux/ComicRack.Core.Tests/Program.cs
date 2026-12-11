@@ -280,6 +280,21 @@ try
     Check(LibraryOrganizer.BuildRelativePath(organizerRegexBook,organizerRegexProfile.Template!)==Path.Combine("Batman","Batman [Other].cbr"),"Legacy regex uses beginning-of-string semantics");
     var organizerFiltered=LibraryOrganizer.Plan(new[]{organizerRegexBook,editable.Books[0]},Path.Combine(directory,"filtered-organizer"),includedIds:new HashSet<Guid>{organizerRegexBook.Id});
     Check(organizerFiltered[0].Error==null&&organizerFiltered[1].Error=="Excluded by selected reading list","Organizer plan filters by saved-list membership");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Excluded"><FolderTemplate>{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;number&gt;}</FileTemplate><ExcludeRules Operator="All" ExcludeMode="Do not"><ExcludeRule Field="Publisher" Operator="is" Value="DC"/><ExcludeRule Field="Year" Operator="greater than" Value="2000"/></ExcludeRules></Profile>
+        """);
+    var organizerExclusionProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var organizerExclusionBook=new LibraryBook{Path=first,Publisher="DC",Year="2020"};
+    Check(organizerExclusionProfile.Filter!=null&&!organizerExclusionProfile.Filter.Includes(organizerExclusionBook),"Original Do not All exclusion");
+    organizerExclusionBook.Year="1999";
+    Check(organizerExclusionProfile.Filter!.Includes(organizerExclusionBook),"Original All requires every rule");
+    var organizerOnlyFilter=organizerExclusionProfile.Filter with{Mode="Only",Operator="Any"};
+    Check(organizerOnlyFilter.Includes(organizerExclusionBook),"Original Only Any inclusion");
+    organizerExclusionBook.Publisher="dc";
+    Check(!organizerOnlyFilter.Includes(organizerExclusionBook),"Original exclusions use case-sensitive equality");
+    var organizerFilterLibrary=new LocalLibrary{OrganizerTemplate=organizerExclusionProfile.Template,OrganizerImportedFilter=organizerOnlyFilter};
+    organizerFilterLibrary.Save(organizerSettingsPath);
+    Check(LibraryRecovery.ReadValidated(organizerSettingsPath).OrganizerImportedFilter?.Rules.Length==2,"Imported exclusion filter persists through library reload");
     File.WriteAllText(legacyOrganizerPath,"<!DOCTYPE Profile [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><Profile Name='unsafe'><FileTemplate>&x;</FileTemplate></Profile>");
     bool legacyOrganizerXmlBlocked=false;
     try{LegacyOrganizerImport.Import(legacyOrganizerPath);}catch(System.Xml.XmlException){legacyOrganizerXmlBlocked=true;}

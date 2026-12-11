@@ -1,4 +1,6 @@
 using System.Xml;
+using System.Globalization;
+using System.Numerics;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
 
@@ -6,10 +8,48 @@ namespace ComicRack.Linux.Core;
 
 public sealed record LegacyOrganizerTemplate(string Name,string? Template,string? Error)
 {
+    public LegacyOrganizerFilter? Filter {get;init;}
     public override string ToString()=>Name+(Error==null?"":" (unsupported)");
 }
 
-/// <summary>Read original Library Organizer XML naming patterns only. Never execute source profiles or file operations.</summary>
+public sealed record LegacyOrganizerRule(string Field,string Operator,string Value)
+{
+    internal void Validate(){
+        if(!MetadataFields.IsArchiveField(Field)||Operator is not ("is" or "is not" or "contains" or "does not contain" or "greater than" or "less than")||Value==null||Value.Length>4096)
+            throw new InvalidDataException("Unsupported Organizer exclusion rule.");
+        if(Field is ("Manga" or "BlackAndWhite")&&Operator is not ("is" or "is not"))
+            throw new InvalidDataException("Yes/no exclusion requires equality.");
+    }
+    public bool Matches(LibraryBook book){
+        string actual=book.Field(Field)??"";
+        if(actual.Length==0&&Field is ("Year" or "Volume" or "Month" or "Day" or "Count" or "AlternateCount"))actual="-1";
+        if(actual.Length==0&&Field is ("Manga" or "BlackAndWhite"))actual="Unknown";
+        int order;
+        if(BigInteger.TryParse(actual,NumberStyles.Integer,CultureInfo.InvariantCulture,out var a)&&BigInteger.TryParse(Value,NumberStyles.Integer,CultureInfo.InvariantCulture,out var b))order=a.CompareTo(b);
+        else order=string.CompareOrdinal(actual,Value);
+        return Operator switch{
+            "is"=>actual==Value,"is not"=>actual!=Value,"contains"=>actual.Contains(Value,StringComparison.Ordinal),
+            "does not contain"=>!actual.Contains(Value,StringComparison.Ordinal),"greater than"=>order>0,"less than"=>order<0,
+            _=>throw new InvalidDataException("Unsupported exclusion operator.")
+        };
+    }
+}
+public sealed record LegacyOrganizerFilter(string Mode,string Operator,LegacyOrganizerRule[] Rules)
+{
+    public void Validate(){
+        if(Mode is not ("Only" or "Do not")||Operator is not ("Any" or "All")||Rules==null||Rules.Length>256)
+            throw new InvalidDataException("Invalid Organizer exclusion filter.");
+        foreach(var rule in Rules){if(rule==null)throw new InvalidDataException("Invalid exclusion rule.");rule.Validate();}
+    }
+    public bool Includes(LibraryBook book){
+        if(Rules.Length==0)return true;
+        bool matched=Operator=="Any"?Rules.Any(r=>r.Matches(book)):Rules.All(r=>r.Matches(book));
+        return Mode=="Only"?matched:!matched;
+    }
+    public override string ToString()=>Mode+" organize comics matching "+Operator.ToLowerInvariant()+" of "+Rules.Length+" metadata rules";
+}
+
+/// <summary>Read original Library Organizer XML naming patterns and supported metadata filters. Never execute source profiles or file operations.</summary>
 public static class LegacyOrganizerImport
 {
     private static readonly Dictionary<string,string> Fields=new(StringComparer.Ordinal){
@@ -73,6 +113,26 @@ public static class LegacyOrganizerImport
             return "{"+field+"|"+prefix+"|"+suffix+fallback+"}";
         });
     }
+    private static LegacyOrganizerFilter? ReadFilter(XElement node)
+    {
+        var exclusions=node.Element("ExcludeRules");
+        if(exclusions==null||!exclusions.HasElements)return null;
+        var rules=new List<LegacyOrganizerRule>();
+        foreach(var child in exclusions.Elements()){
+            if(child.Name!="ExcludeRule")throw new NotSupportedException("Unknown Organizer exclusion XML element.");
+            string field=(string?)child.Attribute("Field")??"";
+            field=field switch{"Language"=>"LanguageISO",_=>field.Replace(" ","")};
+            // Only fields represented by native archive metadata are supported; Windows paths and derived values are not portable.
+            string? canonical=MetadataFields.All.FirstOrDefault(f=>string.Equals(f,field,StringComparison.OrdinalIgnoreCase));
+            if(canonical==null||!MetadataFields.IsArchiveField(canonical))throw new NotSupportedException("Unsupported exclusion field: "+field);
+            string op=(string?)child.Attribute("Operator")??"";
+            string value=(string?)child.Attribute("Value")??throw new InvalidDataException("Missing exclusion value.");
+            if(canonical=="Manga"&&value=="Yes (Right to Left)")value="YesAndRightToLeft";
+            rules.Add(new(canonical,op,value));
+        }
+        var filter=new LegacyOrganizerFilter((string?)exclusions.Attribute("ExcludeMode")??"Do not",(string?)exclusions.Attribute("Operator")??"Any",rules.ToArray());
+        filter.Validate();return filter;
+    }
     public static IReadOnlyList<LegacyOrganizerTemplate> Import(string path)
     {
         using var file=File.OpenRead(path);
@@ -112,7 +172,7 @@ public static class LegacyOrganizerImport
                 string template=(folder.Length==0?"":Translate(folder,defaults)+"/")+translatedFile;
                 // Validate using the native path engine; no destination is chosen and no files are touched.
                 _=LibraryOrganizer.BuildRelativePath(new LibraryBook{Path="/fixture/import.cbz"},template);
-                result.Add(new(name,template,null));
+                result.Add(new LegacyOrganizerTemplate(name,template,null){Filter=ReadFilter(node)});
             }catch(Exception ex) when(ex is ArgumentException or NotSupportedException or InvalidDataException or RegexMatchTimeoutException){
                 result.Add(new(name,null,ex.Message));
             }

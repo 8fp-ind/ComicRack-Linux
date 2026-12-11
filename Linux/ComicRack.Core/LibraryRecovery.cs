@@ -29,6 +29,7 @@ public static class LibraryRecovery
             if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
+        library.OrganizerImportedFilter?.Validate();
         if(library.LastOrganizerRelinks.Any(x=>x==null||x.BookId==Guid.Empty||string.IsNullOrWhiteSpace(x.OriginalPath)||string.IsNullOrWhiteSpace(x.CopyPath))||
            library.LastOrganizerRelinks.Select(x=>x.BookId).Distinct().Count()!=library.LastOrganizerRelinks.Count)
             throw new InvalidDataException("Invalid organizer relink journal.");
