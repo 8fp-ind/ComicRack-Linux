@@ -45,11 +45,11 @@ public sealed class MainWindow : Window
 
     public MainWindow(bool smoke = false,IEnumerable<string>? launchPaths=null)
     {
-        Title = "ComicRack Linux — development preview";
+        Title = "ComicRack Linux — League of Comic Geeks prototype";
         Width = 1200; Height = 800; MinWidth = 760; MinHeight = 450;
         var config = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (string.IsNullOrWhiteSpace(config)) config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-        libraryPath = Path.Combine(config, "comicrack-linux", "library.json");
+        libraryPath = Path.Combine(config, "comicrack-linux-locg-prototype", "library.json");
         if (!smoke)
         {
             try{session=LibrarySession.Open(libraryPath);}
@@ -74,7 +74,7 @@ public sealed class MainWindow : Window
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Test Comic Vine connection…",TestComicVineConnection),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
+        Group("_Tools",Item("Fetch League of Comic Geeks metadata…",ScrapeLeague),Item("Fetch Comic Vine metadata…",Scrape),Item("Test Comic Vine connection…",TestComicVineConnection),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
             Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Finalize verified moves / reclaim disk space…",FinalizeOrganizerMoves),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -82,6 +82,7 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(ActionButton("Rescan",()=>Rescan(false)));
         toolbar.Children.Add(ActionButton("Read",Read));
         toolbar.Children.Add(ActionButton("Metadata",Edit));
+        toolbar.Children.Add(ActionButton("League of Comic Geeks",ScrapeLeague));
         toolbar.Children.Add(ActionButton("Comic Vine",Scrape));
         toolbar.Children.Add(ActionButton("Covers / stacks",BrowseCovers));
         toolbar.Children.Add(ActionButton("Data Manager",ManageData));
@@ -1906,6 +1907,75 @@ public sealed class MainWindow : Window
             finally{active.Dispose();active=null;testing=false;test.IsEnabled=true;key.IsEnabled=true;remember.IsEnabled=true;}
         };
         await dialog.ShowDialog(this);
+    }
+
+    private async Task ScrapeLeague()
+    {
+        RequireWritable();
+        var books=Selected().DistinctBy(b=>b.Id).ToArray();
+        if(books.Length==0)throw new InvalidOperationException("Select one or more comics.");
+        var urls=new TextBox{AcceptsReturn=true,Height=180,TextWrapping=TextWrapping.Wrap,Watermark="One public issue URL per line"};
+        var permission=new CheckBox{Content="I have permission to retrieve these pages automatically",IsChecked=false};
+        var fill=new CheckBox{Content="Only fill empty fields (recommended)",IsChecked=true};
+        var fetch=new Button{Content="Retrieve and preview",IsEnabled=false};
+        var dialog=new Window{Title="League of Comic Geeks — experimental provider",Width=760,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        panel.Children.Add(new TextBlock{Text=$"Selected {books.Length} comics. Paste up to 100 public issue links from League of Comic Geeks. This prototype does not search the site or log in. Confirm that the site permits your automated access before continuing. No Comic Vine key is needed. Only unique matching series/issue numbers are eligible; review the edition before saving. All writes are library-only.",TextWrapping=TextWrapping.Wrap});
+        foreach(Control item in new Control[]{urls,permission,fill,fetch})panel.Children.Add(item);
+        permission.IsCheckedChanged+=(_,_)=>fetch.IsEnabled=permission.IsChecked==true;
+        fetch.Click+=(_,_)=>dialog.Close(true);
+        dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this)||permission.IsChecked!=true)return;
+        var links=(urls.Text??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
+            .Select(s=>LeagueComicGeeksClient.IssueUri(s).AbsoluteUri).Distinct().ToArray();
+        if(links.Length==0||links.Length>100)throw new ArgumentException("Enter 1–100 unique issue URLs.");
+        active=new CancellationTokenSource();var token=active.Token;
+        using var client=new LeagueComicGeeksClient();
+        var hits=new List<LeagueIssue>();var report=new List<string>();
+        try{
+            foreach(var link in links){
+                token.ThrowIfCancellationRequested();
+                status.Text=$"League of Comic Geeks: {hits.Count}/{links.Length} pages parsed";
+                try{hits.Add(await client.FetchAsync(link,token));}
+                catch(OperationCanceledException)when(token.IsCancellationRequested){throw;}
+                catch(Exception ex){report.Add(link+" — "+ex.Message+"; remaining requests stopped.");break;}
+            }
+            var matches=new List<(LibraryBook Book,LeagueIssue Issue,Dictionary<string,string?> Patch)>();
+            foreach(var issue in hits){
+                token.ThrowIfCancellationRequested();
+                var candidates=books.Where(b=>LeagueComicGeeksClient.Matches(issue,b)).ToArray();
+                if(candidates.Length!=1||hits.Count(h=>candidates.Length==1&&LeagueComicGeeksClient.Matches(h,candidates[0]))!=1){
+                    report.Add(issue.Series+" #"+issue.Number+" — missing or ambiguous match; skipped");continue;
+                }
+                var book=candidates[0];
+                try{
+                    var patch=LeagueComicGeeksClient.Changes(issue,book,fill.IsChecked==true);
+                    if(patch.Count==0){report.Add(issue.Series+" #"+issue.Number+" — no changes");continue;}
+                    matches.Add((book,issue,patch));
+                }catch(Exception ex){report.Add(issue.Series+" #"+issue.Number+" — "+ex.Message);}
+            }
+            var confirm=new Window{Title="Review League of Comic Geeks metadata",Width=1000,Height=700,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var dock=new DockPanel{Margin=new Thickness(12)};
+            var header=new TextBlock{Text=$"{matches.Count} comics have proposed edits. Verify each source URL, run and edition before applying. Changes affect only the experimental local library, not your comic archives.",TextWrapping=TextWrapping.Wrap};
+            DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+            var choices=matches.Select(m=>new CheckBox{Content=m.Book.Series+" #"+m.Book.Number+" | "+m.Book.Path+" | "+m.Issue.Url,IsChecked=false}).ToArray();
+            var changes=new StackPanel{Spacing=6};
+            foreach(var line in report)changes.Children.Add(new TextBlock{Text=line,TextWrapping=TextWrapping.Wrap});
+            for(int i=0;i<matches.Count;i++){
+                changes.Children.Add(choices[i]);
+                foreach(var p in matches[i].Patch)changes.Children.Add(new TextBlock{Text=p.Key+": "+(matches[i].Book.Field(p.Key)??"(unset)")+" → "+p.Value,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(20,0,0,0)});
+            }
+            var apply=new Button{Content="Apply checked matches (undo available)",IsEnabled=matches.Count>0};
+            apply.Click+=(_,_)=>confirm.Close(true);DockPanel.SetDock(apply,Dock.Bottom);dock.Children.Add(apply);
+            dock.Children.Add(new ScrollViewer{Content=changes});confirm.Content=dock;
+            if(!await confirm.ShowDialog<bool>(this))return;
+            token.ThrowIfCancellationRequested();
+            var plans=matches.Where((m,i)=>choices[i].IsChecked==true).Select(m=>new DataPlan(m.Book.Id,m.Book.Path,
+                m.Patch.Select(p=>new FieldChange(p.Key,m.Book.Field(p.Key),p.Value,m.Book.LocalOverrides.ContainsKey(p.Key),m.Book.LocalOverrides.GetValueOrDefault(p.Key))).ToArray())).ToArray();
+            if(plans.Length==0){status.Text="No League metadata approved.";return;}
+            var result=DataManager.CommitBatch(library,plans,Persist);
+            RebuildFacets();status.Text=$"League of Comic Geeks: {result.Updated} saved, {result.Skipped} skipped.";
+        }finally{active.Dispose();active=null;Refresh();}
     }
 
     private async Task Scrape()
