@@ -760,10 +760,12 @@ public sealed class MainWindow : Window
         var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
         var custom=new TextBox{Text=rule.CustomValueName,Watermark="Custom field name",MinWidth=120,IsVisible=rule.Field=="CustomValue"};
         field.SelectionChanged+=(_,_)=>custom.IsVisible=(string?)field.SelectedItem=="CustomValue";
-        var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,*,60,60"),MinWidth=660};
-        Control[] controls=[field,op,v1,v2,custom,neg,cs];
+        var refs=new CheckBox{Content="Field refs",IsChecked=rule.UseFieldReferences};
+        ToolTip.SetTip(refs,"Use {Publisher}, {Count}, or another supported metadata field as a comparison value. Simple text and numeric comparisons only.");
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,*,60,60,100"),MinWidth=760};
+        Control[] controls=[field,op,v1,v2,custom,neg,cs,refs];
         for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i);row.Children.Add(controls[i]);}
-        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,MissingNumericAsZero=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsZero,LegacyDateSemantics=(string?)field.SelectedItem==rule.Field&&rule.LegacyDateSemantics,Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,MissingNumericAsZero=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsZero,LegacyDateSemantics=(string?)field.SelectedItem==rule.Field&&rule.LegacyDateSemantics,UseFieldReferences=refs.IsChecked==true,Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
 
     private async Task ManageScanFolders()
