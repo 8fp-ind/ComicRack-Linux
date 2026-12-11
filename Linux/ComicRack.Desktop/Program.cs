@@ -13,6 +13,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length>0&&args[0]=="--verify-library")
+        {
+            if(args.Length!=2){Console.Error.WriteLine("Usage: comicrack-linux --verify-library /path/to/library.json");return 2;}
+            return VerifyLibrary(args[1]);
+        }
         if(args.Length==3&&args[0]=="--csharp-worker")return CSharpScriptWorker.Execute(args[1],args[2]);
         if(args.Contains("--smoke-community-plugins"))return SmokeCommunityPlugins().GetAwaiter().GetResult();
         if(args.Contains("--smoke-csharp"))return SmokeCSharp().GetAwaiter().GetResult();
@@ -20,6 +25,51 @@ internal static class Program
         if(args.Contains("--smoke-pixels"))return SmokePixels();
         if(args.Contains("--smoke-scripts"))return SmokeScripts().GetAwaiter().GetResult();
         return AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    }
+    // Read-only preflight: no window, plugin hooks, network, or library save.
+    private static int VerifyLibrary(string path)
+    {
+        try
+        {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            var library=LibraryRecovery.ReadValidated(path);
+            var ids=library.Books.Select(b=>b.Id).ToHashSet();
+            var listIds=library.Lists.Select(l=>l.Id).ToHashSet();
+            int missing=0, inaccessible=0, unlinked=0;
+            foreach(var book in library.Books)
+            {
+                if(book.Path.StartsWith("unlinked:",StringComparison.Ordinal)){unlinked++;continue;}
+                try
+                {
+                    if(!Path.IsPathFullyQualified(book.Path)){inaccessible++;continue;}
+                    var attributes=File.GetAttributes(book.Path);
+                    if((attributes&FileAttributes.Directory)!=0)inaccessible++;
+                }
+                catch(FileNotFoundException){missing++;}
+                catch(DirectoryNotFoundException){missing++;}
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){inaccessible++;}
+            }
+            int unresolvedBooks=library.Lists.Sum(l=>l.BookIds.Count(id=>!ids.Contains(id)));
+            int unresolvedChildren=library.Lists.Sum(l=>l.ChildListIds.Count(id=>!listIds.Contains(id)));
+            var summary=new {
+                schemaValid=true, books=library.Books.Count, readBooks=library.Books.Count(b=>b.Read),
+                booksWithOverrides=library.Books.Count(b=>b.LocalOverrides.Count>0),
+                booksWithBookmarks=library.Books.Count(b=>b.Bookmarks.Count>0),
+                missingFiles=missing,inaccessiblePaths=inaccessible,unlinkedBooks=unlinked,
+                savedLists=library.Lists.Count,unresolvedListBookReferences=unresolvedBooks,
+                unresolvedChildListReferences=unresolvedChildren,dataManagerPresets=library.DataRules.Count,
+                organizerProfiles=library.OrganizerProfiles.Count,workspaces=library.BrowserWorkspaces.Count,
+                elapsedMilliseconds=timer.ElapsedMilliseconds
+            };
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(summary));
+            return missing+inaccessible+unresolvedBooks+unresolvedChildren>0?3:0;
+        }
+        catch(Exception ex)
+        {
+            // Do not emit exception messages: they can contain private paths and metadata.
+            Console.Error.WriteLine("Library verification failed ("+ex.GetType().Name+"). No changes made.");
+            return 2;
+        }
     }
     private static async Task<int> SmokeCommunityPlugins()
     {
