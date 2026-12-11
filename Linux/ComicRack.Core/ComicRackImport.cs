@@ -68,6 +68,7 @@ public static class ComicRackImport
             var book=new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
                 Title = Value(e,"Title"), Publisher = Value(e,"Publisher"), Year = Value(e,"Year"), Volume = Value(e,"Volume"),
                 Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")), FurthestPageRead=int.TryParse(Value(e,"LastPageRead"),out int furthest)?Math.Max(0,furthest):null,
+                OpenedCount=int.TryParse(Value(e,"OpenedCount"),out int opened)&&opened>=0?opened:null,
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
@@ -141,7 +142,7 @@ public static class ComicRackImport
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
         "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookCollectionStatus","BookLocation","BookStore","ISBN"};
-    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","Rating","BookPrice"};
+    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","OpenedCount","Rating","BookPrice"};
     private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete"};
     private static string LegacyDateValue(string value)
     {
@@ -185,7 +186,7 @@ public static class ComicRackImport
                 else throw new NotSupportedException("Unsupported matcher: "+type);
                 string op=Value(matcher,"MatchOperator");
                 rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
-                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime","Opened"=>"OpenedTime",_=>field};rule.Field=field;
+                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime","Opened"=>"OpenedTime","OpenCount"=>"OpenedCount",_=>field};rule.Field=field;
                 if(field=="CustomValue"){
                     rule.CustomValueName=rule.Value;
                     rule.Value=op=="6"?rule.Value:rule.Value2; // original ListContains regex uses MatchValue (custom key)
