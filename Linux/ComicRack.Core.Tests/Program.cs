@@ -1632,7 +1632,7 @@ try
     historyLibrary.Merge(new[]{new LibraryBook{Path=scriptHistory.Path}});
     Check(historyLibrary.Books.Single().OpenedCount==4&&historyLibrary.Books.Single().FurthestPageRead==9,"Rescan retains historical open count and furthest page");
     string countXml=Path.Combine(directory,"opened-count.xml");
-    File.WriteAllText(countXml,"<ComicDatabase><Books><Book><Series>History</Series><OpenedCount>12</OpenedCount><CurrentPage>1</CurrentPage><LastPageRead>9</LastPageRead><PageCount>20</PageCount></Book></Books></ComicDatabase>");
+    File.WriteAllText(countXml,"<ComicDatabase><Books><Book><Series>History</Series><OpenCount>12</OpenCount><CurrentPage>1</CurrentPage><LastPageRead>9</LastPageRead><PageCount>20</PageCount></Book></Books></ComicDatabase>");
     var importedHistory=ComicRackImport.ImportDatabase(countXml,"","").Books.Single();
     Check(importedHistory.OpenedCount==12&&importedHistory.ReadingPercentage==50,"Original open count and progress migrate");
     var historyRule=new ComicRule{Field="OpenedCount",LegacyModifier="Greater",Value="10"};
