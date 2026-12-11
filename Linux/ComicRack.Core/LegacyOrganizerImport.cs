@@ -24,7 +24,8 @@ public static class LegacyOrganizerImport
     };
     private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
-    private static string Translate(string text)
+    private static readonly HashSet<string> ShadowFields=new(StringComparer.Ordinal){"Series","Number","Count","Year","Volume","Title","Format"};
+    private static string Translate(string text,IReadOnlyDictionary<string,string> emptyDefaults)
     {
         string remaining=Token.Replace(text,"");
         if(remaining.IndexOfAny(new[]{'{','}','<','>'})>=0)
@@ -49,13 +50,20 @@ public static class LegacyOrganizerImport
                 }else if(condition=="?")throw new NotSupportedException("Equality condition needs a value.");
                 return "{"+condition+field+comparison+"|"+prefix+"|"+suffix+"}";
             }
+            string defaultKey=ShadowFields.Contains(field)?"Shadow"+field:field;
+            string fallback="";
+            if(emptyDefaults.TryGetValue(defaultKey,out var defaultValue)||emptyDefaults.TryGetValue(field,out defaultValue)){
+                if(defaultValue.IndexOfAny(new[]{'{','}','|','/','\\'})>=0)
+                    throw new NotSupportedException("Unsupported characters in empty-field default: "+defaultKey);
+                if(defaultValue.Length>0)fallback="|"+defaultValue;
+            }
             if(args.Length>0){
                 if(!int.TryParse(args,out int pad)||pad<1||pad>8||
                     field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
                     throw new NotSupportedException("Unsupported naming token arguments: "+name+args);
                 field+=":"+new string('0',pad);
             }
-            return "{"+field+"|"+prefix+"|"+suffix+"}";
+            return "{"+field+"|"+prefix+"|"+suffix+fallback+"}";
         });
     }
     public static IReadOnlyList<LegacyOrganizerTemplate> Import(string path)
@@ -87,8 +95,14 @@ public static class LegacyOrganizerImport
                 string fileName=Flag("UseFileName",true)?(node.Element("FileTemplate")?.Value??"").Trim():"{FileName}";
                 if(fileName.Length==0||fileName.Contains('/')||fileName.Contains('\\'))
                     throw new NotSupportedException("Missing or invalid filename template.");
-                string translatedFile=fileName=="{FileName}"&&!Flag("UseFileName",true)?fileName:Translate(fileName);
-                string template=(folder.Length==0?"":Translate(folder)+"/")+translatedFile;
+                var defaults=new Dictionary<string,string>(StringComparer.Ordinal);
+                foreach(var item in node.Element("EmptyData")?.Elements("Item")??Enumerable.Empty<XElement>()){
+                    string key=(string?)item.Attribute("Name")??throw new InvalidDataException("Missing default field name.");
+                    string value=(string?)item.Attribute("Value")??throw new InvalidDataException("Missing default value.");
+                    if(!defaults.TryAdd(key,value))throw new InvalidDataException("Duplicate default field: "+key);
+                }
+                string translatedFile=fileName=="{FileName}"&&!Flag("UseFileName",true)?fileName:Translate(fileName,defaults);
+                string template=(folder.Length==0?"":Translate(folder,defaults)+"/")+translatedFile;
                 // Validate using the native path engine; no destination is chosen and no files are touched.
                 _=LibraryOrganizer.BuildRelativePath(new LibraryBook{Path="/fixture/import.cbz"},template);
                 result.Add(new(name,template,null));

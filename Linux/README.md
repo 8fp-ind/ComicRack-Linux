@@ -214,3 +214,8 @@ Tools > Import Organizer naming profile accepts exported .lop/XML Profile/Profil
 ### Optional legacy naming tokens
 
 The native naming engine now accepts optional affixes (for example {Title| - |}) and literal case-sensitive equality/inequality and missing-field conditions. Original simple tokens translate to optional native tokens so absent fields do not emit affixes or Unknown field labels inside a filename. An entirely empty path component still uses Unknown for safety. Advanced regex conditions, complex arguments, user substitutions, per-profile empty defaults and filter/move options remain unsupported. Existing already-imported native templates are not automatically rewritten; reimport to use the new syntax. New regression tests require CI verification.
+
+
+### Imported empty metadata defaults
+
+Original EmptyData entries for supported metadata naming tokens now convert to an optional fallback value. A missing field emits its fallback instead of normal prefix/suffix text. Native path sanitization still applies, including trimming surrounding whitespace, so exact legacy spacing and illegal-character substitutions are not promised. Unsupported separators in defaults are rejected. Conditional tokens still evaluate the actual metadata, not the fallback. Advanced regex conditions, arbitrary field transformations and original exclusion filters are not implemented. New tests require CI verification.

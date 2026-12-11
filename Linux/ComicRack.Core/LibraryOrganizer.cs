@@ -33,7 +33,7 @@ public static class LibraryOrganizer
 
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
-    private static readonly Regex Placeholder=new(@"\{([?!]?)([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*))?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    private static readonly Regex Placeholder=new(@"\{([?!]?)([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*)(?:\|([^{}|/\\]*))?)?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static string BuildRelativePath(LibraryBook book,string template)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
@@ -50,7 +50,7 @@ public static class LibraryOrganizer
                 string condition=m.Groups[1].Value,key=m.Groups[2].Value;
                 bool optional=m.Groups[6].Success;
                 if((condition.Length>0&&!optional)||(m.Groups[5].Success&&condition.Length==0)||
-                    (condition=="?"&&!m.Groups[5].Success))
+                    (condition=="?"&&!m.Groups[5].Success)||(condition.Length>0&&m.Groups[8].Success))
                     throw new ArgumentException("Invalid optional or conditional template token.");
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
@@ -74,7 +74,7 @@ public static class LibraryOrganizer
                         if(condition=="!"&&m.Groups[5].Success)match=!match;
                         return match?m.Groups[6].Value+m.Groups[7].Value:"";
                     }
-                    return missing?"":m.Groups[6].Value+Component(value,"")+m.Groups[7].Value;
+                    return missing?(m.Groups[8].Success?Component(m.Groups[8].Value,""):""):m.Groups[6].Value+Component(value,"")+m.Groups[7].Value;
                 }
                 return Component(value,"Unknown "+key.ToLowerInvariant());
             });

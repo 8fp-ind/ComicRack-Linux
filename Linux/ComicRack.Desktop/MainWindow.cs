@@ -853,7 +853,7 @@ public sealed class MainWindow : Window
         choice.SelectionChanged+=(_,_)=>Update();Update();
         var dialog=new Window{Title="Import original Organizer naming pattern",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal equality and missing-field conditions are supported; advanced conditions and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal equality, missing-field conditions and simple empty-field defaults are supported; advanced conditions and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(choice);panel.Children.Add(explanation);panel.Children.Add(accept);
         accept.Click+=(_,_)=>dialog.Close(true);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this)||choice.SelectedItem is not LegacyOrganizerTemplate {Template:not null} selectedProfile)return;
@@ -877,7 +877,7 @@ public sealed class MainWindow : Window
         var next=new Button{Content="Preview destinations"};
         var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=390,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
-        form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; imported patterns may also contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
+        form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
         form.Children.Add(template);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;

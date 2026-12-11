@@ -262,6 +262,14 @@ try
     Check(organizerConditional.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerConditionalBook,organizerConditional.Template)==Path.Combine("Batman","Batman [Annual] [No year].cbr"),"Imported optional and literal conditional affixes");
     organizerConditionalBook.Title="Return";organizerConditionalBook.Format="Series";organizerConditionalBook.Year="2020";
     Check(LibraryOrganizer.BuildRelativePath(organizerConditionalBook,organizerConditional.Template!)==Path.Combine("Batman","Batman - Return.cbr"),"Optional affix and conditional exclusion");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Defaults"><FolderTemplate>{&lt;publisher&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ - &lt;title&gt;}{ #&lt;number3&gt;}</FileTemplate><EmptyData><Item Name="Publisher" Value="Independent"/><Item Name="ShadowTitle" Value=" (Untitled)"/><Item Name="ShadowNumber" Value=" Special"/></EmptyData></Profile>
+        """);
+    var organizerDefaultsProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var organizerDefaultsBook=new LibraryBook{Path=first,Series="Batman",Publisher="",Title="",Number=""};
+    Check(organizerDefaultsProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerDefaultsBook,organizerDefaultsProfile.Template)==Path.Combine("Independent","Batman(Untitled)Special.cbr"),"Imported empty defaults replace absent values without normal affixes");
+    organizerDefaultsBook.Publisher="DC";organizerDefaultsBook.Title="Return";organizerDefaultsBook.Number="7";
+    Check(LibraryOrganizer.BuildRelativePath(organizerDefaultsBook,organizerDefaultsProfile.Template!)==Path.Combine("DC","Batman - Return #007.cbr"),"Present values retain normal affixes and padding");
     File.WriteAllText(legacyOrganizerPath,"<!DOCTYPE Profile [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><Profile Name='unsafe'><FileTemplate>&x;</FileTemplate></Profile>");
     bool legacyOrganizerXmlBlocked=false;
     try{LegacyOrganizerImport.Import(legacyOrganizerPath);}catch(System.Xml.XmlException){legacyOrganizerXmlBlocked=true;}
