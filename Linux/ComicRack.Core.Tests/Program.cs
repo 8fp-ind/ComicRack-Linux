@@ -1638,6 +1638,16 @@ try
     var historyRule=new ComicRule{Field="OpenedCount",LegacyModifier="Greater",Value="10"};
     historyRule.Validate();Check(historyRule.Matches(importedHistory),"Data Manager uses actual open count");
     
+    var localeBook=new LibraryBook{Path="/fixture/locale.cbz",Series="Locale"};
+    localeBook.ApplyFields(new Dictionary<string,string?>{{"Month","3"},{"AddedTime","2024-03-01T00:30:00+09:00"}},false);
+    var frenchFormat=new OrganizerFormatting("",false,new(),new()){CultureName="fr-FR"};
+    Check(LibraryOrganizer.BuildRelativePath(localeBook,"{MonthName}/{DateFormat(AddedTime,yyyy-MM-dd)}",frenchFormat)==Path.Combine("mars","2024-03-01.cbz"),"Organizer locale and stored date offset are honored");
+    var offsetPatch=MetadataFields.Validate(new Dictionary<string,string?>{{"AddedTime","2024-03-01T00:30:00+09:00"}});
+    Check(offsetPatch["AddedTime"]!.StartsWith("2024-03-01T00:30:00")&&offsetPatch["AddedTime"]!.EndsWith("+09:00"),"Metadata normalization preserves explicit time zone offset");
+    string localePath=Path.Combine(directory,"organizer-locale.json");
+    new LocalLibrary{OrganizerFormatting=frenchFormat}.Save(localePath);
+    Check(LibraryRecovery.ReadValidated(localePath).OrganizerFormatting!.CultureName=="fr-FR","Organizer culture persists as a name");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
