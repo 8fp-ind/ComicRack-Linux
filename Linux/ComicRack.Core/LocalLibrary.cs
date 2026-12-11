@@ -189,7 +189,7 @@ public sealed class LocalLibrary
             else if(!book.Metadata.ContainsKey("AddedTime")&&!book.LocalOverrides.ContainsKey("AddedTime")&&book.OriginalXml==null)
             {
                 // Only newly admitted native books receive a timestamp. Never invent a date on a rescan or import.
-                book.ApplyFields(new Dictionary<string,string?>{{"AddedTime",addedTime}},local:true);
+                book.ApplyFields(new Dictionary<string,string?>{{"AddedTime",addedTime}},local:false);
             }
             index[book.Path] = book;
         }
