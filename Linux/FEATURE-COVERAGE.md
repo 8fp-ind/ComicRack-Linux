@@ -1,5 +1,7 @@
 # Native feature coverage — Group 3
 
+**Scope decision (December 11, 2026): Group 3 is complete for the owner's revised working-native-1.0 target.** Historical parity limitations below remain documented but are deferred, not release gates. The latest feature revision passed all four automated jobs in run 48806865628. Follow [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for the current release gates. No stable 1.0 has been published.
+
 This is a concrete feature handoff, not a claim that ComicRack Linux is a finished 1.0 or an exact clone of the Windows application. Code is on the linux-port branch. Verify the exact candidate revision and do not treat an earlier successful build as proof that later commits passed.
 
 | Area | Native workflow | Evidence and limitations |
@@ -72,3 +74,7 @@ The TAR/Organizer run 48801410047 and 7z writer run 48804209025 passed all four 
 ## Group 3 continuation — original reading history in plugin APIs and localized naming
 
 The previous integrated workspace/archive/collection build passed all four jobs (48805055350). Native books now store imported OpenCount and furthest-page history separately from resume position; successful reader sessions increment the count. When historical counts were not present, the existing zero/one open inference remains a fallback, not a recovered count. Browser progress, smart lists, Data Manager and Organizer use furthest-page progress. Python and managed script snapshots expose CurrentPage, LastPageRead, OpenedCount, BookmarkCount and linkage information; the host rejects returned changes to protected reading state. Python personal rating and price are numeric without spuriously writing missing values. Native Organizer profiles can select a date/month locale, and explicit timestamp offsets survive metadata normalization. Core and worker fixtures are committed; latest verification 48806865628, earlier plugin-specific verification 48806405915. Exact legacy locale rules, arbitrary Python Calc, original WinForms/GDI plugin APIs and workspace behavior remain incomplete. Do not declare Group 3 complete.
+
+## Scope freeze and handoff
+
+Run 48806865628 passed core, desktop and both Mint userspace jobs, including reading-history adapters and localized Organizer naming. Essential feature implementation is complete under the revised 1.0 scope. Further feature additions are frozen; fix only defects that block the required native workflows or compromise reliability. Full Windows parity is post-1.0 work.
