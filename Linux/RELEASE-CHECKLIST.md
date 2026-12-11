@@ -1,49 +1,59 @@
 # ComicRack Linux — 1.0 release checklist
 
-## Release decision
+## Release decision and scope freeze
 
-A development preview is not a stable release. Do not publish a 1.0 tag until the release gates are satisfied on a single revision. The build record in NOTICE/BUILD-INFO.txt identifies the source and workflow. This checklist does not establish legal permission.
+The project owner's December 11, 2026 direction is to release a working native Linux 1.0 before pursuing exhaustive Windows compatibility. Essential features are implemented. Freeze new features; make only release-blocking bug fixes, reliability improvements, documentation and packaging changes. Do not publish a stable 1.0 tag before the remaining release gates pass. The build record in NOTICE/BUILD-INFO.txt identifies the exact source revision. This checklist does not establish legal permission.
 
-## Three final development groups
+## Group 3 — Essential feature implementation: complete
 
-### Group 3 — Feature completion
+The required native workflows are implemented and the latest feature revision, 3610987502e35aa0ef1956e80282114babce10b8, passed core, desktop and both Mint userspace jobs in [run 48806865628](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48806865628).
 
-The native implementation now covers all six functional areas. See [FEATURE-COVERAGE.md](FEATURE-COVERAGE.md) for the concrete acceptance matrix and remaining legacy exceptions. Do not interpret native feature coverage as full original compatibility. Validation of the latest revision is still required.
+- Library: scan/rescan, search, filters, cover/stack browsing, editable metadata, batch operations, reading and smart lists, database import, backup and restore.
+- Reader: CBZ/ZIP, CBR/RAR, CB7/7z, CBT/TAR and supported PDF; navigation, zoom, single/double pages, bookmarks and persistent reading progress.
+- Metadata: manual and batch edits, Comic Vine lookup/review, local overrides, and embedded writes with backups in supported ZIP/TAR/7z files.
+- Organizer and Data Manager: native templates/profiles, preview, verified file operations, rules, undo and cancellation.
+- Desktop and plugins: native Avalonia interface, saved workspaces, portable Python/C# support and documented compatibility limits.
+- Packaging: installable x64 DEB and AppImage.
 
-- Organizer: named profiles, conditional/regex naming, counters, date and month formats, automatic issue padding, series bounds, required fields, issue/series value selection, in-place filename patterns, verified copy/relink/move/finalize, undo and CSV preview. Exact legacy transformation semantics, original folder exclusion mapping and exact localized legacy behavior remain partial; native date/month locale selection and offset preservation are implemented pending latest verification. Native source exclusions, nested selected-value folders and explicitly remembered choices are implemented; exact imported preferences remain partial.
-- Data Manager: ordered nested profile imports, graphical hierarchy editor, safe calculation functions, collection and date metadata, original supported preferences, batch previews, error reporting and undo. Actual imported open count and furthest reading position are supported in Data Manager and script snapshots pending latest verification. Arbitrary Python Calc and several original host-only metadata fields remain unsupported.
-- Desktop: configurable columns and saved workspaces, facets, natural sorting, list/cover/stack browsers, reader and metadata tools. Native left/right/hidden pane placement and width, plus supported original DisplayWorkspace columns/sort/pane visibility import are implemented; exact Windows docking, display settings and remaining view configuration are partial and latest CI is required.
-- Archives: native reading, ZIP, ordinary uncompressed TAR and 7z edits with backups, verified conversion to CBZ with optional supported local metadata, including PDF rendering. The original SevenZipEngine metadata update format switch supports CBZ/CB7/CBT, now covered by native writers; run 48804209025 passed all four jobs. RAR/PDF embedded writes are outside that original format switch; use library-only edits or editable CBZ copies. Special TAR/7z features remain limited.
-- Plugins: all 17 native hook adapters, portable Python/C# and a limited managed binary bridge; representative scripts and GUI adapters tested. Reading history and collection-status adapters are expanded; full Windows Forms/GDI, original host ABI and binary parity remain explicit gaps.
-- Comic Vine: multi-run publisher-aware matching, exact-volume verification, credits, review, cancellation, retry and local key handling. Live API validation is a Group 2 requirement. Deferred variant covers and scan whitening remain outside scope.
+Feature completeness here means the native workflows above exist, not that every original Windows feature is reproduced. All remaining historical parity requests are explicitly deferred.
 
-### Group 2 — Testing, reliability and optimization
+## Group 2 — Release-blocking testing and reliability: in progress
 
-- Complete reproducible automated core/desktop/Mint/package verification on the same revision.
-- Validate upgrade, uninstall, backup/restore, metadata changes, archive integrity and organizer recovery.
-- Run synthetic scale tests and representative actual library and live metadata tests; distinguish simulated results from real-world results.
+- [x] Core, graphical desktop, archive and plugin regression suites; latest feature revision passed.
+- [x] Mint 21.3 and 22.3 userspace install, launch, reinstall and uninstall tests; package checksum and data preservation checks passed.
+- [x] Synthetic 50,000-record library and preflight tests.
+- [ ] On a real Linux Mint desktop, install the latest candidate DEB and complete the short acceptance procedure below.
+- [ ] Validate Comic Vine with the user's own valid key and a small batch. Automated HTTP fixtures are not a live service test.
+- [ ] Confirm a representative real ComicRack database import and rescan using a backup. Investigate any data loss, corruption, crashes or unusable core workflow; fix and retest only release blockers. The large-scale synthetic test already covers 50,000 records; do not require a full real-library stress test merely to add features.
 
-### Group 1 — Final release
+## Group 1 — Final packaging and release: pending
 
-- Resolve distribution permissions and corresponding-source/notice requirements.
-- Finish physical desktop validation, real-world library migration and supported plugin verification.
-- Verify DEB/AppImage checksums and source provenance, finalize user instructions and release notes, and tag only the verified release revision.
+- [ ] Verify source/dependency redistribution rights and corresponding-source notices before public stable distribution.
+- [ ] Assign stable 1.0 version and build one release revision; rerun required automated tests, verify DEB/AppImage checksums and source provenance.
+- [ ] Confirm the final package installs and starts on the real Mint system; publish release notes with limitations and tag only the verified revision.
 
-## Required verification
+## Short real-desktop acceptance procedure
 
-- Core tests, desktop GUI smoke tests, Debian package, AppImage and both Mint userspace jobs must pass on the release revision.
-- On a physical Linux Mint desktop, install the DEB; launch from the menu and by opening a comic; verify single/double-page reading, resize, bookmarks and saved reading position.
-- Make a separate backup of an actual library and original comics. Import a representative ComicRack database into the native application. Verify paths, IDs, reading lists, metadata and reading state; test 10,000–50,000 real records and a rescan.
-- Test Data Manager previews, undo and profile import on copies. Verify Organizer copy, relink, recoverable move and finalization on disposable copies, not unique originals.
-- In Tools > Test Comic Vine connection, use a valid personal API key. Confirm a successful connection, then match two distinct runs and review/apply metadata to the library only. Test cancellation and reopening. Never include the key in a bug report or CI log.
-- Verify upgrade and uninstall preserve user data; test restore from backup. The container tests exercise reinstall and removal preservation, not a migration from every historic release.
-- Verify representative original plugins and document unsupported Windows Forms/GDI/host features; do not claim full compatibility until established.
-- Verify all source and dependency redistribution permissions, notices and corresponding-source obligations before public stable distribution.
+Use copies of comics and a separate database backup. Do not test destructive operations on unique originals.
+
+1. Install the DEB and launch from the Mint menu. Open a comic from the file manager.
+2. Add a small representative folder; scan, rescan, search, open CBZ/CBR, read a page, change layout/zoom, add a bookmark, close/reopen and confirm progress.
+3. Import a copy of an existing ComicRack database; check representative metadata, reading lists, mapped paths and reading state. Confirm backup and restore.
+4. Batch edit a few books, preview Data Manager rules and undo; write embedded metadata to disposable supported archives; verify pages still read. Preview Organizer, copy/relink disposable files and verify recovery.
+5. Test Comic Vine using a personal key, review matches for two runs, apply locally, restart and verify saved settings and metadata. Do not share the key.
+6. Report any failure, operating system/desktop version and exact source/package version. No personal comic filenames, contents or credentials in public reports.
+
+## Post-1.0 backlog — not release gates
+
+- Full Windows Forms/GDI, original plugin binary ABI and unrestricted host API parity.
+- Arbitrary executable Python Calc within Data Manager profiles; existing bounded calculations and explicitly invoked scripts remain available.
+- Exact legacy workspace/docking/display configuration, all historic matchers and original Organizer settings/locale/path semantics.
+- Less common archive features, additional export formats, RAR/PDF embedded editing (not original embedded-write formats).
+- Optional League of Comic Geeks variant cover provider and scan whitening/brightness enhancement.
+- Additional polish, expanded plugin catalog and performance improvements beyond the tested release requirements.
+
+See [FEATURE-COVERAGE.md](FEATURE-COVERAGE.md) for implementation history. Earlier entries describe the former full-parity scope and are not additional release gates.
 
 ## License provenance
 
 The repository root LICENSE.txt contains GPL version 2. ComicRack/Output/License.txt contains a separate freeware notice limiting distribution form. The upstream README describes decompiled code. The native core directly compiles upstream ComicNameInfo.cs, YesNo.cs and MangaYesNo.cs. These facts do not establish that the original copyright owner authorized all redistribution. Preserve both notices; obtain qualified review or explicit rights-holder permission before stable public release. No statement here resolves the conflict.
-
-## Test report
-
-Record date, exact source commit, operating system and desktop version, package checksum, each test result, and remaining defects. Do not include API keys, personal comic filenames or library contents in public reports.
