@@ -16,10 +16,35 @@ public sealed class ComicRule
     public bool MissingNumericAsMinusOne {get;set;}
     public bool MissingNumericAsZero {get;set;}
     public bool LegacyDateSemantics {get;set;}
+    public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
     public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
+    private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
+    internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+    private static string? ReferenceField(string value)
+    {
+        if(value.Length>2&&value[0]=='{'&&value[^1]=='}'&&value[1..^1].All(char.IsAsciiLetter))return value[1..^1];
+        return null;
+    }
+    private bool ValidateReference(string value,bool numeric)
+    {
+        if(!UseFieldReferences||!ContainsReferenceExpression(value))return false;
+        string? field=ReferenceField(value);
+        if(field==null||!MetadataFields.All.Contains(field)||field==CustomMetadata.Field||DateField(field)||
+           (numeric&&!NumericReferenceFields.Contains(field)))
+            throw new NotSupportedException("Unsupported field reference: "+value);
+        return true;
+    }
+    private string Expected(string value,LibraryBook book,bool numeric)
+    {
+        if(!UseFieldReferences||ReferenceField(value) is not string field)return value;
+        string actual=book.Field(field)??"";
+        if(numeric&&(MissingNumericAsMinusOne||MissingNumericAsZero)&&!Numeric(actual,out _))
+            return field=="Rating"?"0":"-1";
+        return actual;
+    }
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
     private static bool RelativeDateOperator(string op)=>op is "Date in last days" or "Date older than days" or "Legacy date since days";
@@ -55,6 +80,14 @@ public sealed class ComicRule
         if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);if(CustomValueName!=null&&Field!=CustomMetadata.Field)throw new ArgumentException("Invalid legacy custom condition.");return;}
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
+        bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
+        if(UseFieldReferences)
+        {
+            if(Operator is not ("Equals" or "Contains" or "Starts with" or "Ends with" or "Numeric equals" or "Greater than" or "Less than" or "Between"))
+                throw new NotSupportedException("Field references are supported only in simple text and numeric comparisons.");
+            _=ValidateReference(Value,numeric);
+            if(Operator=="Between")_=ValidateReference(Value2,true);
+        }
         if(IsDateOperator(Operator))
         {
             if(!DateField(Field))throw new ArgumentException("Date rules require AddedTime, ReleasedTime, OpenedTime or Published.");
@@ -68,8 +101,13 @@ public sealed class ComicRule
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
         if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
         {
-            if(!Numeric(Value,out var min)) throw new ArgumentException("Numeric rule requires a number.");
-            if(Operator=="Between" && (!Numeric(Value2,out var max)||max<min)) throw new ArgumentException("Enter a valid numeric range.");
+            bool firstRef=ValidateReference(Value,true);
+            decimal min=0,max=0;
+            if(!firstRef&&!Numeric(Value,out min)) throw new ArgumentException("Numeric rule requires a number or supported field reference.");
+            if(Operator=="Between"){
+                bool secondRef=ValidateReference(Value2,true);
+                if((!secondRef&&!Numeric(Value2,out max))||(!firstRef&&!secondRef&&max<min))throw new ArgumentException("Enter a valid numeric range.");
+            }
         }
     }
     public bool Matches(LibraryBook b)=>Matches(b,DateOnly.FromDateTime(DateTime.Today));
@@ -113,21 +151,23 @@ public sealed class ComicRule
         }
         if(MissingNumericAsZero&&!Numeric(actual,out _))actual="0";
         else if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
+        bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
+        string expected=Expected(Value,b,numeric),expected2=Expected(Value2,b,numeric);
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
         bool match = Operator switch {
-            "Equals" => actual.Equals(Value, comparison),
-            "Contains" => actual.Contains(Value, comparison),
-            "Starts with" => actual.StartsWith(Value, comparison),
-            "Ends with" => actual.EndsWith(Value, comparison),
+            "Equals" => actual.Equals(expected, comparison),
+            "Contains" => actual.Contains(expected, comparison),
+            "Starts with" => actual.StartsWith(expected, comparison),
+            "Ends with" => actual.EndsWith(expected, comparison),
             "Contains any" => tokens.Any(x=>actual.Contains(x,comparison)),
             "Contains all" => tokens.All(x=>actual.Contains(x,comparison)),
             "List contains" => actual.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries).Any(x=>x.Equals(Value.Trim(),comparison)),
             "Regex" => Regex.IsMatch(actual,Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100)),
-            "Numeric equals" => Numeric(actual,out var equal) && Numeric(Value,out var target) && equal==target,
-            "Greater than" => Numeric(actual,out var a) && Numeric(Value,out var x) && a>x,
-            "Less than" => Numeric(actual,out var b1) && Numeric(Value,out var y) && b1<y,
-            "Between" => Numeric(actual,out var c) && Numeric(Value,out var lo) && Numeric(Value2,out var hi) && c>=lo && c<=hi,
+            "Numeric equals" => Numeric(actual,out var equal) && Numeric(expected,out var target) && equal==target,
+            "Greater than" => Numeric(actual,out var a) && Numeric(expected,out var x) && a>x,
+            "Less than" => Numeric(actual,out var b1) && Numeric(expected,out var y) && b1<y,
+            "Between" => Numeric(actual,out var c) && Numeric(expected,out var lo) && Numeric(expected2,out var hi) && c>=lo && c<=hi,
             "Is empty" => string.IsNullOrWhiteSpace(actual),
             _ => throw new NotSupportedException("Unknown rule operator: " + Operator)
         };
