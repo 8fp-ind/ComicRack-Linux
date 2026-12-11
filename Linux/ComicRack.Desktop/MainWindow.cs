@@ -1063,13 +1063,14 @@ public sealed class MainWindow : Window
         var number=new CheckBox{Content="Number filename collisions",IsChecked=library.OrganizerNumberCollisions};
         var inPlace=new CheckBox{Content="Rename in each comic's current folder",IsChecked=library.OrganizerInPlace};
         var preserveFilter=new CheckBox{Content="Keep selected profile's imported filter and formatting",IsChecked=true};
+        var culture=new TextBox{Watermark="Optional date/month locale, e.g. fr-FR (blank = invariant)"};
         var note=new TextBlock{TextWrapping=TextWrapping.Wrap};
         var saveProfile=new Button{Content="Add / update named profile"};
         var delete=new Button{Content="Remove selected profile"};
         var done=new Button{Content="Save profiles"};
         void Load(){
             if(choice.SelectedItem is not OrganizerProfile p)return;
-            name.Text=p.Name;pattern.Text=p.Template;number.IsChecked=p.NumberCollisions;inPlace.IsChecked=p.InPlace;
+            name.Text=p.Name;pattern.Text=p.Template;number.IsChecked=p.NumberCollisions;inPlace.IsChecked=p.InPlace;culture.Text=p.Formatting?.CultureName??"";
             note.Text=p.Filter?.ToString()??"No imported exclusion rules.";
         }
         void RefreshProfiles(string? selected){
@@ -1080,7 +1081,10 @@ public sealed class MainWindow : Window
         saveProfile.Click+=(_,_)=>{
             try{
                 var filter=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Filter:null;
-                var p=new OrganizerProfile((name.Text??"").Trim(),pattern.Text??"",number.IsChecked==true,filter){Formatting=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Formatting:null,InPlace=inPlace.IsChecked==true};
+                var formatting=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Formatting:null;
+                string cultureName=(culture.Text??"").Trim();
+                if(formatting!=null||cultureName.Length>0)formatting=(formatting??new OrganizerFormatting("",false,new(),new())) with{CultureName=cultureName};
+                var p=new OrganizerProfile((name.Text??"").Trim(),pattern.Text??"",number.IsChecked==true,filter){Formatting=formatting,InPlace=inPlace.IsChecked==true};
                 working=OrganizerProfile.Upsert(working,p);RefreshProfiles(p.Name);note.Text="Profile staged. Save profiles to keep it.";
             }catch(Exception ex){note.Text=ex.Message;}
         };
@@ -1091,7 +1095,7 @@ public sealed class MainWindow : Window
         var dialog=new Window{Title="Organizer profiles",Width=760,Height=510,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
         form.Children.Add(new TextBlock{Text="Choose an existing profile or enter a new name. Changes affect naming only; no comic files are touched.",TextWrapping=TextWrapping.Wrap});
-        foreach(var control in new Control[]{choice,name,pattern,number,inPlace,preserveFilter,saveProfile,delete,note,done})form.Children.Add(control);
+        foreach(var control in new Control[]{choice,name,pattern,number,inPlace,preserveFilter,culture,saveProfile,delete,note,done})form.Children.Add(control);
         done.Click+=(_,_)=>dialog.Close(true);dialog.Content=new ScrollViewer{Content=form};
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();var previous=library.OrganizerProfiles;library.OrganizerProfiles=working;
