@@ -41,6 +41,9 @@ public sealed class LibraryBook
     public string Year { get; set; } = "";
     public int LastPage { get; set; }
     public int? FurthestPageRead { get; set; }
+    public int? OpenedCount {get;set;}
+    public bool HasRecordedOpen=>Read||LastPage>0||FurthestPageRead>0||OpenedCount>0||DateTimeOffset.TryParse(Field("OpenedTime"),System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AllowWhiteSpaces,out var date)&&date.Year>1;
+    public int ReadingPercentage=>Read?100:HasRecordedOpen&&int.TryParse(Field("PageCount"),out int pages)&&pages>0?(int)Math.Clamp(100L*((long)(FurthestPageRead??LastPage)+1)/pages,0,99):0;
     public List<int> Bookmarks { get; set; } = new();
     public bool RightToLeft { get; set; }
     public bool Read { get; set; }
@@ -189,6 +192,7 @@ public sealed class LocalLibrary
                 book.ImportedFileSize ??=old.ImportedFileSize;
                 book.LastPage = old.LastPage;
                 book.FurthestPageRead = old.FurthestPageRead;
+                book.OpenedCount=old.OpenedCount;
                 book.Bookmarks = old.Bookmarks.ToList();
                 book.RightToLeft = old.RightToLeft;
                 book.Read = old.Read;
