@@ -90,7 +90,8 @@ internal sealed class DataManagerWindow : Window
     }
     private void Load(DataRuleSet? rule)
     {
-        loadedProfile=rule?.Steps!=null?rule:null;
+        static bool LegacyCondition(ComicRule c)=>c.LegacyModifier!=null||c.Children?.Any(LegacyCondition)==true;
+        loadedProfile=rule!=null&&(rule.Steps!=null||rule.Conditions.Any(LegacyCondition)||rule.Actions.Any(a=>a.LegacyModifier!=null))?rule:null;
         name.Text=rule?.Name??"";matchAny.IsChecked=rule?.MatchAny==true;
         conditions.Children.Clear();actions.Children.Clear();conditionRows.Clear();actionRows.Clear();
         if(loadedProfile==null){
@@ -296,7 +297,18 @@ internal sealed class DataManagerWindow : Window
         if(books.Any(b=>b.Publisher!="Test Publisher"))throw new InvalidOperationException("Data Manager apply failed.");
         await Undo();
         if(books.Any(b=>b.Publisher!="Original"))throw new InvalidOperationException("Data Manager undo failed.");
-        Console.WriteLine("Data Manager preview, apply and undo succeeded.");
+        var hierarchySource=new DataRuleSet{Name="Parent",Steps=new(){new DataRuleSet{Name="Child",Actions=new(){new MetadataAction{Field="Publisher",Value="Original fixture"}}}}};
+        var hierarchy=new DataHierarchyWindow(hierarchySource);
+        Exception? failure=null;
+        hierarchy.Opened+=(_,_)=>Avalonia.Threading.Dispatcher.UIThread.Post(()=>{
+            try{hierarchy.Close(hierarchy.SmokeCheck());}
+            catch(Exception ex){failure=ex;hierarchy.Close(null);}
+        });
+        var edited=await hierarchy.ShowDialog<DataRuleSet?>(this);
+        if(failure!=null)throw failure;
+        if(edited==null||hierarchySource.Steps[0].Actions[0].Value!="Original fixture"||DataManager.Preview(books,edited).Single().Changes.Count!=2)
+            throw new InvalidOperationException("Graphical hierarchy edit or detached copy failed.");
+        Console.WriteLine("Data Manager preview, apply, undo and graphical hierarchy edit succeeded.");
     }
     private async Task ExportPreview()
     {

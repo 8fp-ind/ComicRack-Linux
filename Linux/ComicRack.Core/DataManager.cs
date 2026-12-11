@@ -80,10 +80,10 @@ public static class DataManager
             try
             {
                 var patch=new Dictionary<string,string?>();
-                string? Get(string field)=>patch.TryGetValue(field,out var val)?val:LegacyDataOperations.ReadField(book,field);
                 // A private working copy allows later rules to see earlier edits without modifying the live record.
                 var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read,LastPage=book.LastPage,Bookmarks=book.Bookmarks.ToList(),ScannedLength=book.ScannedLength,ImportedFileSize=book.ImportedFileSize};
                 working.ApplyFields(MetadataFields.All.ToDictionary(k=>k,k=>book.Field(k)),local:false);
+                string? Get(string field)=>patch.TryGetValue(field,out var val)?val:LegacyDataOperations.ReadField(working,field);
                 void Evaluate(DataRuleSet node){
                     token.ThrowIfCancellationRequested();
                     if(node.Conditions.Count>0&&!(node.MatchAny?node.Conditions.Any(c=>c.Matches(working)):node.Conditions.All(c=>c.Matches(working))))return;

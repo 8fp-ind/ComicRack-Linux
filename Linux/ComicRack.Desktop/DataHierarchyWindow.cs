@@ -37,6 +37,18 @@ internal sealed class DataHierarchyWindow : Window
         var scroll=new ScrollViewer{Content=detail};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);dock.Children.Add(grid);Content=dock;
         nodes.SelectionChanged+=(_,_)=>ShowNode();Reload(root);
     }
+    internal DataRuleSet SmokeCheck()
+    {
+        var original=root.Steps?.FirstOrDefault()??throw new InvalidOperationException("Expected a child rule.");
+        Reload(original);
+        if(nodes.SelectedItem is not Node selected||!ReferenceEquals(selected.Rule,original)||detail.Children.Count==0)
+            throw new InvalidOperationException("Hierarchy did not render child details.");
+        original.Actions.Single().Value="Edited fixture";
+        var sibling=new DataRuleSet{Name="Second",Actions=new(){new MetadataAction{Field="Title",Value="Second title"}}};
+        root.Steps!.Add(sibling);Reload(sibling);Move(-1);
+        if(root.Steps[0]!=sibling)throw new InvalidOperationException("Hierarchy reorder failed.");
+        root.Validate();return root;
+    }
     private void Add(Panel panel,string text,Func<Task> action){
         var button=new Button{Content=text,Margin=new Thickness(3)};panel.Children.Add(button);
         button.Click+=async(_,_)=>{try{await action();}catch(Exception ex){note.Text=ex.Message;}};

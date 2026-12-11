@@ -26,6 +26,9 @@ public class ScriptComicBook
     public string FileName=>Path.GetFileName(FilePath);
     public string FileDirectory=>Path.GetDirectoryName(FilePath)??"";
     public int OpenedCount=>HasBeenOpened?1:0;
+    public bool FileIsMissing=>FilePath.Length>0&&!File.Exists(FilePath);
+    public bool IsLinked=>FilePath.Length>0;
+    public string FileFormat=>Path.GetExtension(FilePath).TrimStart('.').ToUpperInvariant();
     public int FrontCoverPageIndex=>Math.Max(0,PreferredFrontCover);
     public string? GetCustomValue(string key)=>CustomMetadata.Get(data.Fields.GetValueOrDefault(CustomMetadata.Field),key);
     public void SetCustomValue(string key,string? value)=>data.Fields[CustomMetadata.Field]=CustomMetadata.Set(data.Fields.GetValueOrDefault(CustomMetadata.Field),key,value);

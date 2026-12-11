@@ -18,6 +18,9 @@ namespace cYo.Projects.ComicRack.Plugins.Automation
     {
         string ProductVersion {get;}
         IEnumerable<ComicBook> GetLibraryBooks();
+        IEnumerable<ComicBook> ReadDatabaseBooks(string file);
+        // Native portable extension: encoded page data instead of System.Drawing.Bitmap.
+        byte[] GetComicPageBytes(ComicBook cb,int page);
         ComicBook AddNewBook(bool showDialog);
         ComicBook? GetBook(string file);
         IDictionary<string,string> GetComicFields();
@@ -102,7 +105,21 @@ namespace cYo.Projects.ComicRack.Plugins
         public string ReadInternet(string url)=>PluginHostNetwork.Read(url);
         public string ProductVersion=>"0.1.0-linux-preview";
         public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList" or "NewBooks"?books.Concat(created):throw new NotSupportedException("Full library snapshot is available only for Library commands.");
-        public ComicBook? GetBook(string path)=>books.FirstOrDefault(b=>b.FilePath==path);
+        public ComicBook? GetBook(string path)=>books.Concat(created).FirstOrDefault(b=>b.FilePath==path);
+        public IEnumerable<ComicBook> ReadDatabaseBooks(string file){
+            // Detached read-only-to-host snapshots: edits never flow into the active library.
+            return ComicRackImport.ImportDatabase(file,"","").Books.Select(b=>new ComicBook(new ScriptBook(b.Id,b.Path,MetadataFields.All.ToDictionary(f=>f,f=>b.Field(f)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize))).ToArray();
+        }
+        public byte[] GetComicPageBytes(ComicBook cb,int page){
+            if(!books.Contains(cb)&&!created.Contains(cb))throw new InvalidOperationException("Page access requires a comic in the current plugin snapshot.");
+            if(string.IsNullOrWhiteSpace(cb.FilePath)||!File.Exists(cb.FilePath))throw new IOException("Comic file is unavailable.");
+            var pages=ComicArchive.ListPages(cb.FilePath);
+            if(page<0||page>=pages.Count)throw new ArgumentOutOfRangeException(nameof(page));
+            if(pages[page].Size>64L*1024*1024)throw new InvalidDataException("Page exceeds portable plugin limit.");
+            byte[] bytes=ComicArchive.ReadPage(cb.FilePath,pages[page]);
+            if(bytes.Length>64L*1024*1024)throw new InvalidDataException("Decoded page exceeds portable plugin limit.");
+            return bytes;
+        }
         public IDictionary<string,string> GetComicFields()=>MetadataFields.All.ToDictionary(f=>f,f=>f);
     }
     internal sealed class LegacyEnvironment(ComicBook[] books,string hook,List<ScriptBook> records,string commandPath,string[]? paths):IPluginEnvironment

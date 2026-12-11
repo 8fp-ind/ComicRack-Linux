@@ -50,6 +50,18 @@ internal static class Program
     {
         string directory=Directory.CreateTempSubdirectory("comicrack-csharp-test-").FullName;
         try{
+            string portableArchive=Path.Combine(directory,"portable.cbz");
+            using(var archive=ZipFile.Open(portableArchive,ZipArchiveMode.Create))
+            using(var stream=archive.CreateEntry("page.png").Open())stream.Write(new byte[]{1,2,3,4});
+            var snapshot=new ScriptBook(Guid.NewGuid(),portableArchive,new Dictionary<string,string?>{{"Series","Portable"}});
+            var portableBook=new cYo.Projects.ComicRack.Engine.ComicBook(snapshot);
+            var portableHost=new cYo.Projects.ComicRack.Plugins.LegacyApplication(new[]{portableBook},"Library",new(){snapshot});
+            if(portableBook.FileIsMissing||portableBook.FileFormat!="CBZ"||!portableHost.GetComicPageBytes(portableBook,0).SequenceEqual(new byte[]{1,2,3,4}))
+                throw new InvalidOperationException("Portable page API failed.");
+            string portableDatabase=Path.Combine(directory,"portable-db.xml");
+            File.WriteAllText(portableDatabase,"<ComicDatabase><Books><Book><Series>Detached</Series><Number>2</Number></Book></Books></ComicDatabase>");
+            var detached=portableHost.ReadDatabaseBooks(portableDatabase).Single();detached.Series="Changed";
+            if(portableHost.GetLibraryBooks().Single().Series!="Portable")throw new InvalidOperationException("Detached database reader modified host snapshot.");
             string script=Path.Combine(directory,"fixture.cs");
             File.WriteAllText(script,"using ComicRack.Linux.Desktop; public static class Fixture { public static void Update(ScriptComicBook[] books) { foreach(var book in books) { book.Publisher = \"CSharp Publisher\"; book.Year = 2024; } } }");
             var book=new LibraryBook{Series="Fixture",Publisher="Original",Year="2000"};
