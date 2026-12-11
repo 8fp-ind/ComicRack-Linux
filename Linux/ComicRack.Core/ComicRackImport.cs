@@ -78,6 +78,7 @@ public static class ComicRackImport
             foreach(var (native,legacy) in new[]{("AddedTime","Added"),("ReleasedTime","Released"),("OpenedTime","Opened")})
                 if(!book.Metadata.ContainsKey(native)&&e.Element(legacy)!=null)
                     book.Metadata[native]=Value(e,legacy);
+            if (bool.TryParse(Value(e,"Checked"),out bool isChecked)) book.Metadata["Checked"]=isChecked?"Yes":"No";
             // Explicit database metadata takes precedence over archive and filename values on rescan.
             book.ApplyFields(book.Metadata.ToDictionary(x=>x.Key,x=>x.Value),local:true);
             result.Books.Add(book);
@@ -143,7 +144,7 @@ public static class ComicRackImport
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
         "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookCollectionStatus","BookLocation","BookStore","ISBN"};
     private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","OpenedCount","Rating","BookPrice"};
-    private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete"};
+    private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete","Checked"};
     private static string LegacyDateValue(string value)
     {
         // Accept unambiguous ISO dates, including the original XML timestamp form.
