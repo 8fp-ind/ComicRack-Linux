@@ -26,7 +26,7 @@ public static class LibraryRecovery
         foreach(var book in library.Books){
             if(book==null||book.Id==Guid.Empty||!ids.Add(book.Id)||string.IsNullOrWhiteSpace(book.Path)||!paths.Add(book.Path))
                 throw new InvalidDataException("Missing or duplicate book ID/path.");
-            if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null||book.FurthestPageRead<0)
+            if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null||book.FurthestPageRead<0||book.OpenedCount<0)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
         if(library.BrowserColumns==null||library.BrowserColumns.Count==0||library.BrowserColumns.Distinct(StringComparer.Ordinal).Count()!=library.BrowserColumns.Count||library.BrowserColumns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c)))
