@@ -102,7 +102,7 @@ jobs:
           mkdir -p /tmp/comicrack-publish/NOTICE
           cp LICENSE.txt /tmp/comicrack-publish/NOTICE/Upstream-Source-LICENSE.txt
           cp ComicRack/Output/License.txt /tmp/comicrack-publish/NOTICE/Upstream-Application-License.txt
-          cp Linux/RELEASE-CHECKLIST.md /tmp/comicrack-publish/NOTICE/
+          cp Linux/RELEASE-CHECKLIST.md Linux/RELEASE-NOTES-1.0.md /tmp/comicrack-publish/NOTICE/
           printf 'Source commit: %s\nSource: https://github.com/%s/tree/%s\nBuild: https://github.com/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > /tmp/comicrack-publish/NOTICE/BUILD-INFO.txt
           cp -a /tmp/comicrack-publish/. /tmp/cr-package/opt/comicrack-linux/
           mkdir -p /tmp/cr-package/usr/share/doc/comicrack-linux-preview
@@ -134,7 +134,7 @@ jobs:
           mkdir -p /tmp/cr-artifacts
           dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_1.0.0~rc1_amd64.deb
           dpkg-deb --contents /tmp/cr-artifacts/comicrack-linux-preview_1.0.0~rc1_amd64.deb > /tmp/cr-package-contents.txt
-          for notice in BUILD-INFO.txt Upstream-Source-LICENSE.txt Upstream-Application-License.txt RELEASE-CHECKLIST.md; do
+          for notice in BUILD-INFO.txt Upstream-Source-LICENSE.txt Upstream-Application-License.txt RELEASE-CHECKLIST.md RELEASE-NOTES-1.0.md; do
             grep -F "./usr/share/doc/comicrack-linux-preview/$notice" /tmp/cr-package-contents.txt
             grep -F "./opt/comicrack-linux/NOTICE/$notice" /tmp/cr-package-contents.txt
           done
@@ -231,6 +231,7 @@ jobs:
               test -f /opt/comicrack-linux/NOTICE/Upstream-Source-LICENSE.txt
               test -f /opt/comicrack-linux/NOTICE/Upstream-Application-License.txt
               test -f /opt/comicrack-linux/NOTICE/RELEASE-CHECKLIST.md
+              test -f /opt/comicrack-linux/NOTICE/RELEASE-NOTES-1.0.md
               runuser -u cr-test -- mkdir -p /home/cr-test/.local/share/comicrack-linux
               runuser -u cr-test -- sh -c "printf preserved > /home/cr-test/.local/share/comicrack-linux/upgrade-marker"
               apt-get install -y --reinstall /packages/comicrack-linux-preview_1.0.0~rc1_amd64.deb
