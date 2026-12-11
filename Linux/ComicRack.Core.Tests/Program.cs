@@ -1568,6 +1568,15 @@ try
     try{LibraryOrganizer.BuildRelativePath(folderValueBook,"{ValueFolders(Genre,series)}");}catch(ArgumentException){folderFilenameRejected=true;}
     Check(folderFilenameRejected,"Nested folder token cannot be used as filename");
     
+    var rememberedFolders=OrganizerValuePreference.Remember(Array.Empty<OrganizerValuePreference>(),new Dictionary<OrganizerValueKey,string[]>{{folderValueGroups[0].Key,new[]{"Adventure"}}});
+    var rememberedSelection=OrganizerValuePreference.InitialSelections(folderValueGroups,rememberedFolders);
+    Check(rememberedSelection[folderValueGroups[0].Key].SequenceEqual(new[]{"Adventure"}),"Remember explicit Organizer value selections");
+    var changedFolderValues=new[]{new OrganizerValueGroup(folderValueGroups[0].Key,new[]{"Action","New genre"})};
+    Check(OrganizerValuePreference.InitialSelections(changedFolderValues,rememberedFolders).Single().Value.Length==0,"Removed selections are not silently replaced with new values");
+    string organizerChoicesJson=Path.Combine(directory,"organizer-choices.json");
+    new LocalLibrary{OrganizerValuePreferences=rememberedFolders}.Save(organizerChoicesJson);
+    Check(LibraryRecovery.ReadValidated(organizerChoicesJson).OrganizerValuePreferences.Single().Values.SequenceEqual(new[]{"Adventure"}),"Remembered Organizer values survive validated library reload");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
