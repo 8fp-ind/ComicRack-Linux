@@ -93,7 +93,7 @@ public static class PluginCatalog
         return commands;
     }
 }
-public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null);
+public sealed record ScriptBook(Guid Id,string Path,Dictionary<string,string?> Fields,bool Read=false,int LastPage=0,long? FileSize=null,Dictionary<string,string?>? Proposed=null,int? FurthestPageRead=null,int? OpenedCount=null,int BookmarkCount=0,bool? RecordedOpen=null);
 public sealed record ScriptInput(string ScriptPath,string Method,List<ScriptBook> Books,string Hook="Books",string ParameterA="",string ParameterB="",bool UserClosing=true,int ResultLimit=25,int ReaderWidth=0,int ReaderHeight=0,bool TwoPageDisplay=false,int OverlayWidth=160,int OverlayHeight=240,int OverlayFlags=0,string? DefinitionPath=null,string[]? LibraryPaths=null);
 public sealed record ScriptSearchLink(string Name,string Url);
 public sealed record PluginPanelRow(string Kind,string Label,string Value);
@@ -135,7 +135,7 @@ public static class ScriptPlans
         var targets=books.DistinctBy(b=>b.Id).ToArray();
         if((targets.Length==0&&command.Hook is not ("Startup" or "Shutdown" or "ConfigScript" or "NetSearch" or "ReaderResized" or "NewBooks"))||(command.Hook is "Editor" or "BookOpened")&&targets.Length!=1)throw new ArgumentException("Invalid script scope.");
         return new(command.Path,command.Method,targets.Select(b=>new ScriptBook(b.Id,b.Path,
-            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null)).ToList(),command.Hook,DefinitionPath:command.DefinitionPath);
+            MetadataFields.All.ToDictionary(k=>k,k=>b.Field(k)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,command.Hook=="ParseComicPath"?ProposedFields(b.Path):null,b.FurthestPageRead,b.OpenedCount,b.Bookmarks.Count,b.HasRecordedOpen)).ToList(),command.Hook,DefinitionPath:command.DefinitionPath);
     }
     private static Dictionary<string,string?> ProposedFields(string path)
     {
@@ -165,7 +165,7 @@ public static class ScriptPlans
         var paths=current.Select(b=>b.Path).ToHashSet(StringComparer.Ordinal);
         var books=new List<LibraryBook>();
         foreach(var row in added){
-            if(row.Id==Guid.Empty||!ids.Add(row.Id)||row.Path!="unlinked:"+row.Id||!paths.Add(row.Path)||row.Read||row.LastPage!=0||row.FileSize!=null||row.Fields==null||!row.Fields.Keys.ToHashSet().SetEquals(MetadataFields.All))throw new InvalidDataException("Invalid new fileless record.");
+            if(row.Id==Guid.Empty||!ids.Add(row.Id)||row.Path!="unlinked:"+row.Id||!paths.Add(row.Path)||row.Read||row.LastPage!=0||row.FileSize!=null||row.FurthestPageRead!=null||row.OpenedCount!=null||row.BookmarkCount!=0||row.RecordedOpen==true||row.Fields==null||!row.Fields.Keys.ToHashSet().SetEquals(MetadataFields.All))throw new InvalidDataException("Invalid new fileless record.");
             var book=new LibraryBook{Id=row.Id,Path=row.Path};
             book.ApplyFields(MetadataFields.Validate(row.Fields.Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value)),true);
             if(string.IsNullOrWhiteSpace(book.Series))throw new InvalidDataException("New record requires a series.");
@@ -195,7 +195,7 @@ public static class ScriptPlans
         foreach(var changed in output){
             if(!original.TryGetValue(changed.Id,out var before)||!current.TryGetValue(changed.Id,out var book)||changed.Path!=before.Path||book.Path!=before.Path)
                 throw new InvalidDataException("Script changed record identity or path.");
-            if(changed.Read!=before.Read||changed.LastPage!=before.LastPage||changed.FileSize!=before.FileSize||!changed.Fields.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(before.Fields.Keys))
+            if(changed.Read!=before.Read||changed.LastPage!=before.LastPage||changed.FileSize!=before.FileSize||changed.FurthestPageRead!=before.FurthestPageRead||changed.OpenedCount!=before.OpenedCount||changed.BookmarkCount!=before.BookmarkCount||changed.RecordedOpen!=before.RecordedOpen||!changed.Fields.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(before.Fields.Keys))
                 throw new InvalidDataException("Script altered unsupported reading state or metadata schema.");
             var updates=MetadataFields.Validate(changed.Fields.Where(x=>!before.Fields.TryGetValue(x.Key,out var old)||x.Value!=old).ToDictionary(x=>x.Key,x=>x.Value));
             var changes=new List<FieldChange>();
