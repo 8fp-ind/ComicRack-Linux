@@ -347,3 +347,7 @@ Convert to CBZ supports PDF rendering to PNG as well as supported ZIP/RAR/7z/TAR
 ### Group 3 handoff
 
 See FEATURE-COVERAGE.md for a consolidated native feature acceptance matrix, actual CI evidence and compatibility exceptions. The branch now includes code covering each native functional area. This is not an exact-parity or stable-release declaration, and recent changes still require full verification. Continue to use the last all-green DEB until the current revision passes.
+
+### Writable archive formats and workspace migration
+
+Embedded ComicInfo metadata and page metadata are supported for ZIP/CBZ (including mislabeled ZIP), ordinary uncompressed TAR/CBT, and 7z/CB7. The DEB now depends on p7zip-full and poppler-utils; AppImage users must install these system tools for 7z writes and PDF rendering. Writers retain original backups; the TAR and 7z writers verify untouched entry contents. RAR/PDF remain readable and convertible to editable CBZ copies. Use disposable test copies until real-world validation is complete. View > Library pane layout changes native docking and width; View > Import Windows workspace imports supported original DisplayWorkspace XML settings with an explicit limitations review. The full WinForms workspace format and plugin ABI are not reproduced.
