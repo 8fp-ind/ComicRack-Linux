@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
@@ -69,6 +70,20 @@ internal sealed class DataHierarchyWindow : Window
         var name=new TextBox{Text=rule.Name};name.TextChanged+=(_,_)=>rule.Name=name.Text??"";
         var any=new CheckBox{Content="Match any condition (OR)",IsChecked=rule.MatchAny};any.IsCheckedChanged+=(_,_)=>rule.MatchAny=any.IsChecked==true;
         detail.Children.Add(new TextBlock{Text="Rule set name"});detail.Children.Add(name);detail.Children.Add(any);
+        if(n.Parent==null){
+            var sort=new CheckBox{Content="Sort legacy list metadata",IsChecked=root.LegacyPreferences?.SortLists==true};
+            var ignore=new CheckBox{Content="Ignore case in legacy Replace",IsChecked=root.LegacyPreferences?.IgnoreCaseForReplace==true};
+            var stop=new CheckBox{Content="Stop preview after first error",IsChecked=root.LegacyPreferences?.StopAfterFirstError==true};
+            void Preferences()=>root.LegacyPreferences=new(sort.IsChecked==true,ignore.IsChecked==true,stop.IsChecked==true);
+            sort.IsCheckedChanged+=(_,_)=>Preferences();ignore.IsCheckedChanged+=(_,_)=>Preferences();stop.IsCheckedChanged+=(_,_)=>Preferences();
+            detail.Children.Add(sort);detail.Children.Add(ignore);detail.Children.Add(stop);
+            Add(detail,"Import original user.ini preferences",async()=>{
+                var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title="Choose original Data Manager user.ini",AllowMultiple=false,FileTypeFilter=new[]{new FilePickerFileType("INI settings"){Patterns=new[]{"*.ini"}}}});
+                if(files.Count==0)return;
+                string path=files[0].TryGetLocalPath()??throw new IOException("Choose a local file.");
+                root.LegacyPreferences=LegacyDataManagerImport.ImportPreferences(path);ShowNode();
+            });
+        }
         detail.Children.Add(new TextBlock{Text="Conditions",FontWeight=FontWeight.SemiBold});
         foreach(var condition in rule.Conditions.ToArray())ConditionRow(rule.Conditions,condition,detail,0);
         Add(detail,"Add condition",()=>{rule.Conditions.Add(new ComicRule());ShowNode();return Task.CompletedTask;});

@@ -1220,6 +1220,17 @@ try
         <collection version="2"><ruleset name="Collection date" rulesetmode="AND"><rule field="AddedTime" modifier="Range" value="2026-12-10||2026-12-10"/><rule field="Rating" modifier="GreaterEq" value="4"/><action field="BookLocation" modifier="SetValue" value="Favorites"/></ruleset></collection>
         """);
     Check(DataManager.Preview(new[]{collectionBook},LegacyDataManagerImport.Import(collectionRuleFile)).Single().Changes.Single().After=="Favorites","Legacy collection rating and inclusive date range");
+    string prefsPath=Path.Combine(directory,"legacy-dataman-user.ini");
+    File.WriteAllText(prefsPath,"SortLists = True\nCaseSensitive = True\nBreakAfterFirstError = False\n");
+    var importedPreferences=LegacyDataManagerImport.ImportPreferences(prefsPath);
+    var prefRule=new DataRuleSet{Name="Legacy settings",LegacyPreferences=importedPreferences,Actions=new(){new MetadataAction{Field="Writer",LegacyModifier="Replace",Value="z||A"},new MetadataAction{Field="Writer",LegacyModifier="Add",Value="C"}}};
+    var prefBook=new LibraryBook{Path=first};
+    prefBook.ApplyFields(new Dictionary<string,string?>{["Writer"]="Z, B"},true);
+    Check(DataManager.Preview(new[]{prefBook},prefRule).Single().Changes.Single().After=="A, B, C","Legacy settings import controls list sorting and replacement");
+    var stopRule=LegacyDataManagerImport.Import(stageSixFixture);
+    // Explicit arithmetic fixture, independent of the most recent stageSixFixture contents.
+    stopRule=new DataRuleSet{Name="Stop",LegacyPreferences=new(false,false,true),Actions=new(){new MetadataAction{Field="Number",LegacyModifier="Calc",Value="12 / {Volume}"}}};
+    Check(DataManager.Preview(new[]{stageSixZero,stageSixNonzero},stopRule).Count==1,"Legacy stop-on-error preference prevents processing subsequent records");
     var derivedLegacyBook=new LibraryBook{Path=first,Read=true};
     var derivedLegacyPlan=DataManager.Preview(new[]{derivedLegacyBook},LegacyDataManagerImport.Import(stageSixFixture)).Single();
     Check(derivedLegacyPlan.Error==null&&derivedLegacyPlan.Changes.Single().After==Path.GetFileName(first),"Legacy read and file conditions and field references");

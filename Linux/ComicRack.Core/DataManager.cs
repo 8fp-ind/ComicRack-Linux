@@ -20,11 +20,11 @@ public sealed class MetadataAction
         if(Operation is "Regex replace" or "Legacy regex replace")_=new Regex(Value,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
         if(Operation is "Set" or "Set if empty")MetadataFields.Validate(new Dictionary<string,string?>{{Field,Value}});
     }
-    internal string? Evaluate(string? previous,Func<string,string?> get)
+    internal string? Evaluate(string? previous,Func<string,string?> get,LegacyDataPreferences? preferences=null)
     {
         if(LegacyModifier!=null){
-            if(CustomValueName!=null)return CustomMetadata.Set(previous,CustomValueName,LegacyDataOperations.Apply(Field,LegacyModifier,Value,CustomMetadata.Get(previous,CustomValueName),get));
-            return LegacyDataOperations.Apply(Field,LegacyModifier,Value,previous,get);
+            if(CustomValueName!=null)return CustomMetadata.Set(previous,CustomValueName,LegacyDataOperations.Apply(Field,LegacyModifier,Value,CustomMetadata.Get(previous,CustomValueName),get,preferences));
+            return LegacyDataOperations.Apply(Field,LegacyModifier,Value,previous,get,preferences);
         }
         string old=previous??"";
         return Operation switch {
@@ -54,6 +54,7 @@ public sealed class DataRuleSet
     public List<MetadataAction> Actions { get; set; }=new();
     public List<DataRuleSet>? Steps {get;set;}
     public string? LegacySource {get;set;}
+    public LegacyDataPreferences? LegacyPreferences {get;set;}
     public override string ToString()=>Name;
     public void Validate(int depth=0)
     {
@@ -84,13 +85,14 @@ public static class DataManager
                 var working=new LibraryBook{Id=book.Id,Path=book.Path,Read=book.Read,LastPage=book.LastPage,Bookmarks=book.Bookmarks.ToList(),ScannedLength=book.ScannedLength,ImportedFileSize=book.ImportedFileSize};
                 working.ApplyFields(MetadataFields.All.ToDictionary(k=>k,k=>book.Field(k)),local:false);
                 string? Get(string field)=>patch.TryGetValue(field,out var val)?val:LegacyDataOperations.ReadField(working,field);
-                void Evaluate(DataRuleSet node){
+                void Evaluate(DataRuleSet node,LegacyDataPreferences? inherited=null){
+                    var preferences=node.LegacyPreferences??inherited;
                     token.ThrowIfCancellationRequested();
                     if(node.Conditions.Count>0&&!(node.MatchAny?node.Conditions.Any(c=>c.Matches(working)):node.Conditions.All(c=>c.Matches(working))))return;
-                    if(node.Steps!=null)foreach(var step in node.Steps)Evaluate(step);
+                    if(node.Steps!=null)foreach(var step in node.Steps)Evaluate(step,preferences);
                     foreach(var action in node.Actions){
                         token.ThrowIfCancellationRequested();
-                        var update=action.LegacyModifier is "RegExVarReplace" or "RegExVarAppend"?LegacyDataOperations.Capture(action.Field,action.LegacyModifier,action.Value,Get,action.CustomValueName):MetadataFields.Validate(new Dictionary<string,string?>{{action.Field,action.Evaluate(Get(action.Field),Get)}});
+                        var update=action.LegacyModifier is "RegExVarReplace" or "RegExVarAppend"?LegacyDataOperations.Capture(action.Field,action.LegacyModifier,action.Value,Get,action.CustomValueName,preferences):MetadataFields.Validate(new Dictionary<string,string?>{{action.Field,action.Evaluate(Get(action.Field),Get,preferences)}});
                         foreach(var pair in update)patch[pair.Key]=pair.Value;
                         working.ApplyFields(update,false);
                     }
@@ -103,7 +105,10 @@ public static class DataManager
             }
             catch(OperationCanceledException){throw;}
             catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or NotSupportedException or RegexMatchTimeoutException or ArithmeticException)
-            {output.Add(new(book.Id,book.Path,[],ex.Message));}
+            {
+                output.Add(new(book.Id,book.Path,[],ex.Message));
+                if(rule.LegacyPreferences?.StopAfterFirstError==true)break;
+            }
         }
         return output;
     }

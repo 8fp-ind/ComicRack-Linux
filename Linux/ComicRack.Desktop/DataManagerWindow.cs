@@ -91,7 +91,7 @@ internal sealed class DataManagerWindow : Window
     private void Load(DataRuleSet? rule)
     {
         static bool LegacyCondition(ComicRule c)=>c.LegacyModifier!=null||c.Children?.Any(LegacyCondition)==true;
-        loadedProfile=rule!=null&&(rule.Steps!=null||rule.Conditions.Any(LegacyCondition)||rule.Actions.Any(a=>a.LegacyModifier!=null))?rule:null;
+        loadedProfile=rule!=null&&(rule.Steps!=null||rule.LegacyPreferences!=null||rule.Conditions.Any(LegacyCondition)||rule.Actions.Any(a=>a.LegacyModifier!=null))?rule:null;
         name.Text=rule?.Name??"";matchAny.IsChecked=rule?.MatchAny==true;
         conditions.Children.Clear();actions.Children.Clear();conditionRows.Clear();actionRows.Clear();
         if(loadedProfile==null){
@@ -281,7 +281,7 @@ internal sealed class DataManagerWindow : Window
             plan=await Task.Run(()=>DataManager.Preview(books,rule,cancellation.Token),cancellation.Token);
             changed=false;
             preview.ItemsSource=plan.SelectMany(p=>p.Error!=null?new[]{p.Path+": "+p.Error}:p.Changes.Select(c=>Path.GetFileName(p.Path)+" | "+c.Field+": "+(c.Before??"(empty)")+" → "+(c.After??"(clear)"))).ToArray();
-            status.Text=$"{plan.Count(p=>p.Error==null)} comics with changes; {plan.Count(p=>p.Error!=null)} errors. Review before applying.";
+            status.Text=$"{plan.Count(p=>p.Error==null)} comics with changes; {plan.Count(p=>p.Error!=null)} errors. Review before applying."+(rule.LegacyPreferences?.StopAfterFirstError==true&&plan.Any(p=>p.Error!=null)?" Preview stopped at the first error; later records were not processed.":"");
         }finally{
             busy=false;cancellation.Dispose();cancellation=null;
             foreach(var button in buttons)button.IsEnabled=true;

@@ -5,8 +5,29 @@ using System.Text.RegularExpressions;
 namespace ComicRack.Linux.Core;
 
 /// <summary>Import the XML dataMan.dat format without running any legacy Python code.</summary>
+public sealed record LegacyDataPreferences(bool SortLists=false,bool IgnoreCaseForReplace=false,bool StopAfterFirstError=false);
+
 public static class LegacyDataManagerImport
 {
+    public static LegacyDataPreferences ImportPreferences(string path)
+    {
+        using var stream=File.OpenRead(path);
+        if(stream.Length>1024*1024)throw new InvalidDataException("Data Manager settings exceed size limit.");
+        using var reader=new StreamReader(stream,detectEncodingFromByteOrderMarks:true);
+        var settings=new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
+        while(reader.ReadLine() is string line){
+            line=line.Trim();if(line.Length==0||line.StartsWith('#')||line.StartsWith(';')||line.StartsWith('['))continue;
+            int index=line.IndexOf('=');if(index<1)continue;
+            string name=line[..index].Trim();
+            if(name is not ("SortLists" or "CaseSensitive" or "BreakAfterFirstError")&&!new[]{"SortLists","CaseSensitive","BreakAfterFirstError"}.Contains(name,StringComparer.OrdinalIgnoreCase))continue;
+            string value=line[(index+1)..].Trim();
+            bool parsed=value.Equals("true",StringComparison.OrdinalIgnoreCase)||value=="1";
+            if(!parsed&&!value.Equals("false",StringComparison.OrdinalIgnoreCase)&&value!="0")throw new InvalidDataException("Invalid Data Manager boolean: "+name);
+            if(!settings.TryAdd(name,parsed))throw new InvalidDataException("Duplicate Data Manager setting: "+name);
+        }
+        if(settings.Count==0)throw new InvalidDataException("No supported Data Manager preferences found.");
+        return new(settings.GetValueOrDefault("SortLists"),settings.GetValueOrDefault("CaseSensitive"),settings.GetValueOrDefault("BreakAfterFirstError"));
+    }
     private static readonly HashSet<string> Numeric=new(StringComparer.Ordinal){"AlternateCount","CommunityRating","Count","Day","Month","PageCount","Volume","Year","PreferredFrontCover"};
     private static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
     private static string Attr(XElement e,string name,string fallback="")=>(string?)e.Attribute(name)??fallback;

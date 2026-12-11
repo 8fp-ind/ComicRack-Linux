@@ -134,7 +134,7 @@ public static class LegacyDataOperations
                 throw new NotSupportedException("Calc supports arithmetic and approved numeric functions only, not executable Python.");
         }
     }
-    internal static Dictionary<string,string?> Capture(string field,string modifier,string value,Func<string,string?> get,string? customName)
+    internal static Dictionary<string,string?> Capture(string field,string modifier,string value,Func<string,string?> get,string? customName,LegacyDataPreferences? preferences=null)
     {
         ValidateAction(field,modifier,value);
         var regex=new Regex(Expand(value,get),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -149,26 +149,28 @@ public static class LegacyDataOperations
                 string before=get(name)??"";
                 captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured)):before+(name is "Summary" or "Notes" or "Review" or "BookNotes"?Environment.NewLine:" ")+captured;
             }
-            result[name]=captured;
+            result[name]=preferences?.SortLists==true&&Multi.Contains(name)?string.Join(", ",Items(captured).Order(StringComparer.Ordinal)):captured;
         }
         return MetadataFields.Validate(result);
     }
-    internal static string? Apply(string field,string modifier,string value,string? previous,Func<string,string?> get)
+    internal static string? Apply(string field,string modifier,string value,string? previous,Func<string,string?> get,LegacyDataPreferences? preferences=null)
     {
         ValidateAction(field,modifier,value);
         string old=previous??"",expanded=Expand(value,get);var parts=Params(expanded);
         bool multi=Multi.Contains(field);
-        // Use the native unsorted list policy. Original per-installation SortLists setting is not imported.
+        string Join(IEnumerable<string> items)=>string.Join(", ",preferences?.SortLists==true?items.Order(StringComparer.Ordinal):items);
+        // The original Replace implementation uses case-insensitive comparison when its CaseSensitive flag is true.
+        var replaceComparison=preferences?.IgnoreCaseForReplace==true?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
         return modifier switch{
             "Calc"=>LegacyArithmetic.Evaluate(expanded).ToString("G29",CultureInfo.InvariantCulture),
-            "SetValue"=>multi?string.Join(", ",Items(expanded)):expanded,
-            "Add"=>multi?string.Join(", ",Items(old).Concat(parts).Distinct(StringComparer.OrdinalIgnoreCase)):old+string.Concat(parts),
-            "Remove" when multi=>string.Join(", ",Items(old).Where(x=>!parts.Any(p=>x.Equals(p,Compare)))),
+            "SetValue"=>multi?Join(Items(expanded)):expanded,
+            "Add"=>multi?Join(Items(old).Concat(parts).Distinct(StringComparer.OrdinalIgnoreCase)):old+string.Concat(parts),
+            "Remove" when multi=>Join(Items(old).Where(x=>!parts.Any(p=>x.Equals(p,Compare)))),
             // Original string Remove starts again from the initial string for each token.
             "Remove"=>parts[^1].Length==0?old:old.Replace(parts[^1],"",Compare),
             "RemoveLeading"=>old.StartsWith(expanded,Compare)?old[expanded.Length..]:old,
-            "Replace" when multi=>string.Join(", ",Items(old).Select(x=>x.Equals(parts[0],StringComparison.Ordinal)?parts[1]:x)),
-            "Replace"=>parts[0].Length==0?throw new ArgumentException("Empty replacement search."):old.Replace(parts[0],parts[1],StringComparison.Ordinal),
+            "Replace" when multi=>Join(Items(old).Select(x=>x.Equals(parts[0],replaceComparison)?parts[1]:x)),
+            "Replace"=>parts[0].Length==0?throw new ArgumentException("Empty replacement search."):old.Replace(parts[0],parts[1],replaceComparison),
             "RegexReplace"=>Regex.Replace(old,parts[0],parts[1],RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)),
             _=>throw new NotSupportedException(modifier)
         };

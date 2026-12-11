@@ -317,3 +317,8 @@ The library supports personal Rating, BookNotes, BookOwner, BookPrice, BookStore
 ### Legacy Organizer date and auto-padding transforms
 
 AddedDate/ReleasedDate naming uses explicit invariant .NET date formats on available library-only date metadata; missing dates omit optional tokens. Original number0 uses automatic numeric width from the series endpoint and preserves fractional issue suffixes, with a bounded maximum width. Legacy greater/less reading conditions and SeriesComplete labels are imported. Native fixed padding deliberately preserves existing integer-only semantics; complete reproduction of original localized formatting, automatic selection-as-folder and persistent always-use options remains incomplete. CI required.
+
+
+### Legacy Data Manager preferences
+
+The graphical profile editor can import selected original user.ini settings or configure them directly. SortLists sorts legacy list actions and captures; CaseSensitive maps to the original implementation's inverted Replace comparison; BreakAfterFirstError stops the preview after the first per-book error (no metadata is changed until separate apply). Root preferences persist with native JSON profiles and inherit through nested groups. Only these three behavior settings are imported; original logging, time stamps and UI preferences are not. New CI verification is required.
