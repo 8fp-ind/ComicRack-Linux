@@ -749,7 +749,8 @@ public sealed class MainWindow : Window
         void UpdateRuleHints(){
             string selected=(string?)op.SelectedItem??"";
             bool date=selected.StartsWith("Date ",StringComparison.Ordinal);
-            v1.Watermark=date?"YYYY-MM-DD":"Value";
+            bool rolling=selected is "Date in last days" or "Date older than days";
+            v1.Watermark=rolling?"Days (e.g. 30)":date?"YYYY-MM-DD":"Value";
             v2.Watermark=date?"YYYY-MM-DD":"Upper bound";
             v2.IsEnabled=selected is "Between" or "Date between";
         }
