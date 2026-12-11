@@ -472,6 +472,21 @@ try
     string sevenCbz=Path.Combine(directory,"seven-converted.cbz");
     ArchiveConverter.ConvertToCbz(seven,sevenCbz);
     Check(ComicArchive.ReadMetadata(sevenCbz)?.Get("Series")=="Seven Zip","Convert actual 7-Zip to CBZ");
+    byte[] originalSeven=File.ReadAllBytes(seven);
+    string? sevenBackup=MetadataSync.Write(seven,new Dictionary<string,string?>{{"Publisher","Fixture publisher"}});
+    Check(sevenBackup!=null&&File.ReadAllBytes(sevenBackup).SequenceEqual(originalSeven),"7z edit retains byte-exact backup");
+    Check(ArchiveDetector.DetectFile(seven)==ArchiveFormat.SevenZip&&ComicArchive.ReadMetadata(seven)?.Get("Publisher")=="Fixture publisher"&&ComicArchive.ReadMetadata(seven)?.Get("Series")=="Seven Zip","7z edit preserves archive type and prior metadata");
+    Check(Encoding.UTF8.GetString(ComicArchive.ReadPage(seven,ComicArchive.ListPages(seven).Single()))=="seven zip test","7z edit preserves page bytes");
+    _=MetadataSync.WritePages(seven,new[]{new PageMetadata(0,"FrontCover","7z cover",false)});
+    Check(ComicArchive.ReadMetadata(seven)!.GetPages().Single().Bookmark=="7z cover","7z page metadata update");
+    byte[] editedSeven=File.ReadAllBytes(seven);bool cancelledSeven=false;
+    using(var cancelled=new CancellationTokenSource()){
+        cancelled.Cancel();
+        try{MetadataSync.Write(seven,new Dictionary<string,string?>{{"Title","Cancelled"}},cancelled.Token);}catch(OperationCanceledException){cancelledSeven=true;}
+    }
+    Check(cancelledSeven&&File.ReadAllBytes(seven).SequenceEqual(editedSeven),"Cancelled 7z update retains original");
+    Check(!Directory.EnumerateDirectories(directory,".comicrack-*").Any(),"7z update removes staging folders");
+
 
     var stackBooks=new[]{
         new LibraryBook{Series="Batman",Publisher="DC",Volume="1",Number="10"},
