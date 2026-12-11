@@ -35,6 +35,8 @@ public static class LibraryRecovery
            library.BrowserWorkspaces.Select(w=>w.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.BrowserWorkspaces.Count)
             throw new InvalidDataException("Invalid browser workspace collection.");
         foreach(var workspace in library.BrowserWorkspaces)workspace.Validate();
+        if(library.BrowserLayout==null)throw new InvalidDataException("Missing browser pane layout.");
+        library.BrowserLayout.Validate();
         library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
         if(library.OrganizerExcludedFolders==null)throw new InvalidDataException("Missing Organizer folder exclusions.");
         _=LibraryOrganizer.NormalizeExcludedFolders(library.OrganizerExcludedFolders);
