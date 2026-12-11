@@ -132,6 +132,11 @@ jobs:
           EOF
           mkdir -p /tmp/cr-artifacts
           dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb
+          dpkg-deb --contents /tmp/cr-artifacts/comicrack-linux-preview_0.1.0_amd64.deb > /tmp/cr-package-contents.txt
+          for notice in BUILD-INFO.txt Upstream-Source-LICENSE.txt Upstream-Application-License.txt RELEASE-CHECKLIST.md; do
+            grep -F "./usr/share/doc/comicrack-linux-preview/$notice" /tmp/cr-package-contents.txt
+            grep -F "./opt/comicrack-linux/NOTICE/$notice" /tmp/cr-package-contents.txt
+          done
           tar -czf /tmp/cr-artifacts/comicrack-linux-preview-linux-x64.tar.gz -C /tmp/comicrack-publish .
           (cd /tmp/cr-artifacts && sha256sum *.deb *.tar.gz > SHA256SUMS)
       - name: Install and launch generated Debian package
@@ -185,6 +190,8 @@ jobs:
           docker run --rm -e DEBIAN_FRONTEND=noninteractive \
             -v /tmp/mint-test-artifact:/packages:ro "$MINT_IMAGE" bash -euxc '
               cat /etc/os-release
+              cd /packages
+              sha256sum -c SHA256SUMS
               apt-get update
               apt-get install -y xvfb xauth /packages/comicrack-linux-preview_0.1.0_amd64.deb
               dpkg -s comicrack-linux-preview
@@ -193,9 +200,12 @@ jobs:
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-covers
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-reader
               runuser -u cr-test -- timeout 120s comicrack-linux --smoke-cache
-              test -f /usr/share/doc/comicrack-linux-preview/BUILD-INFO.txt
-              test -f /usr/share/doc/comicrack-linux-preview/Upstream-Source-LICENSE.txt
-              test -f /usr/share/doc/comicrack-linux-preview/Upstream-Application-License.txt
+              # Minimal containers can omit /usr/share/doc via dpkg path filters.
+              # The package manifest above checks both locations.
+              test -f /opt/comicrack-linux/NOTICE/BUILD-INFO.txt
+              test -f /opt/comicrack-linux/NOTICE/Upstream-Source-LICENSE.txt
+              test -f /opt/comicrack-linux/NOTICE/Upstream-Application-License.txt
+              test -f /opt/comicrack-linux/NOTICE/RELEASE-CHECKLIST.md
               runuser -u cr-test -- mkdir -p /home/cr-test/.local/share/comicrack-linux
               runuser -u cr-test -- sh -c "printf preserved > /home/cr-test/.local/share/comicrack-linux/upgrade-marker"
               apt-get install -y --reinstall /packages/comicrack-linux-preview_0.1.0_amd64.deb
