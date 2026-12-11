@@ -19,7 +19,7 @@ public sealed class ComicRule
     public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).Concat(SeriesRuleStatistics.Fields).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
     internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -32,15 +32,15 @@ public sealed class ComicRule
     {
         if(!UseFieldReferences||!ContainsReferenceExpression(value))return false;
         string? field=ReferenceField(value);
-        if(field==null||!MetadataFields.All.Contains(field)||field==CustomMetadata.Field||DateField(field)||
-           (numeric&&!NumericReferenceFields.Contains(field)))
+        if(field==null||(!MetadataFields.All.Contains(field)&&!SeriesRuleStatistics.Fields.Contains(field))||field==CustomMetadata.Field||DateField(field)||
+           (numeric&&!NumericReferenceFields.Contains(field)&&!SeriesRuleStatistics.NumericFields.Contains(field)))
             throw new NotSupportedException("Unsupported field reference: "+value);
         return true;
     }
-    private string Expected(string value,LibraryBook book,bool numeric)
+    private string Expected(string value,LibraryBook book,bool numeric,Lazy<SeriesRuleStatistics>? statistics)
     {
         if(!UseFieldReferences||ReferenceField(value) is not string field)return value;
-        string actual=book.Field(field)??"";
+        string actual=SeriesRuleStatistics.Fields.Contains(field)?(statistics??throw new InvalidOperationException("Series rule requires library context.")).Value.Get(book,field):book.Field(field)??"";
         if(numeric&&(MissingNumericAsMinusOne||MissingNumericAsZero)&&!Numeric(actual,out _))
             return field=="Rating"?"0":"-1";
         return actual;
@@ -81,6 +81,8 @@ public sealed class ComicRule
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
+        if(SeriesRuleStatistics.NumericFields.Contains(Field)&&!numeric)throw new ArgumentException("Series statistics require a numeric operator.");
+        if(Field=="StatsAllComplete"&&Operator!="Equals")throw new ArgumentException("Series completion requires Equals.");
         if(UseFieldReferences)
         {
             if(Operator is not ("Equals" or "Contains" or "Starts with" or "Ends with" or "Numeric equals" or "Greater than" or "Less than" or "Between"))
@@ -111,11 +113,12 @@ public sealed class ComicRule
         }
     }
     public bool Matches(LibraryBook b)=>Matches(b,DateOnly.FromDateTime(DateTime.Today));
-    public bool Matches(LibraryBook b,DateOnly today)
+    public bool Matches(LibraryBook b,DateOnly today)=>Matches(b,today,null);
+    internal bool Matches(LibraryBook b,DateOnly today,Lazy<SeriesRuleStatistics>? statistics)
     {
         if(Children != null)
         {
-            bool grouped = MatchAny ? Children.Any(r=>r.Matches(b,today)) : Children.All(r=>r.Matches(b,today));
+            bool grouped = MatchAny ? Children.Any(r=>r.Matches(b,today,statistics)) : Children.All(r=>r.Matches(b,today,statistics));
             return Negate ? !grouped : grouped;
         }
         if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b,CustomValueName);return Negate?!legacy:legacy;}
@@ -133,6 +136,7 @@ public sealed class ComicRule
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
             "BlackAndWhite" or "Manga" or "SeriesComplete"=>b.Field(Field)??"Unknown",
+            _ when SeriesRuleStatistics.Fields.Contains(Field)=>(statistics??throw new InvalidOperationException("Series rule requires library context.")).Value.Get(b,Field),
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
         };
         if(IsDateOperator(Operator))
@@ -152,7 +156,7 @@ public sealed class ComicRule
         if(MissingNumericAsZero&&!Numeric(actual,out _))actual="0";
         else if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
         bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
-        string expected=Expected(Value,b,numeric),expected2=Expected(Value2,b,numeric);
+        string expected=Expected(Value,b,numeric,statistics),expected2=Expected(Value2,b,numeric,statistics);
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
         bool match = Operator switch {
@@ -205,6 +209,7 @@ public sealed class SavedComicList
     {
         var today=DateOnly.FromDateTime(DateTime.Today);
         var all=books.ToArray();
+        var statistics=new Lazy<SeriesRuleStatistics>(()=>new SeriesRuleStatistics(all));
         var index=(lists??[]).ToDictionary(l=>l.Id);
         var visiting=new HashSet<Guid>();
         var memo=new Dictionary<Guid,LibraryBook[]>();
@@ -236,7 +241,7 @@ public sealed class SavedComicList
                         if(list.NotInBaseList){var ids=dependency.Select(b=>b.Id).ToHashSet();candidates=all.Where(b=>!ids.Contains(b.Id));}
                         else candidates=dependency;
                     }else if(list.NotInBaseList)candidates=[];
-                    result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b,today)):list.Rules.All(r=>r.Matches(b,today)));
+                    result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b,today,statistics)):list.Rules.All(r=>r.Matches(b,today,statistics)));
                     if(list.MaxResults>0&&list.LimitRandom){
                         var randomized=result.OrderBy(b=>b.Id).ToArray();
                         // Match the original ListExtensions.Randomize algorithm, including its final-index behavior.
