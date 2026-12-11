@@ -52,10 +52,20 @@ public sealed class LibraryBook
         (Read ? "  [Read]" : "") + (ScanError == null ? "" : "  [Error]");
 }
 
+public sealed record BrowserPaneLayout(string Dock,int Width)
+{
+    public static BrowserPaneLayout Default {get;}=new("Left",250);
+    public void Validate(){
+        if(Dock is not ("Left" or "Right" or "Hidden")||Width<180||Width>500)throw new InvalidDataException("Invalid library pane layout.");
+    }
+}
 public sealed record BrowserWorkspace(string Name,string[] Columns,string Search,string Filter,string? Series,string? Publisher,int SortIndex,bool Descending,Guid? ListId)
 {
+    public BrowserPaneLayout PaneLayout {get;init;}=BrowserPaneLayout.Default;
     public override string ToString()=>Name;
     public void Validate(){
+        if(PaneLayout==null)throw new InvalidDataException("Missing workspace pane layout.");
+        PaneLayout.Validate();
         if(string.IsNullOrWhiteSpace(Name)||Name.Length>100||Name.Any(char.IsControl)||Columns==null||Columns.Length is <1 or >10||
            Columns.Distinct(StringComparer.Ordinal).Count()!=Columns.Length||Columns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c))||
            Search==null||Search.Length>4096||Filter is not ("All" or "Unread" or "Read" or "Errors")||SortIndex<0||SortIndex>11)
@@ -77,6 +87,7 @@ public sealed class LocalLibrary
     public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress","Rating","BookOwner","BookCondition","BookLocation","ISBN"}).ToArray();
     public List<string> BrowserColumns {get;set;}=DefaultBrowserColumns.ToList();
     public List<BrowserWorkspace> BrowserWorkspaces {get;set;}=new();
+    public BrowserPaneLayout BrowserLayout {get;set;}=BrowserPaneLayout.Default;
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
     public List<DataRuleSet> DataRules { get; set; } = new();
