@@ -30,8 +30,13 @@ Feature completeness here means the native workflows above exist, not that every
 ## Group 1 — Final packaging and release: pending
 
 - [ ] Verify source/dependency redistribution rights and corresponding-source notices before public stable distribution.
-- [ ] RC1 versioning and actual upgrade test from 0.1.0 are implemented; verify RC1 before promotion. Assign stable 1.0 version and build one release revision; rerun required automated tests, verify DEB/AppImage checksums and source provenance.
+- [x] RC1 versioning, package provenance, core/desktop/Mint tests and actual upgrade from 0.1.0 verified in [run 48810072054](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054). The DEB and AppImage are available as verified release candidate artifacts.
+- [ ] After real-world acceptance and distribution clearance, assign stable 1.0 version, build one release revision, rerun required automated tests and verify DEB/AppImage checksums and source provenance.
 - [ ] Confirm the final package installs and starts on the real Mint system; publish release notes with limitations and tag only the verified revision.
+
+## Release handoff — no further feature development required
+
+The next gate is real-world acceptance on the owner's Linux Mint machine. Automated fixtures cannot prove access to a personal Comic Vine account or the behavior of an actual private library. Use the [verified RC1 DEB](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054/artifacts/16536875899). Report pass/fail for the short procedure below, the output of `comicrack-linux --version`, and any errors with private paths removed. Do not send the API key or comic contents. The license provenance conflict below requires separate clearance. No stable tag is authorized by automated tests alone.
 
 ## Short real-desktop acceptance procedure
 
