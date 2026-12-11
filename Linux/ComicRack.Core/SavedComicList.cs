@@ -19,7 +19,7 @@ public sealed class ComicRule
     public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).Concat(SeriesRuleStatistics.Fields).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead"}).Concat(SeriesRuleStatistics.Fields).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
     internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -82,7 +82,7 @@ public sealed class ComicRule
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
         if(SeriesRuleStatistics.NumericFields.Contains(Field)&&!numeric)throw new ArgumentException("Series statistics require a numeric operator.");
-        if(SeriesRuleStatistics.YesNoFields.Contains(Field)&&Operator!="Equals")throw new ArgumentException("Series completion requires Equals.");
+        if(SeriesRuleStatistics.YesNoFields.Contains(Field)&&Operator!="Equals")throw new ArgumentException("Series status requires Equals.");
         if(UseFieldReferences)
         {
             if(Operator is not ("Equals" or "Contains" or "Starts with" or "Ends with" or "Numeric equals" or "Greater than" or "Less than" or "Between"))
@@ -92,7 +92,7 @@ public sealed class ComicRule
         }
         if(IsDateOperator(Operator))
         {
-            if(!DateField(Field))throw new ArgumentException("Date rules require AddedTime, ReleasedTime, OpenedTime or Published.");
+            if(!DateField(Field))throw new ArgumentException("Date rules require a supported comic or series date field.");
             if(RelativeDateOperator(Operator)){
                 if(!RuleDays(Value,out _))throw new ArgumentException("Enter a whole number of days from 1 to 365000.");
             }else{
@@ -132,6 +132,8 @@ public sealed class ComicRule
             "HasCustomValues"=>CustomMetadata.Parse(b.Field(CustomMetadata.Field)).Count>0?"Yes":"No",
             "CustomValue"=>CustomMetadata.Get(b.Field(CustomMetadata.Field),CustomValueName!)??"",
             "Published"=>PublishedDate(b),
+            "CurrentPage"=>b.LastPage.ToString(CultureInfo.InvariantCulture),
+            "LastPageRead"=>(b.FurthestPageRead??b.LastPage).ToString(CultureInfo.InvariantCulture),
             "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
