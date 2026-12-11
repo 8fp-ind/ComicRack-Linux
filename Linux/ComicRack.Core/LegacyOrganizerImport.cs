@@ -61,7 +61,7 @@ public static class LegacyOrganizerImport
         ["teams"]="Teams",["scaninfo"]="ScanInformation",["colorist"]="Colorist",["coverartist"]="CoverArtist",
         ["editor"]="Editor",["inker"]="Inker",["letterer"]="Letterer",["locations"]="Locations",
         ["penciller"]="Penciller",["storyarc"]="StoryArc",["seriesgroup"]="SeriesGroup",
-        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["CommunityRating"]="CommunityRating"
+        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["startyear"]="StartYear",["EndYear"]="EndYear",["startmonth"]="StartMonthName",["startmonth#"]="StartMonth",["EndMonth"]="EndMonthName",["EndMonth#"]="EndMonth",["firstissuenumber"]="FirstIssueNumber",["lastissuenumber"]="LastIssueNumber",["CommunityRating"]="CommunityRating"
     };
     private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -114,7 +114,7 @@ public static class LegacyOrganizerImport
             }
             if(args.Length>0){
                 if(!int.TryParse(args,out int pad)||pad<1||pad>8||
-                    field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
+                    field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day" or "StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber"))
                     throw new NotSupportedException("Unsupported naming token arguments: "+name+args);
                 field+=":"+new string('0',pad);
             }

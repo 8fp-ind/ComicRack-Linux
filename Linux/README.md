@@ -252,3 +252,8 @@ Native {FirstLetter(Series)} and {MonthName} naming fields provide alphabetic or
 ### Imported formatting maps
 
 Original IllegalCharacters, Months, EmptyFolder and ReplaceMultipleSpaces settings are now preserved in named profiles and last-used settings. Replacement maps are bounded, applied in descending key length, and the native path sanitizer always runs last, so replacements cannot introduce path traversal or new directories. Custom month labels are supported, and entirely empty folder components use the configured fallback (or Unknown if unsafe/empty). Formatting is shown in the Organizer dialog. Exact original transformations on each intermediate metadata value, custom UI-specific substitutions and interactive multi-value selectors remain partial. New regression tests require CI verification.
+
+
+### Library-wide series boundaries
+
+Organizer naming supports original startyear/EndYear, startmonth/EndMonth (numeric or month name), and firstissuenumber/lastissuenumber with fixed padding. Planning indexes the full library by publisher, series and volume even when a selection is filtered. Earliest known year/month with natural issue-number tie break and highest natural issue number determine the endpoints; this intentionally gives deterministic behavior rather than replicating the original plugin's nonnumeric edge cases. The latest changes require CI verification. Legacy counters, interactive multiple-value selections, date formatting and some derived metadata remain unsupported.

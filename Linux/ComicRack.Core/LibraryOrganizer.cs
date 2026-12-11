@@ -11,6 +11,7 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
     public DateTime? SourceModifiedUtc { get; init; }
 }
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
+public sealed record OrganizerSeriesBounds(LibraryBook First,LibraryBook Last);
 public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError)
 {
     public string? FinalizationHash {get;init;}
@@ -49,7 +50,16 @@ public static class LibraryOrganizer
             13=>"Spring",14=>"Summer",15=>"Fall",16=>"Winter",_=>""
         };
     }
-    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null)
+    private static (string Publisher,string Series,string Volume) SeriesKey(LibraryBook book)=>(book.Publisher,book.Series,book.Volume);
+    private static OrganizerSeriesBounds Bounds(IEnumerable<LibraryBook> books){
+        int DateField(string? value)=>int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int n)&&n>0?n:int.MaxValue;
+        var members=books.ToArray();
+        var first=members.OrderBy(b=>DateField(b.Year)).ThenBy(b=>DateField(b.Field("Month")))
+            .ThenBy(b=>b.Number,LocalLibrary.IssueNumberComparer).ThenBy(b=>b.Path,StringComparer.Ordinal).First();
+        var last=members.OrderBy(b=>b.Number,LocalLibrary.IssueNumberComparer).ThenBy(b=>b.Path,StringComparer.Ordinal).Last();
+        return new(first,last);
+    }
+    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null,OrganizerSeriesBounds? seriesBounds=null)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
             throw new ArgumentException("Enter a relative template with / between folders.");
@@ -85,9 +95,12 @@ public static class LibraryOrganizer
                     string field=m.Groups[3].Value.Trim();
                     if(!Tokens.Contains(field)||field==CustomMetadata.Field)throw new ArgumentException("Unknown first-letter field: "+field);
                     value=FirstLetter(field=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(field));
-                }else if(key=="MonthName"&&!m.Groups[3].Success){
-                    string? month=book.Field("Month");
+                }else if(key is ("MonthName" or "StartMonthName" or "EndMonthName")&&!m.Groups[3].Success){
+                    string? month=(key=="StartMonthName"?seriesBounds?.First??book:key=="EndMonthName"?seriesBounds?.Last??book:book).Field("Month");
                     value=formatting!=null&&int.TryParse(month,out int monthNumber)&&formatting.Months.TryGetValue(monthNumber,out string? customMonth)?customMonth:MonthName(month);
+                }else if(key is ("StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber")&&!m.Groups[3].Success){
+                    var endpoint=key is ("StartYear" or "StartMonth" or "FirstIssueNumber")?seriesBounds?.First??book:seriesBounds?.Last??book;
+                    value=key switch{"StartYear" or "EndYear"=>endpoint.Year,"StartMonth" or "EndMonth"=>endpoint.Field("Month"),_=>endpoint.Number};
                 }
                 else {
                     if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[3].Success)
@@ -95,14 +108,14 @@ public static class LibraryOrganizer
                     value=key=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(key);
                 }
                 if(m.Groups[4].Success){
-                    if(key is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"))
+                    if(key is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day" or "StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber"))
                         throw new ArgumentException("Numeric padding is not supported for "+key);
                     // Preserve non-integer issue identifiers such as 1.5 or 12A.
                     if(long.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out long number))
                         value=number.ToString(m.Groups[4].Value,CultureInfo.InvariantCulture);
                 }
                 if(optional){
-                    bool missing=string.IsNullOrWhiteSpace(value)||(value=="-1"&&key is ("Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"));
+                    bool missing=string.IsNullOrWhiteSpace(value)||(value=="-1"&&key is ("Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day" or "StartYear" or "EndYear" or "StartMonth" or "EndMonth"));
                     if(condition.Length>0){
                         bool match;
                         if(condition.EndsWith('~')){
@@ -138,16 +151,18 @@ public static class LibraryOrganizer
         }
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null,OrganizerFormatting? formatting=null)
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null,OrganizerFormatting? formatting=null,IEnumerable<LibraryBook>? wholeLibrary=null)
     {
         if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
         root=Path.GetFullPath(root);
         var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return books.Select(book=>{
+        var selected=books.ToArray();
+        var bounds=(wholeLibrary??selected).GroupBy(SeriesKey).ToDictionary(g=>g.Key,g=>Bounds(g));
+        return selected.Select(book=>{
             if(includedIds!=null&&!includedIds.Contains(book.Id))
                 return new OrganizePlan(book.Path,"","Excluded by Organizer filter");
             string destination;
-            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting));}
+            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting,bounds.GetValueOrDefault(SeriesKey(book))));}
             catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}
             string? error=null;
             if(!File.Exists(book.Path))error="Source missing";

@@ -960,7 +960,7 @@ public sealed class MainWindow : Window
         var next=new Button{Content="Preview destinations"};
         var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=570,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
-        form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Use {FirstLetter(Series)} to group by initial without articles, or {MonthName} for an English month. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
+        form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Use {FirstLetter(Series)} to group by initial without articles, or {MonthName} for an English month; {StartYear}, {EndYear}, {FirstIssueNumber} and {LastIssueNumber} use the library series bounds. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
         form.Children.Add(profileChoice);form.Children.Add(template);form.Children.Add(formatNote);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=new ScrollViewer{Content=form};
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
@@ -979,7 +979,7 @@ public sealed class MainWindow : Window
                     var matches=books.Where(importedFilter.Includes).Select(b=>b.Id).ToHashSet();
                     if(allowed==null)allowed=matches;else allowed.IntersectWith(matches);
                 }
-                return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting);
+                return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books);
             },active.Token);
         }finally{active.Dispose();active=null;}
         var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};

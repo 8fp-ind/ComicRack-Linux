@@ -324,6 +324,16 @@ try
     Check(organizerFormattingProfile.Template!=null&&organizerFormattingProfile.Formatting!=null&&LibraryOrganizer.BuildRelativePath(organizerFormattingBook,organizerFormattingProfile.Template,organizerFormattingProfile.Formatting)==Path.Combine("Independent","Mars","Batman - Returns.cbr"),"Organizer imports replacement, empty-folder, spacing and month formatting");
     organizerFormattingBook.Series="../Escape";
     Check(!LibraryOrganizer.BuildRelativePath(organizerFormattingBook,organizerFormattingProfile.Template!,organizerFormattingProfile.Formatting).Split(Path.DirectorySeparatorChar).Any(p=>p==".."),"Imported replacements cannot introduce path traversal");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Run bounds"><FolderTemplate>{&lt;series&gt;}\{&lt;startyear&gt;}-{&lt;EndYear&gt;}</FolderTemplate><FileTemplate>{&lt;firstissuenumber3&gt;}-{&lt;lastissuenumber3&gt;}{ #&lt;number3&gt;}</FileTemplate></Profile>
+        """);
+    var organizerBoundsProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var boundFirst=new LibraryBook{Path=first,Series="Bounds",Publisher="DC",Volume="1",Year="2018",Number="1"};
+    var boundLast=new LibraryBook{Path=second,Series="Bounds",Publisher="DC",Volume="1",Year="2022",Number="12"};
+    var boundDifferent=new LibraryBook{Path=second,Series="Bounds",Publisher="DC",Volume="2",Year="2026",Number="99"};
+    var boundRoot=Path.Combine(directory,"bounds-organizer");
+    var boundsPlan=LibraryOrganizer.Plan(new[]{boundFirst},boundRoot,organizerBoundsProfile.Template!,wholeLibrary:new[]{boundFirst,boundLast,boundDifferent}).Single();
+    Check(organizerBoundsProfile.Error==null&&boundsPlan.Destination==Path.Combine(boundRoot,"Bounds","2018-2022","001-012 #001.cbr"),"Original Organizer series bounds use whole library, grouped by publisher series and volume");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
