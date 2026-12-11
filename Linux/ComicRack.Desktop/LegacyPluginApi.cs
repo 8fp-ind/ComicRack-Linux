@@ -103,7 +103,7 @@ namespace cYo.Projects.ComicRack.Plugins
             records.Add(record);var book=new ComicBook(record);created.Add(book);return book;
         }
         public string ReadInternet(string url)=>PluginHostNetwork.Read(url);
-        public string ProductVersion=>"0.1.0-linux-preview";
+        public string ProductVersion=>Program.Version;
         public IEnumerable<ComicBook> GetLibraryBooks()=>hook is "Library" or "CreateBookList" or "NewBooks"?books.Concat(created):throw new NotSupportedException("Full library snapshot is available only for Library commands.");
         public ComicBook? GetBook(string path)=>books.Concat(created).FirstOrDefault(b=>b.FilePath==path);
         public IEnumerable<ComicBook> ReadDatabaseBooks(string file){
