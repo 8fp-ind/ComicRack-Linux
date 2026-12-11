@@ -194,3 +194,8 @@ Build 48668337193 passed all four jobs, including both Linux Mint userspace pack
 ## Organizer naming and collision handling
 
 Build 48674556309 passed the core, desktop, Debian/AppImage and both Mint userspace jobs, including stale-source detection and SHA-256 copy verification. The next change remembers the last confirmed naming template and collision policy in the library snapshot. Optional numbered suffixes resolve both existing files and collisions within the preview; the default still skips collisions. No source deletion or destination overwrite is permitted. Source/destination races are not fully eliminated; native move support and original Organizer profile import remain outstanding. New tests require CI verification.
+
+
+## Reversible Organizer relinking
+
+Build 48677376108 passed the desktop and both Mint userspace jobs but failed to compile the core test suite because the new test used the same local name as an existing Autonumber test. The collision is corrected. A persistent last-batch relink journal now supports Tools > Undo last Organizer relinks: all original and copy bytes must match, current record IDs/paths must agree, and original paths must not already be registered. Undo preserves both files and rolls back library changes if persistence fails. The latest batch journal replaces the previous one only if relinks succeeded; copy-only operations retain it. This is not an archive move or delete operation. Verification is not a guarantee against concurrent external filesystem modification. New tests and package builds require CI verification.

@@ -11,6 +11,7 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
     public DateTime? SourceModifiedUtc { get; init; }
 }
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
+public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError);
 
 /// <summary>Non-destructive organization: copy only; never overwrite a destination or delete a source.</summary>
 public static class LibraryOrganizer
@@ -119,7 +120,7 @@ public static class LibraryOrganizer
     }
 
     // Relink only a successfully copied archive. Original files are intentionally retained.
-    public static void Relink(LocalLibrary library,OrganizeResult result)
+    public static OrganizerRelink Relink(LocalLibrary library,OrganizeResult result)
     {
         if(!result.Success)throw new InvalidOperationException("Cannot relink an unsuccessful copy.");
         string source=Path.GetFullPath(result.Plan.Source),destination=Path.GetFullPath(result.Plan.Destination);
@@ -133,8 +134,51 @@ public static class LibraryOrganizer
         using var a=File.OpenRead(source);using var b=File.OpenRead(destination);
         if(a.Length!=b.Length||!SHA256.HashData(a).AsSpan().SequenceEqual(SHA256.HashData(b)))
             throw new IOException("Destination differs from original; relink refused.");
+        var entry=new OrganizerRelink(book.Id,book.Path,destination,book.ScanError);
         book.Path=destination;
         book.ScanError=null;
+        return entry;
+    }
+
+    // Restore only unchanged links to byte-identical originals. No file is deleted or overwritten.
+    public static int UndoRelinks(LocalLibrary library,Action persist,CancellationToken token=default)
+    {
+        var journal=library.LastOrganizerRelinks;
+        if(journal.Count==0)return 0;
+        var books=library.Books.ToDictionary(b=>b.Id);
+        var occupied=library.Books.ToDictionary(b=>b.Path,b=>b.Id,StringComparer.Ordinal);
+        var originals=new HashSet<string>(StringComparer.Ordinal);
+        var changes=new List<(LibraryBook Book,OrganizerRelink Entry,string? CurrentError)>();
+        foreach(var entry in journal){
+            token.ThrowIfCancellationRequested();
+            if(!books.TryGetValue(entry.BookId,out var book)||book.Path!=entry.CopyPath)
+                throw new InvalidOperationException("A library link has changed since organization; undo refused.");
+            if(!originals.Add(entry.OriginalPath)||occupied.ContainsKey(entry.OriginalPath))
+                throw new InvalidOperationException("Original path is already registered; undo refused.");
+            if(!Path.IsPathFullyQualified(entry.OriginalPath)||!Path.IsPathFullyQualified(entry.CopyPath))
+                throw new IOException("Invalid organizer journal path.");
+            RejectLinkedParents(entry.OriginalPath);
+            RejectLinkedParents(entry.CopyPath);
+            if(new FileInfo(entry.OriginalPath).LinkTarget!=null||new FileInfo(entry.CopyPath).LinkTarget!=null)
+                throw new IOException("Organizer undo refuses symbolic links.");
+            using var original=File.OpenRead(entry.OriginalPath);
+            using var copy=File.OpenRead(entry.CopyPath);
+            if(original.Length!=copy.Length||!SHA256.HashData(original).AsSpan().SequenceEqual(SHA256.HashData(copy)))
+                throw new IOException("Original and copy differ; undo refused.");
+            changes.Add((book,entry,book.ScanError));
+        }
+        token.ThrowIfCancellationRequested();
+        foreach(var change in changes){
+            change.Book.Path=change.Entry.OriginalPath;
+            change.Book.ScanError=change.Entry.OriginalScanError;
+        }
+        library.LastOrganizerRelinks=new();
+        try{persist();}
+        catch{
+            foreach(var change in changes){change.Book.Path=change.Entry.CopyPath;change.Book.ScanError=change.CurrentError;}
+            library.LastOrganizerRelinks=journal;throw;
+        }
+        return changes.Count;
     }
 
     public static async Task<IReadOnlyList<OrganizeResult>> CopyAsync(IEnumerable<OrganizePlan> plan,

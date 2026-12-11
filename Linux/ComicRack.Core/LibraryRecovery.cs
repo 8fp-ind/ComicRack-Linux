@@ -20,7 +20,7 @@ public static class LibraryRecovery
     }
     public static void Validate(LocalLibrary library)
     {
-        if(library.Books==null||library.Lists==null||library.DataRules==null||library.LastDataEdits==null||library.ScanRoots==null)
+        if(library.Books==null||library.Lists==null||library.DataRules==null||library.LastDataEdits==null||library.ScanRoots==null||library.LastOrganizerRelinks==null)
             throw new InvalidDataException("Library collections are missing.");
         var ids=new HashSet<Guid>();var paths=new HashSet<string>(StringComparer.Ordinal);
         foreach(var book in library.Books){
@@ -29,6 +29,9 @@ public static class LibraryRecovery
             if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
+        if(library.LastOrganizerRelinks.Any(x=>x==null||x.BookId==Guid.Empty||string.IsNullOrWhiteSpace(x.OriginalPath)||string.IsNullOrWhiteSpace(x.CopyPath))||
+           library.LastOrganizerRelinks.Select(x=>x.BookId).Distinct().Count()!=library.LastOrganizerRelinks.Count)
+            throw new InvalidDataException("Invalid organizer relink journal.");
         if(library.Lists.Any(x=>x==null||x.Rules==null||x.BookIds==null||x.FilteredIds==null||x.ChildListIds==null)||library.Lists.Select(x=>x.Id).Distinct().Count()!=library.Lists.Count)
             throw new InvalidDataException("Invalid or duplicate reading lists.");
         if(library.DataRules.Any(x=>x==null||x.Actions==null||x.Conditions==null)||library.DataRules.Select(x=>x.Id).Distinct().Count()!=library.DataRules.Count)

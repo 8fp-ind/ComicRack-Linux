@@ -235,9 +235,9 @@ try
     Check(!noOverwrite.Single().Success && File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Organizer refuses existing destination");
     var collision=LibraryOrganizer.Plan(new[] {editable.Books[0],editable.Books[0]},Path.Combine(directory,"collision"));
     Check(collision[1].Error!=null,"Organizer detects planned collision");
-    var numbered=LibraryOrganizer.Plan(new[]{editable.Books[0],editable.Books[0]},organizedRoot,numberCollisions:true);
-    Check(numbered.All(p=>p.Error==null)&&numbered[0].Destination.EndsWith(" (2).cbr")&&numbered[1].Destination.EndsWith(" (3).cbr"),"Organizer numbers existing and in-batch collisions");
-    var numberedCopies=await LibraryOrganizer.CopyAsync(numbered);
+    var organizerNumberedPlans=LibraryOrganizer.Plan(new[]{editable.Books[0],editable.Books[0]},organizedRoot,numberCollisions:true);
+    Check(organizerNumberedPlans.All(p=>p.Error==null)&&organizerNumberedPlans[0].Destination.EndsWith(" (2).cbr")&&organizerNumberedPlans[1].Destination.EndsWith(" (3).cbr"),"Organizer numbers existing and in-batch collisions");
+    var numberedCopies=await LibraryOrganizer.CopyAsync(organizerNumberedPlans);
     Check(numberedCopies.All(p=>p.Success)&&File.ReadAllBytes(plans[0].Destination).SequenceEqual(beforeLocal),"Numbered copies never overwrite existing comics");
     var savedOrganizer=new LocalLibrary{OrganizerTemplate="{Series}/{Number:000}",OrganizerNumberCollisions=true};
     string organizerSettingsPath=Path.Combine(directory,"organizer-settings.json");
@@ -370,7 +370,8 @@ try
     var linkPlan=LibraryOrganizer.Plan(linkLibrary.Books,newRoot,"{Year}/{Series}/{Series} - {Number}").Single();
     Check(linkPlan.Destination==Path.Combine(newRoot,"2020","Batman","Batman - 1.cbr"),"Custom organizer naming template");
     var linkResult=(await LibraryOrganizer.CopyAsync(new[]{linkPlan})).Single();
-    LibraryOrganizer.Relink(linkLibrary,linkResult);
+    var organizerUndoEntry=LibraryOrganizer.Relink(linkLibrary,linkResult);
+    linkLibrary.LastOrganizerRelinks.Add(organizerUndoEntry);
     Check(originalLinkBook.Path==linkPlan.Destination&&File.Exists(first)&&originalLinkBook.LastPage==3&&linkLibrary.Lists[0].Resolve(linkLibrary.Books).Single().Id==originalLinkBook.Id,"Verified relink retains original and library identity");
     bool badTemplate=false;
     try{LibraryOrganizer.BuildRelativePath(originalLinkBook,"../{Series}");}catch(ArgumentException){badTemplate=true;}
@@ -384,6 +385,20 @@ try
         Directory.CreateSymbolicLink(symlinkRoot,newRoot);
         Check(LibraryOrganizer.Plan(linkLibrary.Books,symlinkRoot,"{Series}/{Number}").Single().Error!=null,"Reject symlinked destination folders");
     }
+    string organizerUndoPath=Path.Combine(directory,"organizer-undo.json");
+    linkLibrary.Save(organizerUndoPath);
+    var organizerUndoLibrary=LibraryRecovery.ReadValidated(organizerUndoPath);
+    bool organizerSaveFailed=false;
+    try{LibraryOrganizer.UndoRelinks(organizerUndoLibrary,()=>throw new IOException("simulated save failure"));}catch(IOException){organizerSaveFailed=true;}
+    Check(organizerSaveFailed&&organizerUndoLibrary.Books.Single().Path==linkPlan.Destination&&organizerUndoLibrary.LastOrganizerRelinks.Count==1,"Undo relink rolls back on persistence failure");
+    File.AppendAllText(linkPlan.Destination,"changed");
+    bool organizerUndoRefused=false;
+    try{LibraryOrganizer.UndoRelinks(organizerUndoLibrary,()=>{});}catch(IOException){organizerUndoRefused=true;}
+    Check(organizerUndoRefused&&organizerUndoLibrary.Books.Single().Path==linkPlan.Destination,"Undo refuses modified copies");
+    File.Copy(first,linkPlan.Destination,true);
+    Check(LibraryOrganizer.UndoRelinks(organizerUndoLibrary,()=>organizerUndoLibrary.Save(organizerUndoPath))==1&&
+        organizerUndoLibrary.Books.Single().Path==first&&organizerUndoLibrary.Books.Single().LastPage==3&&
+        organizerUndoLibrary.LastOrganizerRelinks.Count==0&&File.Exists(first)&&File.Exists(linkPlan.Destination),"Undo restores original link, preserves reading state and both files");
     string syncPath=Path.Combine(directory,"sync.cbz");File.Copy(first,syncPath);
     var syncBook=LocalLibrary.Inspect(syncPath);
     syncBook.ApplyFields(new Dictionary<string,string?>{["Publisher"]="Sync publisher",["Year"]="2025"},true);

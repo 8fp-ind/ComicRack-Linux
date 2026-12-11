@@ -62,6 +62,7 @@ public sealed class LocalLibrary
     public List<DataPlan> LastDataEdits { get; set; } = new();
     public string? OrganizerTemplate { get; set; }
     public bool OrganizerNumberCollisions { get; set; }
+    public List<OrganizerRelink> LastOrganizerRelinks { get; set; } = new();
 
     public static LocalLibrary Load(string path) =>
         File.Exists(path) ? JsonSerializer.Deserialize<LocalLibrary>(File.ReadAllText(path))

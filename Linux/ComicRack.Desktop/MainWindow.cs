@@ -71,7 +71,7 @@ public sealed class MainWindow : Window
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
-            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Convert to CBZ…",ConvertArchives),
+            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folders",Scan));
@@ -871,6 +871,7 @@ public sealed class MainWindow : Window
         try{Save();}catch{library.OrganizerTemplate=previousTemplate;library.OrganizerNumberCollisions=previousSuffix;throw;}
         active=new CancellationTokenSource();
         int copied=0,linked=0,failed=0;var errors=new List<string>();
+        var newRelinks=new List<OrganizerRelink>();var oldRelinks=library.LastOrganizerRelinks;
         try
         {
             // One operation at a time preserves the completed record updates even if cancelled.
@@ -883,7 +884,8 @@ public sealed class MainWindow : Window
                 if(relink.IsChecked==true)
                 {
                     try{
-                        await Task.Run(()=>LibraryOrganizer.Relink(library,result),active.Token);
+                        var entry=await Task.Run(()=>LibraryOrganizer.Relink(library,result),active.Token);
+                        newRelinks.Add(entry);
                         linked++;
                     }catch(OperationCanceledException){throw;}
                     catch(Exception ex){failed++;errors.Add("Relink failed: "+ex.Message);}
@@ -893,10 +895,40 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            try{if(linked>0)Save();}
-            finally{active.Dispose();active=null;Refresh();}
+            try{
+                if(newRelinks.Count>0){
+                    library.LastOrganizerRelinks=newRelinks;
+                    try{Persist();}
+                    catch{
+                        foreach(var entry in newRelinks){
+                            var book=library.Books.Single(b=>b.Id==entry.BookId);
+                            book.Path=entry.OriginalPath;book.ScanError=entry.OriginalScanError;
+                        }
+                        library.LastOrganizerRelinks=oldRelinks;
+                        throw;
+                    }
+                }
+            }
+            finally{active.Dispose();active=null;RebuildFacets();Refresh();}
         }
         status.Text=$"{copied} copied; {linked} relinked; {failed} skipped or failed. Originals retained. "+string.Join(" | ",errors.Take(3));
+    }
+
+    private async Task UndoOrganizer()
+    {
+        RequireWritable();
+        int count=library.LastOrganizerRelinks.Count;
+        if(count==0)throw new InvalidOperationException("No Organizer relinks to undo.");
+        var dialog=new Window{Title="Undo Organizer relinks",Width=640,Height=240,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
+        panel.Children.Add(new TextBlock{Text=$"Restore {count:N0} library links to the original files? All originals must still be byte-identical to their copies. No files will be deleted or overwritten.",TextWrapping=TextWrapping.Wrap});
+        var go=new Button{Content="Verify and restore original links"};go.Click+=(_,_)=>dialog.Close(true);panel.Children.Add(go);dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            int restored=await Task.Run(()=>LibraryOrganizer.UndoRelinks(library,Persist,active.Token),active.Token);
+            status.Text=$"Restored {restored:N0} original links. Copies retained.";
+        }finally{active.Dispose();active=null;RebuildFacets();Refresh();}
     }
 
     private async Task Duplicates()
