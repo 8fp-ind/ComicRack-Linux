@@ -143,7 +143,7 @@ public static class ComicRackImport
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
         "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookCollectionStatus","BookLocation","BookStore","ISBN"};
-    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","OpenedCount","Rating","BookPrice"};
+    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","OpenedCount","Rating","BookPrice","Week"};
     private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete","Checked"};
     private static string LegacyDateValue(string value)
     {
