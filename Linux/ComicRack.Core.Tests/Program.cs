@@ -1411,7 +1411,7 @@ try
     comparisonBook.ApplyFields(new Dictionary<string,string?>{{"AlternateCount","2"}},false);
     Check(!compareRange.Matches(comparisonBook),"Reversed per-record range does not match");
     bool unsupportedReference=false;
-    try{new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsCount}",UseFieldReferences=true}.Validate();}catch(NotSupportedException){unsupportedReference=true;}
+    try{new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsGapCount}",UseFieldReferences=true}.Validate();}catch(NotSupportedException){unsupportedReference=true;}
     Check(unsupportedReference,"Unsupported aggregate references are rejected");
     string compareFixture=Path.Combine(directory,"legacy-compare.xml");
     File.WriteAllText(compareFixture,"""
@@ -1421,7 +1421,7 @@ try
             <Item xsi:type="ComicSmartListItem"><Name>Text reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>{Publisher}</MatchValue></ComicBookMatcher></Matchers></Item>
             <Item xsi:type="ComicSmartListItem"><Name>Numeric reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{Count}</MatchValue></ComicBookMatcher></Matchers></Item>
             <Item xsi:type="ComicSmartListItem"><Name>Regex quantifier</Name><Matchers><ComicBookMatcher xsi:type="ComicBookTitleMatcher" MatchOperator="7"><MatchValue>^[A-Z]{2}[0-9]{2}$</MatchValue></ComicBookMatcher></Matchers></Item>
-            <Item xsi:type="ComicSmartListItem"><Name>Unknown reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsCount}</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unknown reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsGapCount}</MatchValue></ComicBookMatcher></Matchers></Item>
           </ComicLists>
         </ComicDatabase>
         """);
@@ -1432,6 +1432,43 @@ try
     new LocalLibrary{Books=comparisonImport.Books,Lists=comparisonImport.Lists}.Save(compareJson);
     var compareReload=LibraryRecovery.ReadValidated(compareJson);
     Check(compareReload.Lists[0].Rules.Single().UseFieldReferences&&compareReload.Lists[1].Resolve(compareReload.Books).Count()==1,"Field reference smart lists persist across reload");
+    
+    var seriesA=new LibraryBook{Series="Aggregate",Volume="1",Number="1",Read=true,Path="/fixture/aggregate-1.cbz",Year="2020"};
+    var seriesB=new LibraryBook{Series="Aggregate",Volume="01",Number="2",Path="/fixture/aggregate-2.cbz",Year="2022"};
+    var otherVolume=new LibraryBook{Series="Aggregate",Volume="2",Number="1",Path="/fixture/aggregate-v2.cbz"};
+    seriesA.ApplyFields(new Dictionary<string,string?>{{"Rating","4"},{"Count","2"},{"PageCount","20"},{"SeriesComplete","Yes"}},false);
+    seriesB.ApplyFields(new Dictionary<string,string?>{{"Rating","0"},{"Count","3"},{"PageCount","30"},{"SeriesComplete","No"}},false);
+    var aggregateBooks=new[]{seriesA,seriesB,otherVolume};
+    var aggregateBase=new SavedComicList{Name="One issue only",BookIds=new(){seriesB.Id}};
+    var aggregateList=new SavedComicList{Name="Aggregate context",Smart=true,BaseListId=aggregateBase.Id,Rules=new(){
+        new ComicRule{Field="StatsCount",Operator="Numeric equals",Value="2"},
+        new ComicRule{Field="StatsAverageRating",Operator="Numeric equals",Value="4"},
+        new ComicRule{Field="StatsReadPercentage",Operator="Numeric equals",Value="50"},
+        new ComicRule{Field="StatsPageCount",Operator="Numeric equals",Value="50"},
+        new ComicRule{Field="StatsRunningTimeYears",Operator="Numeric equals",Value="2"},
+        new ComicRule{Field="StatsAllComplete",Operator="Equals",Value="Unknown"},
+        new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsCount}",UseFieldReferences=true}
+    }};
+    foreach(var rule in aggregateList.Rules)rule.Validate();
+    Check(aggregateList.Resolve(aggregateBooks,new[]{aggregateBase,aggregateList}).Single().Id==seriesB.Id,"Series aggregates use whole-library series and volume, not just base-list selection");
+    string aggregateFixture=Path.Combine(directory,"legacy-series-stats.xml");
+    File.WriteAllText(aggregateFixture,"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book><Series>Aggregate</Series><Volume>1</Volume><Number>1</Number></Book><Book><Series>Aggregate</Series><Volume>1</Volume><Number>2</Number></Book></Books>
+          <ComicLists>
+            <Item xsi:type="ComicSmartListItem"><Name>Count</Name><Matchers><ComicBookMatcher xsi:type="SmartListSeriesCountMatcher"><MatchValue>2</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Last issue</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsCount}</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unknown completion</Name><Matchers><ComicBookMatcher xsi:type="SmartListSeriesAllCompleteMatcher" MatchOperator="2"/></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var aggregateImport=ComicRackImport.ImportDatabase(aggregateFixture,"","");
+    Check(aggregateImport.Lists.All(l=>l.UnsupportedReason==null),"Original series aggregate matchers migrate");
+    Check(aggregateImport.Lists[0].Resolve(aggregateImport.Books).Count()==2&&aggregateImport.Lists[1].Resolve(aggregateImport.Books).Single().Number=="2"&&aggregateImport.Lists[2].Resolve(aggregateImport.Books).Count()==2,"Original aggregate and dynamic statistic references resolve");
+    string aggregateJson=Path.Combine(directory,"aggregate.json");
+    new LocalLibrary{Books=aggregateImport.Books,Lists=aggregateImport.Lists}.Save(aggregateJson);
+    var aggregateReload=LibraryRecovery.ReadValidated(aggregateJson);
+    Check(aggregateReload.Lists[1].Resolve(aggregateReload.Books).Single().Number=="2","Series aggregate references persist across reload");
     
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
