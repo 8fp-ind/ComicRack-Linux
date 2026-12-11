@@ -34,7 +34,7 @@ public static class LibraryRecovery
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)
             throw new InvalidDataException("Invalid Organizer profile collection.");
         foreach(var profile in library.OrganizerProfiles)profile.Validate();
-        if(library.LastOrganizerRelinks.Any(x=>x==null||x.BookId==Guid.Empty||string.IsNullOrWhiteSpace(x.OriginalPath)||string.IsNullOrWhiteSpace(x.CopyPath))||
+        if(library.LastOrganizerRelinks.Any(x=>x==null||x.BookId==Guid.Empty||string.IsNullOrWhiteSpace(x.OriginalPath)||string.IsNullOrWhiteSpace(x.CopyPath)||(x.FinalizationHash!=null&&(x.FinalizationHash.Length!=64||x.FinalizationHash.Any(c=>!Uri.IsHexDigit(c)))))||
            library.LastOrganizerRelinks.Select(x=>x.BookId).Distinct().Count()!=library.LastOrganizerRelinks.Count)
             throw new InvalidDataException("Invalid organizer relink journal.");
         if(library.Lists.Any(x=>x==null||x.Rules==null||x.BookIds==null||x.FilteredIds==null||x.ChildListIds==null)||library.Lists.Select(x=>x.Id).Distinct().Count()!=library.Lists.Count)

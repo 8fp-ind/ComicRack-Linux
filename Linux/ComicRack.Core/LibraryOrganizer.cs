@@ -11,9 +11,12 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
     public DateTime? SourceModifiedUtc { get; init; }
 }
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
-public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError);
+public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError)
+{
+    public string? FinalizationHash {get;init;}
+}
 
-/// <summary>Verified copying, reversible relinking and optional recoverable original-file renaming; never delete source data.</summary>
+/// <summary>Verified copying, reversible relinking and explicitly confirmed move finalization.</summary>
 public static class LibraryOrganizer
 {
     private static string Component(string? value, string fallback)
@@ -206,6 +209,10 @@ public static class LibraryOrganizer
                 VerifyIdentical(backup,entry.CopyPath,token);
                 continue;
             }
+            if(entry.FinalizationHash!=null&&!Exists(entry.OriginalPath)){
+                VerifyHash(entry.CopyPath,entry.FinalizationHash,token);
+                continue;
+            }
             VerifyIdentical(entry.OriginalPath,entry.CopyPath,token);
             actions.Add((entry.OriginalPath,backup,entry.CopyPath));
         }
@@ -221,7 +228,66 @@ public static class LibraryOrganizer
         return parked;
     }
 
-    // Restore only unchanged links to byte-identical originals. No file is deleted or overwritten.
+    private static string HashFile(string path,CancellationToken token)
+    {
+        RejectLinkedParents(path);
+        if(new FileInfo(path).LinkTarget!=null)throw new IOException("Organizer refuses symbolic links.");
+        using var input=File.OpenRead(path);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer=new byte[128*1024];int count;
+        while((count=input.Read(buffer,0,buffer.Length))!=0){token.ThrowIfCancellationRequested();hash.AppendData(buffer,0,count);}
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+    private static void VerifyHash(string path,string expected,CancellationToken token){
+        if(!string.Equals(HashFile(path,token),expected,StringComparison.Ordinal))
+            throw new IOException("Comic differs from the verified relocation fingerprint.");
+    }
+
+    // Only after explicitly confirmed relocation: persist the verified fingerprint BEFORE removing a parked original.
+    // After a crash the same journal permits retry or reconstruction of the original from the unchanged copy.
+    public static int FinalizeMoves(LocalLibrary library,Action persist,CancellationToken token=default)
+    {
+        var journal=library.LastOrganizerRelinks;
+        var books=library.Books.ToDictionary(b=>b.Id);
+        var occupied=library.Books.Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
+        var prepared=new List<OrganizerRelink>();
+        foreach(var entry in journal){
+            token.ThrowIfCancellationRequested();
+            string backup=RecoveryPath(entry);
+            if(!books.TryGetValue(entry.BookId,out var book)||book.Path!=entry.CopyPath||occupied.Contains(entry.OriginalPath)||occupied.Contains(backup)||Exists(entry.OriginalPath))
+                throw new InvalidOperationException("Library or original paths changed; finalize refused. Park originals first.");
+            if(Exists(backup)){
+                VerifyIdentical(backup,entry.CopyPath,token);
+                string hash=HashFile(backup,token);
+                VerifyHash(entry.CopyPath,hash,token);
+                prepared.Add(entry with{FinalizationHash=hash});
+            }else{
+                if(entry.FinalizationHash==null)throw new IOException("Recovery file missing without a verified fingerprint.");
+                VerifyHash(entry.CopyPath,entry.FinalizationHash,token);
+                prepared.Add(entry);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        library.LastOrganizerRelinks=prepared;
+        try{persist();}catch{library.LastOrganizerRelinks=journal;throw;}
+        int removed=0;
+        foreach(var entry in prepared){
+            token.ThrowIfCancellationRequested();
+            string backup=RecoveryPath(entry);
+            if(!Exists(backup))continue;
+            if(Exists(entry.OriginalPath))throw new IOException("Original path has been reoccupied.");
+            VerifyIdentical(backup,entry.CopyPath,token);
+            VerifyHash(backup,entry.FinalizationHash!,token);
+            VerifyHash(entry.CopyPath,entry.FinalizationHash!,token);
+            token.ThrowIfCancellationRequested();
+            File.Delete(backup);
+            removed++;
+        }
+        return removed;
+    }
+
+    // Restore unchanged originals, including reconstructing finalized moves from a verified copy.
+    // No current comic copy is deleted or overwritten.
     public static int UndoRelinks(LocalLibrary library,Action persist,CancellationToken token=default)
     {
         var journal=library.LastOrganizerRelinks;
@@ -241,7 +307,9 @@ public static class LibraryOrganizer
             string backup=RecoveryPath(entry);
             if(Exists(backup)&&Exists(entry.OriginalPath))
                 throw new IOException("Both original and recovery paths exist; undo refused.");
-            VerifyIdentical(Exists(backup)?backup:entry.OriginalPath,entry.CopyPath,token);
+            if(!Exists(backup)&&!Exists(entry.OriginalPath)&&entry.FinalizationHash!=null)
+                VerifyHash(entry.CopyPath,entry.FinalizationHash,token);
+            else VerifyIdentical(Exists(backup)?backup:entry.OriginalPath,entry.CopyPath,token);
             changes.Add((book,entry,book.ScanError));
         }
         // Restore physical paths first. On interruption the unchanged journal can be retried.
@@ -253,6 +321,11 @@ public static class LibraryOrganizer
                 RejectLinkedParents(change.Entry.OriginalPath);
                 if(Exists(change.Entry.OriginalPath))throw new IOException("Original path now occupied.");
                 File.Move(backup,change.Entry.OriginalPath,false);
+            }else if(!Exists(change.Entry.OriginalPath)&&change.Entry.FinalizationHash!=null){
+                VerifyHash(change.Entry.CopyPath,change.Entry.FinalizationHash,token);
+                var restored=CopyAsync(new[]{new OrganizePlan(change.Entry.CopyPath,change.Entry.OriginalPath,null)},token:token).GetAwaiter().GetResult().Single();
+                if(!restored.Success)throw new IOException(restored.Error??"Original could not be restored.");
+                VerifyHash(change.Entry.OriginalPath,change.Entry.FinalizationHash,token);
             }
         }
         token.ThrowIfCancellationRequested();

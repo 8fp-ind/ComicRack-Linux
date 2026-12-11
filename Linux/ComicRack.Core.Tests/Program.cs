@@ -484,6 +484,28 @@ try
     Check(LibraryOrganizer.UndoRelinks(relocationReloaded,()=>relocationReloaded.Save(relocationJournalPath))==1&&
         File.Exists(relocationSource)&&!File.Exists(relocationRecovery)&&File.Exists(relocationPlan.Destination)&&
         relocationReloaded.Books.Single().Path==relocationSource&&relocationReloaded.Books.Single().LastPage==2,"Undo restores original filename and library identity");
+    string finalizeSource=Path.Combine(directory,"finalize-fixture.cbr");File.Copy(first,finalizeSource);
+    var finalizeBook=new LibraryBook{Path=finalizeSource,Series="Finalize",Number="1"};
+    var finalizeLibrary=new LocalLibrary{Books=new(){finalizeBook}};
+    var finalizePlan=LibraryOrganizer.Plan(finalizeLibrary.Books,Path.Combine(directory,"finalize-target")).Single();
+    var finalizeCopy=(await LibraryOrganizer.CopyAsync(new[]{finalizePlan})).Single();
+    var finalizeEntry=LibraryOrganizer.Relink(finalizeLibrary,finalizeCopy);
+    finalizeLibrary.LastOrganizerRelinks.Add(finalizeEntry);
+    string finalizeJournal=Path.Combine(directory,"finalize-journal.json");finalizeLibrary.Save(finalizeJournal);
+    LibraryOrganizer.ParkOriginals(finalizeLibrary);
+    string finalizeBackup=LibraryOrganizer.RecoveryPath(finalizeEntry);
+    bool finalizeSaveFailed=false;
+    try{LibraryOrganizer.FinalizeMoves(finalizeLibrary,()=>throw new IOException("save failed"));}catch(IOException){finalizeSaveFailed=true;}
+    Check(finalizeSaveFailed&&File.Exists(finalizeBackup)&&finalizeLibrary.LastOrganizerRelinks.Single().FinalizationHash==null,"Move finalization requires durable verified journal before removing backup");
+    Check(LibraryOrganizer.FinalizeMoves(finalizeLibrary,()=>finalizeLibrary.Save(finalizeJournal))==1&&!File.Exists(finalizeBackup)&&File.Exists(finalizePlan.Destination),"Finalization removes only verified recovery file");
+    var finalizedReload=LibraryRecovery.ReadValidated(finalizeJournal);
+    Check(LibraryOrganizer.FinalizeMoves(finalizedReload,()=>finalizedReload.Save(finalizeJournal))==0,"Finalization is restartable");
+    File.AppendAllText(finalizePlan.Destination,"changed");
+    bool finalizeUndoBlocked=false;
+    try{LibraryOrganizer.UndoRelinks(finalizedReload,()=>{});}catch(IOException){finalizeUndoBlocked=true;}
+    Check(finalizeUndoBlocked&&!File.Exists(finalizeSource),"Finalized undo refuses changed destination");
+    File.Copy(first,finalizePlan.Destination,true);
+    Check(LibraryOrganizer.UndoRelinks(finalizedReload,()=>finalizedReload.Save(finalizeJournal))==1&&File.Exists(finalizeSource)&&File.Exists(finalizePlan.Destination)&&finalizedReload.Books.Single().Path==finalizeSource,"Finalized undo reconstructs original from verified destination");
     string syncPath=Path.Combine(directory,"sync.cbz");File.Copy(first,syncPath);
     var syncBook=LocalLibrary.Inspect(syncPath);
     syncBook.ApplyFields(new Dictionary<string,string?>{["Publisher"]="Sync publisher",["Year"]="2025"},true);

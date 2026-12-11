@@ -72,7 +72,7 @@ public sealed class MainWindow : Window
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
-            Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
+            Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Finalize verified moves / reclaim disk space…",FinalizeOrganizerMoves),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folders",Scan));
@@ -1060,6 +1060,29 @@ public sealed class MainWindow : Window
         }finally{active.Dispose();active=null;Refresh();}
     }
 
+    private async Task FinalizeOrganizerMoves()
+    {
+        RequireWritable();
+        var journal=library.LastOrganizerRelinks;
+        if(journal.Count==0)throw new InvalidOperationException("Organize, relink and park the originals first.");
+        var dialog=new Window{Title="Finalize verified moves",Width=760,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new DockPanel{Margin=new Thickness(16)};
+        var header=new StackPanel{Spacing=8};
+        header.Children.Add(new TextBlock{Text="This removes the parked original backups after verifying their linked copies. It reclaims disk space but leaves only the destination copy. Undo can recreate an original only while its destination bytes are unchanged and the last journal is retained. Keep an independent backup before proceeding.",TextWrapping=TextWrapping.Wrap});
+        var consent=new CheckBox{Content="I understand the parked backups will be permanently removed."};header.Children.Add(consent);
+        DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
+        var go=new Button{Content="Verify and finalize moves",IsEnabled=false};consent.IsCheckedChanged+=(_,_)=>go.IsEnabled=consent.IsChecked==true;
+        go.Click+=(_,_)=>dialog.Close(true);DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);
+        panel.Children.Add(new ListBox{ItemsSource=journal.Select(e=>LibraryOrganizer.RecoveryPath(e)+" → retained: "+e.CopyPath).ToArray()});
+        dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            int removed=await Task.Run(()=>LibraryOrganizer.FinalizeMoves(library,Persist,active.Token),active.Token);
+            status.Text=$"Finalized {removed:N0} moves. Verified destination copies retained.";
+        }finally{active.Dispose();active=null;Refresh();}
+    }
+
     private async Task UndoOrganizer()
     {
         RequireWritable();
@@ -1067,7 +1090,7 @@ public sealed class MainWindow : Window
         if(count==0)throw new InvalidOperationException("No Organizer relinks to undo.");
         var dialog=new Window{Title="Undo Organizer relinks",Width=640,Height=240,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text=$"Restore {count:N0} library links to the original files? Originals (including renamed recovery files) must still be byte-identical to their copies. Recovery filenames will be restored. No files will be deleted or overwritten.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text=$"Restore {count:N0} library links to the original files? Originals or recovery files must match their copies. Finalized moves can be reconstructed only from unchanged verified copies. No existing comic files will be deleted or overwritten.",TextWrapping=TextWrapping.Wrap});
         var go=new Button{Content="Verify and restore original links"};go.Click+=(_,_)=>dialog.Close(true);panel.Children.Add(go);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();active=new CancellationTokenSource();
