@@ -43,6 +43,7 @@ internal sealed class DataManagerWindow : Window
         AddButton(bar,"Import presets",ImportPresets);
         AddButton(bar,"Import original Data Manager profile",ImportLegacy);
         AddButton(bar,"Export saved presets",ExportPresets);
+        AddButton(bar,"Edit profile hierarchy",EditHierarchy);
         AddButton(bar,"Edit full profile (advanced)",EditFullProfile);
         body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);body.Children.Add(profileSummary);
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
@@ -101,7 +102,7 @@ internal sealed class DataManagerWindow : Window
                 yield return new string(' ',depth*2)+node.Name+$" — {node.Conditions.Count} conditions, {node.Actions.Count} actions";
                 foreach(var step in node.Steps??[])foreach(var line in Describe(step,depth+1))yield return line;
             }
-            profileSummary.Text="Imported ordered profile. Preview executes the complete hierarchy; Edit full profile (advanced) can create an edited copy.\n"+string.Join("\n",Describe(loadedProfile,0));
+            profileSummary.Text="Imported ordered profile. Use Edit profile hierarchy for graphical editing or Edit full profile (advanced) for structured text.\n"+string.Join("\n",Describe(loadedProfile,0));
         }
         name.IsEnabled=loadedProfile==null;matchAny.IsEnabled=loadedProfile==null;
         Invalidate();
@@ -188,6 +189,17 @@ internal sealed class DataManagerWindow : Window
         foreach(var r in conditionRows)result.Conditions.Add(r.Read());
         foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
         result.Validate();return result;
+    }
+    private async Task EditHierarchy()
+    {
+        var current=ReadRules();
+        var editor=new DataHierarchyWindow(current);
+        var edited=await editor.ShowDialog<DataRuleSet?>(this);
+        if(edited==null)return;
+        edited.Name+=" (edited)";edited.Validate();
+        library.DataRules.Add(edited);
+        try{saveLibrary();}catch{library.DataRules.Remove(edited);throw;}
+        ReloadPresets(edited);Load(edited);status.Text="Edited profile copy saved. Generate a new preview.";
     }
     private async Task EditFullProfile()
     {

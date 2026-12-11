@@ -120,7 +120,7 @@ public static class LegacyDataManagerImport
         string field=Attr(e,"field"),modifier=Attr(e,"modifier"),value=Attr(e,"value");
         string? custom=LegacyDataOperations.CustomName(field);
         if(custom!=null)field=CustomMetadata.Field;
-        if(!MetadataFields.All.Contains(field)||e.Attribute("value")==null||string.IsNullOrEmpty(modifier))
+        if(!LegacyDataOperations.IsConditionField(field)||e.Attribute("value")==null||string.IsNullOrEmpty(modifier))
             throw new NotSupportedException("Unsupported legacy field or parameter: "+field);
         return(field,modifier,value,custom);
     }

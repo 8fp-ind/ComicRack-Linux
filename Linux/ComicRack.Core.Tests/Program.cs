@@ -1195,6 +1195,12 @@ try
         var retryClient=new ComicVineClient(retryHttp,TimeSpan.Zero);
         Check((await retryClient.SearchVolumesAsync("fixture-key","Retry")).Single().Id==123,"Comic Vine retries a rate-limited request");
     }
+    File.WriteAllText(stageSixFixture,"""
+        <collection version="2"><ruleset name="File and read filters" rulesetmode="AND"><rule field="FileFormat" modifier="Is" value="CBR"/><rule field="FileIsMissing" modifier="Is" value="False"/><rule field="HasBeenRead" modifier="Is" value="Yes"/><rule field="ReadPercentage" modifier="GreaterEq" value="100"/><action field="Notes" modifier="SetValue" value="{FileName}"/></ruleset></collection>
+        """);
+    var derivedLegacyBook=new LibraryBook{Path=first,Read=true};
+    var derivedLegacyPlan=DataManager.Preview(new[]{derivedLegacyBook},LegacyDataManagerImport.Import(stageSixFixture)).Single();
+    Check(derivedLegacyPlan.Error==null&&derivedLegacyPlan.Changes.Single().After==Path.GetFileName(first),"Legacy read and file conditions and field references");
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {

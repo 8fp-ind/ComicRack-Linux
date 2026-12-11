@@ -9,12 +9,31 @@ public static class LegacyDataOperations
     internal static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
     private static readonly Regex Reference=new(@"\{([A-Za-z_][^},]{2,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
+    public static readonly string[] ConditionModifiers=["Is","IsAnyOf","Not","NotIsAnyOf","Contains","NotContains","ContainsAnyOf","NotContainsAnyOf","ContainsAllOf","NotContainsAllOf","StartsWith","NotStartsWith","StartsWithAnyOf","NotStartsWithAnyOf","Greater","GreaterEq","Less","LessEq","Range","NotRange","RegEx","NotRegEx"];
+    public static readonly string[] ActionModifiers=["SetValue","Calc","Add","Remove","Replace","RemoveLeading","RegexReplace","RegExVarReplace","RegExVarAppend"];
+    public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize"];
+    internal static bool IsConditionField(string field)=>MetadataFields.All.Contains(field)||ReadOnlyFields.Contains(field);
+    internal static string? ReadField(LibraryBook book,string field){
+        string path=book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path;
+        return field switch{
+            "FileDirectory"=>Path.GetDirectoryName(path)??"",
+            "FileName"=>Path.GetFileName(path),
+            "FilePath"=>path,
+            "FileFormat"=>Path.GetExtension(path).TrimStart('.').ToUpperInvariant(),
+            "FileIsMissing"=>path.Length>0&&!File.Exists(path)?"True":"False",
+            "HasBeenRead"=>book.Read?"True":"False",
+            "HasBeenOpened"=>book.Read||book.LastPage>0?"True":"False",
+            "ReadPercentage"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
+            "FileSize"=>(book.ScannedLength??book.ImportedFileSize??-1).ToString(CultureInfo.InvariantCulture),
+            _=>book.Field(field)
+        };
+    }
     internal static string? CustomName(string field)=>field.StartsWith("Custom(",StringComparison.Ordinal)&&field.EndsWith(")",StringComparison.Ordinal)&&field.Length>8?field[7..^1]:null;
     internal static void ValidateTemplate(string value)
     {
         foreach(Match match in Reference.Matches(value)){
             string name=match.Groups[1].Value;
-            if(name is not ("newline" or "tab")&&!MetadataFields.All.Contains(name)&&CustomName(name)==null)
+            if(name is not ("newline" or "tab")&&!IsConditionField(name)&&CustomName(name)==null)
                 throw new NotSupportedException("Unknown legacy field reference: "+name);
         }
     }
@@ -40,9 +59,9 @@ public static class LegacyDataOperations
     private static decimal Number(string value)=>decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var n)?n:throw new ArgumentException("Invalid legacy numeric value: "+value);
     internal static void ValidateCondition(string field,string modifier,string value)
     {
-        if(!MetadataFields.All.Contains(field))throw new NotSupportedException("Unknown legacy field: "+field);
+        if(!IsConditionField(field))throw new NotSupportedException("Unknown legacy field: "+field);
         ValidateTemplate(value);
-        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
+        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize",multi=Multi.Contains(field);
         string op=modifier switch{"Not"=>"Is","NotIsAnyOf"=>"IsAnyOf","NotContains"=>"Contains","NotContainsAnyOf"=>"ContainsAnyOf","NotContainsAllOf"=>"ContainsAllOf","NotStartsWith"=>"StartsWith","NotStartsWithAnyOf"=>"StartsWithAnyOf","NotRange"=>"Range","NotRegEx"=>"RegEx",_=>modifier};
         bool valid=op switch{
             "Is" or "IsAnyOf"=>true,
@@ -58,10 +77,11 @@ public static class LegacyDataOperations
     internal static bool Match(string field,string modifier,string value,LibraryBook book,string? customName=null)
     {
         ValidateCondition(field,modifier,value);
-        string actual=(customName==null?book.Field(field):CustomMetadata.Get(book.Field(CustomMetadata.Field),customName))??"",expected=Expand(value,book.Field);
-        bool numeric=Numeric.Contains(field),multi=Multi.Contains(field);
+        string actual=(customName==null?ReadField(book,field):CustomMetadata.Get(book.Field(CustomMetadata.Field),customName))??"",expected=Expand(value,f=>ReadField(book,f));
+        bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize",multi=Multi.Contains(field);
         string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
-        bool Equal(string left,string right)=>numeric?Number(left)==Number(right):left.Equals(right,Compare);
+        bool Equal(string left,string right)=>numeric?Number(left)==Number(right):field is "FileIsMissing" or "HasBeenRead" or "HasBeenOpened"?NormalizeBool(left)==NormalizeBool(right):left.Equals(right,Compare);
+        static string NormalizeBool(string value)=>value.Trim().ToUpperInvariant() switch{"TRUE" or "YES" or "1"=>"true","FALSE" or "NO" or "0"=>"false",_=>value.Trim().ToUpperInvariant()};
         bool Is()
         {
             if(!multi)return Equal(actual,expected);

@@ -297,3 +297,8 @@ Build 48770817214 passed desktop and both Mint jobs but the core test still clas
 ### Interactive Organizer metadata selection
 
 Original list-field(separator)(issue/series) tokens now import to MultiValue(field,mode,separator). The desktop gathers candidates by publisher/series/volume and optionally issue number; series choices include the entire library run. The user can exclude values in a dedicated dialog before any path preview or file operation. Selections are limited to the current batch, initially all selected, and do not alter metadata. Original persistent AlwaysUse rules and selection-as-subfolders are not replicated. New tests require CI verification.
+
+
+### Group 3 — graphical hierarchy and derived metadata rules
+
+Build 48771988928 passed all four jobs, including the counter, read/yes-no and interactive multi-value core regressions. This update adds a detached graphical Data Manager hierarchy editor with ordered child groups, editable legacy and native condition/action rows, nested AND/OR/NOT conditions, and action reordering. It saves a validated new preset without modifying the original. Read-only legacy conditions and references support FileDirectory, FileName, FilePath, FileFormat (extension), FileIsMissing, HasBeenRead, HasBeenOpened (inferred from available progress), ReadPercentage and FileSize; write actions remain limited to supported metadata. These are native approximations of some derived legacy fields. Tests for the new code are pending. Original per-installation Data Manager settings, further legacy date/field semantics, full Windows plugin ABI and archival write parity remain open.
