@@ -1282,6 +1282,36 @@ try
         Check(ranked[0].Id==123,"Volume suggestions prioritize matching publisher and title");
     }
 
+    // Native calendar smart-list operators: no host timezone conversion or partial publication dates.
+    var calendarBook=new LibraryBook{Year="2024",Path="/fixture/calendar.cbz"};
+    calendarBook.ApplyFields(new Dictionary<string,string?>{{"Month","2"},{"Day","29"},{"AddedTime","2024-03-01T00:15:00+14:00"},{"ReleasedTime","2024-02-29T23:59:59-06:00"}},true);
+    var calendarRule=new ComicRule{Field="Published",Operator="Date is",Value="2024-02-29"};
+    calendarRule.Validate();
+    Check(calendarRule.Matches(calendarBook),"Smart list publication leap day");
+    calendarRule.Field="AddedTime";calendarRule.Value="2024-03-01";
+    Check(calendarRule.Matches(calendarBook),"Smart list keeps stored calendar date across timezones");
+    calendarRule.Field="ReleasedTime";calendarRule.Operator="Date between";calendarRule.Value="2024-02-01";calendarRule.Value2="2024-02-29";
+    calendarRule.Validate();
+    Check(calendarRule.Matches(calendarBook),"Smart list inclusive date range");
+    calendarRule.Operator="Date before";calendarRule.Value="2024-03-01";
+    Check(calendarRule.Matches(calendarBook),"Smart list strict date before");
+    calendarRule.Operator="Date after";calendarRule.Value="2024-02-29";
+    Check(!calendarRule.Matches(calendarBook),"Smart list strict date after");
+    calendarRule.Field="Published";calendarBook.ApplyFields(new Dictionary<string,string?>{{"Day","30"}},true);
+    Check(!calendarRule.Matches(calendarBook),"Smart list rejects impossible publication date");
+    calendarRule.Negate=true;Check(calendarRule.Matches(calendarBook),"Negated date rule includes missing dates");
+    bool invalidDateRule=false;
+    try{new ComicRule{Field="Published",Operator="Date between",Value="2024-03-01",Value2="2024-02-01"}.Validate();}catch(ArgumentException){invalidDateRule=true;}
+    Check(invalidDateRule,"Smart list rejects reversed date range");
+    invalidDateRule=false;
+    try{new ComicRule{Field="Series",Operator="Date is",Value="2024-01-01"}.Validate();}catch(ArgumentException){invalidDateRule=true;}
+    Check(invalidDateRule,"Smart list rejects date operator on text");
+    var calendarList=new SavedComicList{Name="Calendar list",Smart=true,Rules=new(){new ComicRule{Field="AddedTime",Operator="Date is",Value="2024-03-01"}}};
+    var calendarLibrary=new LocalLibrary{Books=new(){calendarBook},Lists=new(){calendarList}};
+    string calendarSnapshot=Path.Combine(directory,"calendar.json");calendarLibrary.Save(calendarSnapshot);
+    var calendarReload=LibraryRecovery.ReadValidated(calendarSnapshot);
+    Check(calendarReload.Lists.Single().Resolve(calendarReload.Books).Single().Id==calendarBook.Id,"Date smart list persists across library reload");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
