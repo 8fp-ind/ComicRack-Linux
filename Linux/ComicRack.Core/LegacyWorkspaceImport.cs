@@ -13,7 +13,12 @@ public static class LegacyWorkspaceImport
         [101]="Status",[1]="Series",[2]="Number",[3]="Volume",[4]="Title",[7]="PageCount",[8]="Year",
         [10]="FileName",[11]="Writer",[12]="Penciller",[15]="Rating",[17]="ReadingProgress",[19]="Genre",
         [20]="Publisher",[23]="CoverArtist",[25]="FileSize",[31]="Tags",[34]="Format",[53]="BookOwner",
-        [54]="BookCondition",[56]="BookLocation",[57]="ISBN"
+        [54]="BookCondition",[55]="BookCollectionStatus",[56]="BookLocation",[57]="ISBN",
+        [5]="OpenedTime",[6]="AddedTime",[13]="Inker",[14]="Colorist",[21]="Count",[22]="Letterer",[24]="Editor",
+        [26]="AlternateSeries",[27]="AlternateNumber",[28]="AlternateCount",[29]="Month",[32]="Imprint",[33]="LanguageISO",
+        [35]="BlackAndWhite",[36]="Manga",[38]="AgeRating",[40]="Characters",[45]="Teams",[46]="Locations",[47]="Web",
+        [48]="CommunityRating",[50]="BookPrice",[51]="BookAge",[52]="BookStore",[58]="SeriesComplete",[63]="ScanInformation",
+        [64]="StoryArc",[65]="SeriesGroup",[66]="MainCharacterOrTeam",[67]="Review",[68]="Day",[70]="ReleasedTime",[72]="Translator"
     };
     private static readonly Dictionary<int,int> Sorts=new(){
         [1]=0,[20]=1,[8]=2,[4]=3,[9]=4,[11]=5,[19]=6,[7]=7,[2]=8,[3]=9,[17]=10,[25]=11
