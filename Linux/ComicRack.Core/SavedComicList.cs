@@ -19,7 +19,7 @@ public sealed class ComicRule
     public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead","OpenedCount"}).Concat(SeriesRuleStatistics.Fields).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead","OpenedCount","Week"}).Concat(SeriesRuleStatistics.Fields).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
     internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -132,6 +132,7 @@ public sealed class ComicRule
             "HasCustomValues"=>CustomMetadata.Parse(b.Field(CustomMetadata.Field)).Count>0?"Yes":"No",
             "CustomValue"=>CustomMetadata.Get(b.Field(CustomMetadata.Field),CustomValueName!)??"",
             "Published"=>PublishedDate(b),
+            "Week"=>RuleDate(PublishedDate(b),out var published)?CultureInfo.InvariantCulture.Calendar.GetWeekOfYear(published.ToDateTime(TimeOnly.MinValue),CalendarWeekRule.FirstDay,DayOfWeek.Monday).ToString(CultureInfo.InvariantCulture):"-1",
             "CurrentPage"=>b.LastPage.ToString(CultureInfo.InvariantCulture),
             "LastPageRead"=>(b.FurthestPageRead??b.LastPage).ToString(CultureInfo.InvariantCulture),
             "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
