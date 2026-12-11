@@ -176,8 +176,13 @@ public static class ComicRackImport
                 rule.MatchAny=ReadMode(matcher);rule.Children=ReadChildren(matcher,depth+1);
                 if(rule.Children.Count==0)throw new NotSupportedException("Empty matcher group");
             }else{
-                if(!type.StartsWith("ComicBook")||!type.EndsWith("Matcher"))throw new NotSupportedException("Unsupported matcher: "+type);
-                string field=type[9..^7];
+                string field;
+                if(type.StartsWith("SmartListSeries",StringComparison.Ordinal)&&type.EndsWith("Matcher",StringComparison.Ordinal)){
+                    string statistic=type[15..^7];
+                    field=statistic switch{"PercentRead"=>"StatsReadPercentage","MinYear"=>"StatsFirstYear","MaxYear"=>"StatsLastYear",_=>"Stats"+statistic};
+                    if(!SeriesRuleStatistics.Fields.Contains(field))throw new NotSupportedException("Unsupported series matcher: "+type);
+                }else if(type.StartsWith("ComicBook")&&type.EndsWith("Matcher"))field=type[9..^7];
+                else throw new NotSupportedException("Unsupported matcher: "+type);
                 string op=Value(matcher,"MatchOperator");
                 rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
                 field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime","Opened"=>"OpenedTime",_=>field};rule.Field=field;
@@ -187,7 +192,7 @@ public static class ComicRackImport
                     rule.Value2="";
                 }
                 if(ComicRule.ContainsReferenceExpression(rule.Value)||ComicRule.ContainsReferenceExpression(rule.Value2)){
-                    if(field=="CustomValue"||ImportedYesNo.Contains(field)||field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published")
+                    if(field=="CustomValue"||(ImportedYesNo.Contains(field)||field=="StatsAllComplete")||field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published")
                         throw new NotSupportedException("Unsupported dynamic matcher type.");
                     if(ImportedStrings.Contains(field)&&op is not ("" or "0" or "1" or "4" or "5"))
                         throw new NotSupportedException("Dynamic multi-value and regex matchers are unsupported.");
@@ -200,7 +205,7 @@ public static class ComicRackImport
                         rule.Value=LegacyDateValue(rule.Value);
                         if(op=="4")rule.Value2=LegacyDateValue(rule.Value2);
                     }
-                }else if(ImportedYesNo.Contains(field)){
+                }else if((ImportedYesNo.Contains(field)||field=="StatsAllComplete")){
                     rule.Operator="Equals";
                     rule.Value=field=="Manga"?op switch{"" or "0"=>"Yes","1"=>"YesAndRightToLeft","2"=>"No","3"=>"Unknown",_=>throw new NotSupportedException("Unknown manga operator")}:op switch{"" or "0"=>"Yes","1"=>"No","2"=>"Unknown",_=>throw new NotSupportedException("Unknown Yes/No operator")};
                 }else if(ImportedStrings.Contains(field)){
@@ -212,7 +217,7 @@ public static class ComicRackImport
                     }
                     if(rule.Operator=="Regex")rule.IgnoreCase=false;
                     if(rule.Operator=="List contains")rule.IgnoreCase=true;
-                }else if(ImportedNumbers.Contains(field)){
+                }else if(ImportedNumbers.Contains(field)||SeriesRuleStatistics.NumericFields.Contains(field)){
                     rule.MissingNumericAsZero=field=="Rating";
                     rule.MissingNumericAsMinusOne=field!="Rating";
                     rule.Operator=op switch{"" or "0"=>"Numeric equals","1"=>"Greater than","2"=>"Less than","3"=>"Between",_=>throw new NotSupportedException("Unsupported numeric operator")};
