@@ -509,6 +509,22 @@ public sealed class App : Application
                 });
                 base.OnFrameworkInitializationCompleted();return;
             }
+            if(desktop.Args?.Contains("--smoke-classic")==true){
+                string temporary=Directory.CreateTempSubdirectory("comicrack-classic-smoke-").FullName;
+                string path=Path.Combine(temporary,"fixture.cbz");
+                using(var archive=ZipFile.Open(path,ZipArchiveMode.Create))
+                using(var output=archive.CreateEntry("page1.png").Open())
+                    output.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABgAAAAgCAIAAACHPC9vAAAAJ0lEQVR4nGOUjNrCQA3ARBVTRg0aNWjUoFGDRg0aNWjUoFGDBtwgAK68AWcr1CRtAAAAAElFTkSuQmCC"));
+                var classic=new MainWindow(true);
+                desktop.MainWindow=classic;
+                classic.Opened+=(_,_)=>Dispatcher.UIThread.Post(async()=>{
+                    int exit=0;
+                    try{await classic.SmokeClassic(path);}
+                    catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}
+                    finally{desktop.Shutdown(exit);Directory.Delete(temporary,true);}
+                });
+                base.OnFrameworkInitializationCompleted();return;
+            }
             bool smoke = desktop.Args?.Contains("--smoke-ui") == true;
             var window = new MainWindow(smoke,desktop.Args?.Where(a=>!a.StartsWith("--",StringComparison.Ordinal)));
             desktop.MainWindow = window;
