@@ -110,20 +110,20 @@ jobs:
           ln -s /opt/comicrack-linux/ComicRack.Linux /tmp/cr-package/usr/bin/comicrack-linux
           cat > /tmp/cr-package/DEBIAN/control <<'EOF'
           Package: comicrack-linux-preview
-          Version: 1.0.0~rc1+gitBUILD_NUMBER
+          Version: 1.0.0+gitBUILD_NUMBER
           Section: graphics
           Priority: optional
           Architecture: amd64
           Maintainer: ComicRack Linux development
           Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu70 | libicu72 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils, p7zip-full
-          Description: Native ComicRack Linux desktop release candidate
-           Essential workflows implemented; not yet a verified stable release.
+          Description: Native ComicRack Linux desktop 1.0 qualification build
+           Final-numbered build for verification; public stable release approval pending.
           EOF
           sed -i "s/BUILD_NUMBER/$GITHUB_RUN_NUMBER/g" /tmp/cr-package/DEBIAN/control
           cp Linux/packaging/comicrack-linux.svg /tmp/cr-package/usr/share/icons/hicolor/scalable/apps/
           cat > /tmp/cr-package/usr/share/applications/comicrack-linux.desktop <<'EOF'
           [Desktop Entry]
-          Name=ComicRack Linux (1.0 RC)
+          Name=ComicRack Linux
           Exec=comicrack-linux %F
           Icon=comicrack-linux
           MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;application/x-cb7;application/x-cbt;
@@ -132,8 +132,8 @@ jobs:
           Terminal=false
           EOF
           mkdir -p /tmp/cr-artifacts
-          dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_1.0.0~rc1_amd64.deb
-          dpkg-deb --contents /tmp/cr-artifacts/comicrack-linux-preview_1.0.0~rc1_amd64.deb > /tmp/cr-package-contents.txt
+          dpkg-deb --root-owner-group --build /tmp/cr-package /tmp/cr-artifacts/comicrack-linux-preview_1.0.0_amd64.deb
+          dpkg-deb --contents /tmp/cr-artifacts/comicrack-linux-preview_1.0.0_amd64.deb > /tmp/cr-package-contents.txt
           for notice in BUILD-INFO.txt Upstream-Source-LICENSE.txt Upstream-Application-License.txt RELEASE-CHECKLIST.md RELEASE-NOTES-1.0.md; do
             grep -F "./usr/share/doc/comicrack-linux-preview/$notice" /tmp/cr-package-contents.txt
             grep -F "./opt/comicrack-linux/NOTICE/$notice" /tmp/cr-package-contents.txt
@@ -142,8 +142,8 @@ jobs:
           (cd /tmp/cr-artifacts && sha256sum *.deb *.tar.gz > SHA256SUMS)
       - name: Install and launch generated Debian package
         run: |
-          sudo apt-get install -y /tmp/cr-artifacts/comicrack-linux-preview_1.0.0~rc1_amd64.deb
-          test "$(comicrack-linux --version)" = 1.0.0-rc.1
+          sudo apt-get install -y /tmp/cr-artifacts/comicrack-linux-preview_1.0.0_amd64.deb
+          test "$(comicrack-linux --version)" = 1.0.0
           timeout 45s xvfb-run -a comicrack-linux --smoke-ui
           timeout 60s xvfb-run -a comicrack-linux --smoke-covers
       - name: Verify installed package library preflight and privacy
@@ -157,11 +157,11 @@ jobs:
       - name: Build development AppImage
         run: |
           sudo apt-get install -y squashfs-tools
-          bash Linux/packaging/build-appimage.sh /tmp/comicrack-publish /tmp/cr-appimage/ComicRack-Linux-1.0-RC1-x86_64.AppImage
+          bash Linux/packaging/build-appimage.sh /tmp/comicrack-publish /tmp/cr-appimage/ComicRack-Linux-1.0-x86_64.AppImage
       - name: Test AppImage without FUSE
         run: |
-          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-1.0-RC1-x86_64.AppImage --appimage-extract-and-run --smoke-ui
-          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-1.0-RC1-x86_64.AppImage --appimage-extract-and-run --smoke-covers
+          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-1.0-x86_64.AppImage --appimage-extract-and-run --smoke-ui
+          timeout 90s xvfb-run -a /tmp/cr-appimage/ComicRack-Linux-1.0-x86_64.AppImage --appimage-extract-and-run --smoke-covers
           cd /tmp/cr-appimage
           sha256sum *.AppImage > SHA256SUMS
       - name: Store development AppImage
@@ -185,13 +185,13 @@ jobs:
         with:
           name: comicrack-linux-preview-x64
           path: /tmp/mint-test-artifact
-      # One-time RC1 upgrade baseline: last verified feature-complete 0.1.0 artifact.
+      # One-time 1.0 upgrade baseline: verified RC1 artifact.
       # This pinned Actions artifact expires January 10, 2027; remove this step
-      # or update the baseline after recording the RC1 upgrade result.
+      # or update the baseline after recording the final 1.0 upgrade result.
       - uses: actions/download-artifact@v4
         with:
           name: comicrack-linux-preview-x64
-          run-id: 48806865628
+          run-id: 48810543575
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: /tmp/mint-test-baseline
       - name: Test packaged desktop in Linux Mint userspace
@@ -210,15 +210,16 @@ jobs:
               sha256sum -c SHA256SUMS
               apt-get update
               (cd /baseline && sha256sum -c SHA256SUMS)
-              apt-get install -y xvfb xauth python3 /baseline/comicrack-linux-preview_0.1.0_amd64.deb
+              apt-get install -y xvfb xauth python3 /baseline/comicrack-linux-preview_1.0.0~rc1_amd64.deb
               useradd -m -s /bin/bash cr-test
               runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh prepare
               runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data comicrack-linux --verify-library /home/cr-test/acceptance-data/comicrack-linux/library.json
+              test "$(comicrack-linux --version)" = 1.0.0-rc.1
               old_version="$(dpkg-query -W -f="\${Version}" comicrack-linux-preview)"
-              apt-get install -y /packages/comicrack-linux-preview_1.0.0~rc1_amd64.deb
+              apt-get install -y /packages/comicrack-linux-preview_1.0.0_amd64.deb
               new_version="$(dpkg-query -W -f="\${Version}" comicrack-linux-preview)"
               dpkg --compare-versions "$new_version" gt "$old_version"
-              test "$(comicrack-linux --version)" = 1.0.0-rc.1
+              test "$(comicrack-linux --version)" = 1.0.0
               dpkg -s comicrack-linux-preview
               runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh check
               runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
@@ -234,7 +235,7 @@ jobs:
               test -f /opt/comicrack-linux/NOTICE/RELEASE-NOTES-1.0.md
               runuser -u cr-test -- mkdir -p /home/cr-test/.local/share/comicrack-linux
               runuser -u cr-test -- sh -c "printf preserved > /home/cr-test/.local/share/comicrack-linux/upgrade-marker"
-              apt-get install -y --reinstall /packages/comicrack-linux-preview_1.0.0~rc1_amd64.deb
+              apt-get install -y --reinstall /packages/comicrack-linux-preview_1.0.0_amd64.deb
               test "$(cat /home/cr-test/.local/share/comicrack-linux/upgrade-marker)" = preserved
               runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
               runuser -u cr-test -- env XDG_DATA_HOME=/home/cr-test/acceptance-data bash /test-installed-library.sh check
