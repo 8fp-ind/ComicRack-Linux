@@ -219,3 +219,8 @@ The native naming engine now accepts optional affixes (for example {Title| - |})
 ### Imported empty metadata defaults
 
 Original EmptyData entries for supported metadata naming tokens now convert to an optional fallback value. A missing field emits its fallback instead of normal prefix/suffix text. Native path sanitization still applies, including trimming surrounding whitespace, so exact legacy spacing and illegal-character substitutions are not promised. Unsupported separators in defaults are rejected. Conditional tokens still evaluate the actual metadata, not the fallback. Advanced regex conditions, arbitrary field transformations and original exclusion filters are not implemented. New tests require CI verification.
+
+
+## Organizer regex conditions and native browser controls
+
+Builds 48694161600, 48694381963, 48694544531 and 48694771030 passed all jobs, covering recoverable relocation, legacy naming imports, optional tokens and imported empty defaults. Latest additions: bounded legacy regex condition subset (beginning-of-string matching, 100 ms timeout, 256-character patterns; nested groups, backslashes, braces and pipes are not supported in this template syntax); optional restriction of Organizer selection to a saved list; valid-entry count before copying; additional browser sort modes and descending order; clear browser filters. Static and script-generated list order is preserved. Native list filtering is not automatic import of the original exclusion XML. New commit requires CI verification. Full original feature parity remains outstanding.

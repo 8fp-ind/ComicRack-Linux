@@ -33,7 +33,7 @@ public static class LibraryOrganizer
 
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
-    private static readonly Regex Placeholder=new(@"\{([?!]?)([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*)(?:\|([^{}|/\\]*))?)?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    private static readonly Regex Placeholder=new(@"\{([?!]~?)?([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*)(?:\|([^{}|/\\]*))?)?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
     public static string BuildRelativePath(LibraryBook book,string template)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
@@ -50,7 +50,7 @@ public static class LibraryOrganizer
                 string condition=m.Groups[1].Value,key=m.Groups[2].Value;
                 bool optional=m.Groups[6].Success;
                 if((condition.Length>0&&!optional)||(m.Groups[5].Success&&condition.Length==0)||
-                    (condition=="?"&&!m.Groups[5].Success)||(condition.Length>0&&m.Groups[8].Success))
+                    ((condition=="?"||condition.EndsWith('~'))&&!m.Groups[5].Success)||(condition.Length>0&&m.Groups[8].Success))
                     throw new ArgumentException("Invalid optional or conditional template token.");
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
@@ -70,8 +70,14 @@ public static class LibraryOrganizer
                 if(optional){
                     bool missing=string.IsNullOrWhiteSpace(value)||(value=="-1"&&key is ("Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day"));
                     if(condition.Length>0){
-                        bool match=m.Groups[5].Success?string.Equals(missing?"":value,m.Groups[5].Value,StringComparison.Ordinal):missing;
-                        if(condition=="!"&&m.Groups[5].Success)match=!match;
+                        bool match;
+                        if(condition.EndsWith('~')){
+                            string pattern=m.Groups[5].Value;
+                            if(pattern.Length>256)throw new ArgumentException("Organizer regular expression exceeds 256 characters.");
+                            var hit=Regex.Match(missing?"":value??"",pattern,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+                            match=hit.Success&&hit.Index==0;
+                        }else match=m.Groups[5].Success?string.Equals(missing?"":value,m.Groups[5].Value,StringComparison.Ordinal):missing;
+                        if(condition.StartsWith('!')&&m.Groups[5].Success)match=!match;
                         return match?m.Groups[6].Value+m.Groups[7].Value:"";
                     }
                     return missing?(m.Groups[8].Success?Component(m.Groups[8].Value,""):""):m.Groups[6].Value+Component(value,"")+m.Groups[7].Value;
@@ -97,13 +103,17 @@ public static class LibraryOrganizer
         }
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false)
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null)
     {
         if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
         root=Path.GetFullPath(root);
         var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return books.Select(book=>{
-            string destination=Path.Combine(root,BuildRelativePath(book,template));
+            if(includedIds!=null&&!includedIds.Contains(book.Id))
+                return new OrganizePlan(book.Path,"","Excluded by selected reading list");
+            string destination;
+            try{destination=Path.Combine(root,BuildRelativePath(book,template));}
+            catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}
             string? error=null;
             if(!File.Exists(book.Path))error="Source missing";
             else if(Path.GetFullPath(book.Path)==destination)error="Already organized";

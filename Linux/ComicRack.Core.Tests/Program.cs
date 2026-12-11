@@ -270,6 +270,16 @@ try
     Check(organizerDefaultsProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerDefaultsBook,organizerDefaultsProfile.Template)==Path.Combine("Independent","Batman(Untitled)Special.cbr"),"Imported empty defaults replace absent values without normal affixes");
     organizerDefaultsBook.Publisher="DC";organizerDefaultsBook.Title="Return";organizerDefaultsBook.Number="7";
     Check(LibraryOrganizer.BuildRelativePath(organizerDefaultsBook,organizerDefaultsProfile.Template!)==Path.Combine("DC","Batman - Return #007.cbr"),"Present values retain normal affixes and padding");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Regex"><FolderTemplate>{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ [Annual]&lt;?format(!^Ann.*)&gt;}{ [Other]&lt;!format(!^Ann.*)&gt;}</FileTemplate></Profile>
+        """);
+    var organizerRegexProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var organizerRegexBook=new LibraryBook{Path=first,Series="Batman",Format="Annual"};
+    Check(organizerRegexProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerRegexBook,organizerRegexProfile.Template)==Path.Combine("Batman","Batman [Annual].cbr"),"Legacy Organizer anchored regex match");
+    organizerRegexBook.Format="Not Annual";
+    Check(LibraryOrganizer.BuildRelativePath(organizerRegexBook,organizerRegexProfile.Template!)==Path.Combine("Batman","Batman [Other].cbr"),"Legacy regex uses beginning-of-string semantics");
+    var organizerFiltered=LibraryOrganizer.Plan(new[]{organizerRegexBook,editable.Books[0]},Path.Combine(directory,"filtered-organizer"),includedIds:new HashSet<Guid>{organizerRegexBook.Id});
+    Check(organizerFiltered[0].Error==null&&organizerFiltered[1].Error=="Excluded by selected reading list","Organizer plan filters by saved-list membership");
     File.WriteAllText(legacyOrganizerPath,"<!DOCTYPE Profile [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><Profile Name='unsafe'><FileTemplate>&x;</FileTemplate></Profile>");
     bool legacyOrganizerXmlBlocked=false;
     try{LegacyOrganizerImport.Import(legacyOrganizerPath);}catch(System.Xml.XmlException){legacyOrganizerXmlBlocked=true;}

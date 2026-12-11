@@ -44,9 +44,16 @@ public static class LegacyOrganizerImport
                 if(name=="Custom")throw new NotSupportedException("Custom conditional fields are unsupported.");
                 string comparison="";
                 if(args.Length>0){
-                    if(!args.StartsWith('(')||!args.EndsWith(')')||args[1..^1].StartsWith('!')||args.Contains('|'))
-                        throw new NotSupportedException("Only literal equality conditions are supported.");
-                    comparison="="+args[1..^1];
+                    if(!args.StartsWith('(')||!args.EndsWith(')')||args.Contains('|'))
+                        throw new NotSupportedException("Unsupported naming condition.");
+                    string operand=args[1..^1];
+                    if(operand.StartsWith('!')){
+                        operand=operand[1..];
+                        if(operand.Length==0||operand.Length>256)throw new NotSupportedException("Invalid legacy regex condition.");
+                        _=new Regex(operand,RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+                        condition+="~";
+                    }
+                    comparison="="+operand;
                 }else if(condition=="?")throw new NotSupportedException("Equality condition needs a value.");
                 return "{"+condition+field+comparison+"|"+prefix+"|"+suffix+"}";
             }

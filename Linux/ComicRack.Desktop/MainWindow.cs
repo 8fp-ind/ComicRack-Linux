@@ -21,7 +21,8 @@ public sealed class MainWindow : Window
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private bool restoringSelection;
     private bool detailsDeferred;
-    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count" }, SelectedIndex = 0 };
+    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count", "Issue number", "Volume", "Read progress", "File size" }, SelectedIndex = 0 };
+    private readonly CheckBox descendingSort=new(){Content="Descending"};
     private readonly ComboBox seriesFilter = new();
     private readonly ComboBox publisherFilter = new();
     private readonly Image cover = new() { Height = 240, Stretch = Stretch.Uniform };
@@ -65,7 +66,7 @@ public sealed class MainWindow : Window
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
-        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
@@ -108,11 +109,12 @@ public sealed class MainWindow : Window
         var center = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
         center.Children.Add(new ScrollViewer { Content = sidebar });
         var browser = new DockPanel();
-        var facets = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
+        var facets = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,Auto") };
         seriesFilter.PlaceholderText = "All series"; publisherFilter.PlaceholderText = "All publishers";
         facets.Children.Add(seriesFilter);
         Grid.SetColumn(publisherFilter,1); facets.Children.Add(publisherFilter);
         Grid.SetColumn(sort,2); facets.Children.Add(sort);
+        Grid.SetColumn(descendingSort,3);facets.Children.Add(descendingSort);
         DockPanel.SetDock(facets,Dock.Top); browser.Children.Add(facets);
         var headers = MakeRow("Series", "Issue", "Volume", "Title", "Year", "Publisher", "Status", true);
         DockPanel.SetDock(headers,Dock.Top); browser.Children.Add(headers);
@@ -124,6 +126,7 @@ public sealed class MainWindow : Window
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => Refresh();
+        descendingSort.IsCheckedChanged+=(_,_)=>Refresh();
         Closing+=async(_,e)=>{
             if(active!=null){e.Cancel=true;active.Cancel();status.Text="Cancelling current operation; close again when it finishes.";return;}
             if(smoke||closingApproved||loadFailed||lockFailed||!File.Exists(EventTrustPath))return;
@@ -224,7 +227,8 @@ public sealed class MainWindow : Window
             items = items.Where(x=>x.Series.Equals(series,StringComparison.OrdinalIgnoreCase));
         if (publisherFilter.SelectedIndex > 0 && publisherFilter.SelectedItem is string publisher)
             items = items.Where(x=>x.Publisher.Equals(publisher,StringComparison.OrdinalIgnoreCase));
-        if (savedLists.SelectedItem is not SavedComicList { IsStatic: true } and not SavedComicList { ScriptSource:not null })
+        bool customOrder=savedLists.SelectedItem is SavedComicList {IsStatic:true} or SavedComicList {ScriptSource:not null};
+        if (!customOrder){
             items = sort.SelectedIndex switch {
                 1 => items.OrderBy(x=>x.Publisher,StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 2 => items.OrderBy(x=>x.Year).ThenBy(x=>x.Series),
@@ -233,8 +237,15 @@ public sealed class MainWindow : Window
                 5 => items.OrderBy(x=>x.Field("Writer"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 6 => items.OrderBy(x=>x.Field("Genre"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 7 => items.OrderBy(x=>int.TryParse(x.Field("PageCount"),out var count)?count:0).ThenBy(x=>x.Series),
+                8 => items.OrderBy(x=>x.Number,NaturalNameComparer.Instance).ThenBy(x=>x.Series),
+                9 => items.OrderBy(x=>int.TryParse(x.Volume,out var volume)?volume:-1).ThenBy(x=>x.Series).ThenBy(x=>x.Number,NaturalNameComparer.Instance),
+                10 => items.OrderBy(x=>x.Read?100:x.LastPage>0&&int.TryParse(x.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(x.LastPage+1)/pages):0).ThenBy(x=>x.Series),
+                11 => items.OrderBy(x=>x.ScannedLength??x.ImportedFileSize??-1).ThenBy(x=>x.Series),
                 _ => LocalLibrary.SortDefault(items)
             };
+            if(descendingSort.IsChecked==true)items=items.Reverse();
+        }
+        descendingSort.IsEnabled=!customOrder;sort.IsEnabled=!customOrder;
         var selectedIds = Selected().Select(x=>x.Id).ToHashSet();
         var displayed = items.ToArray();
         restoringSelection=true;
@@ -248,6 +259,13 @@ public sealed class MainWindow : Window
         ShowDetails();
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
             status.Text = unsupported.UnsupportedReason;
+    }
+    private Task ClearBrowserFilters()
+    {
+        rebuildingFacets=true;
+        try{search.Text="";filter.SelectedIndex=0;seriesFilter.SelectedIndex=0;publisherFilter.SelectedIndex=0;}
+        finally{rebuildingFacets=false;}
+        Refresh();return Task.CompletedTask;
     }
     private Task ToggleListFolder()
     {
@@ -853,7 +871,7 @@ public sealed class MainWindow : Window
         choice.SelectionChanged+=(_,_)=>Update();Update();
         var dialog=new Window{Title="Import original Organizer naming pattern",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal equality, missing-field conditions and simple empty-field defaults are supported; advanced conditions and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Optional fields, literal and limited regex conditions, missing-field conditions and simple empty-field defaults are supported; complex regex syntax and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(choice);panel.Children.Add(explanation);panel.Children.Add(accept);
         accept.Click+=(_,_)=>dialog.Close(true);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this)||choice.SelectedItem is not LegacyOrganizerTemplate {Template:not null} selectedProfile)return;
@@ -872,24 +890,35 @@ public sealed class MainWindow : Window
         if(folders.Count==0)return;
         string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
         var template=new TextBox{Text=library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate};
+        var eligibleLists=library.Lists.Where(l=>l.UnsupportedReason==null).ToArray();
+        var listFilter=new ComboBox{ItemsSource=new object[]{"All selected comics"}.Concat(eligibleLists.Cast<object>()).ToArray(),SelectedIndex=0};
         var numberCollisions=new CheckBox{Content="Add numbered suffixes to conflicting destinations (never overwrite)",IsChecked=library.OrganizerNumberCollisions};
         var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
         var next=new Button{Content="Preview destinations"};
-        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=390,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=460,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
         form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
-        form.Children.Add(template);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
+        form.Children.Add(template);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
         if(relink.IsChecked==true&&LibraryOrganizer.HasParkedOriginals(library))
             throw new InvalidOperationException("Undo the previous recoverable relocation before replacing its journal. Copy-only organization is still available.");
         string selectedTemplate=template.Text??"";bool addSuffix=numberCollisions.IsChecked==true;
-        var plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix));
+        var chosenList=listFilter.SelectedItem as SavedComicList;
+        RequireWritable();active=new CancellationTokenSource();
+        IReadOnlyList<OrganizePlan> plan;
+        try{
+            plan=await Task.Run(()=>{
+                active.Token.ThrowIfCancellationRequested();
+                var allowed=chosenList?.Resolve(library.Books,library.Lists).Select(b=>b.Id).ToHashSet();
+                return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed);
+            },active.Token);
+        }finally{active.Dispose();active=null;}
         var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
         var header=new TextBlock{Text=relink.IsChecked==true?"Copies will be verified before relinking library records. Originals are retained; existing destinations are not overwritten.":"Copy and verify SHA-256: originals and library links stay unchanged.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
-        var go=new Button{Content="Copy valid entries"};go.Click+=(_,_)=>preview.Close(true);
+        var go=new Button{Content=$"Copy {plan.Count(p=>p.Error==null):N0} valid entries",IsEnabled=plan.Any(p=>p.Error==null)};go.Click+=(_,_)=>preview.Close(true);
         DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
         dock.Children.Add(new ListBox{ItemsSource=plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error==null?"":" ["+x.Error+"]")).ToArray()});
         preview.Content=dock;
