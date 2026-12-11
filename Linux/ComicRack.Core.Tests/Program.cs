@@ -244,6 +244,20 @@ try
     savedOrganizer.Save(organizerSettingsPath);
     var loadedOrganizer=LibraryRecovery.ReadValidated(organizerSettingsPath);
     Check(loadedOrganizer.OrganizerTemplate=="{Series}/{Number:000}"&&loadedOrganizer.OrganizerNumberCollisions,"Organizer preferences survive validated library reload");
+    string legacyOrganizerPath=Path.Combine(directory,"legacy-organizer.lop");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profiles>
+          <Profile Name="Simple" Version="2.1"><BaseFolder>D:\Comics</BaseFolder><FolderTemplate>{&lt;publisher&gt;}\{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ #&lt;number3&gt;}</FileTemplate></Profile>
+          <Profile Name="Custom" Version="2.1"><FolderTemplate>{&lt;Custom(Shelf)&gt;}</FolderTemplate><UseFileName>false</UseFileName></Profile>
+          <Profile Name="Unsupported"><FileTemplate>{&lt;counter(1)(2)(3)&gt;}</FileTemplate></Profile>
+        </Profiles>
+        """);
+    var legacyOrganizerPatterns=LegacyOrganizerImport.Import(legacyOrganizerPath);
+    Check(legacyOrganizerPatterns.Count==3&&legacyOrganizerPatterns[0].Template=="{Publisher}/{Series}/{Series} #{Number:000}"&&legacyOrganizerPatterns[1].Template=="{Custom(Shelf)}/{FileName}"&&legacyOrganizerPatterns[2].Error!=null,"Import original Organizer naming subset and report unsupported patterns");
+    File.WriteAllText(legacyOrganizerPath,"<!DOCTYPE Profile [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><Profile Name='unsafe'><FileTemplate>&x;</FileTemplate></Profile>");
+    bool legacyOrganizerXmlBlocked=false;
+    try{LegacyOrganizerImport.Import(legacyOrganizerPath);}catch(System.Xml.XmlException){legacyOrganizerXmlBlocked=true;}
+    Check(legacyOrganizerXmlBlocked,"Original Organizer importer rejects external XML entities");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

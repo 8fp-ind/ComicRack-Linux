@@ -71,7 +71,7 @@ public sealed class MainWindow : Window
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
-            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
+            Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folders",Scan));
@@ -834,6 +834,33 @@ public sealed class MainWindow : Window
             }
             status.Text=$"Converted {done}; failed {errors.Count}. "+string.Join(" | ",errors.Take(3));
         }finally{active.Dispose();active=null;}
+    }
+
+    private async Task ImportOrganizerProfile()
+    {
+        RequireWritable();
+        var path=await PickXml("Select original Library Organizer profile",new[]{"*.lop","*.xml","*.dat"});
+        if(path==null)return;
+        var imported=await Task.Run(()=>LegacyOrganizerImport.Import(path));
+        var choice=new ComboBox{ItemsSource=imported,SelectedIndex=0};
+        var explanation=new TextBlock{TextWrapping=TextWrapping.Wrap};
+        var accept=new Button{Content="Use converted naming template"};
+        void Update(){
+            var selected=choice.SelectedItem as LegacyOrganizerTemplate;
+            explanation.Text=selected?.Error??selected?.Template??"Select a profile.";
+            accept.IsEnabled=selected?.Template!=null;
+        }
+        choice.SelectionChanged+=(_,_)=>Update();Update();
+        var dialog=new Window{Title="Import original Organizer naming pattern",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
+        panel.Children.Add(new TextBlock{Text="Naming conversion only: original destination, exclusions, failed-field rules, substitutions, spacing, illegal-character settings and move/delete options are NOT imported. Empty fields and conditional affixes may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(choice);panel.Children.Add(explanation);panel.Children.Add(accept);
+        accept.Click+=(_,_)=>dialog.Close(true);dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this)||choice.SelectedItem is not LegacyOrganizerTemplate {Template:not null} selectedProfile)return;
+        RequireWritable();string? previous=library.OrganizerTemplate;
+        library.OrganizerTemplate=selectedProfile.Template;
+        try{Persist();}catch{library.OrganizerTemplate=previous;throw;}
+        status.Text="Imported naming pattern. Select comics and open Organizer to review destinations.";
     }
 
     private async Task Organize()
