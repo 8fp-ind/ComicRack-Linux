@@ -579,6 +579,24 @@ public sealed class App : Application
                 });
                 base.OnFrameworkInitializationCompleted();return;
             }
+            if(desktop.Args?.Contains("--smoke-loaded-library")==true)
+            {
+                // This test mode is only for explicitly prepared disposable fixtures.
+                string? root=Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+                if(string.IsNullOrWhiteSpace(root)||!Path.IsPathFullyQualified(root)||
+                    !File.Exists(Path.Combine(root,".comicrack-package-test"))||
+                    File.Exists(Path.Combine(root,"comicrack-linux","plugin-event-approvals.json")))
+                    throw new InvalidOperationException("Package acceptance requires a dedicated fixture data directory.");
+                var fixtureWindow=new MainWindow();
+                desktop.MainWindow=fixtureWindow;
+                fixtureWindow.Opened+=(_,_)=>Dispatcher.UIThread.Post(()=>{
+                    int exit=0;
+                    try{fixtureWindow.SmokeLoadedLibrary();}
+                    catch(Exception ex){Console.Error.WriteLine(ex);exit=1;}
+                    finally{desktop.Shutdown(exit);}
+                });
+                base.OnFrameworkInitializationCompleted();return;
+            }
             bool smoke = desktop.Args?.Contains("--smoke-ui") == true;
             var window = new MainWindow(smoke,desktop.Args?.Where(a=>!a.StartsWith("--",StringComparison.Ordinal)));
             desktop.MainWindow = window;
