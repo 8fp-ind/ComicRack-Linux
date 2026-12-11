@@ -2,21 +2,21 @@
 
 ## ⬇ Download the Linux Mint / Debian installer
 
-[![Download Linux .deb package](https://img.shields.io/badge/Download-Linux%20.deb%20(x86__64)-brightgreen?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48809197928/artifacts/16535054551)
+[![Download Linux .deb package](https://img.shields.io/badge/Download-Linux%20.deb%20(x86__64)-brightgreen?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054/artifacts/16536875899)
 
-**Version 0.1.0 development preview — December 11, 2026.** Native Linux, no Wine required.
+**Version 1.0.0 RC1 — verified release candidate — December 11, 2026.** Native Linux, no Wine required.
 
 1. Sign in to GitHub and download the linked **comicrack-linux-preview-x64** artifact ZIP.
-2. Extract `comicrack-linux-preview_0.1.0_amd64.deb`.
+2. Extract `comicrack-linux-preview_1.0.0~rc1_amd64.deb`.
 3. Double-click the DEB in Linux Mint, or run:
 
 ```bash
-sudo apt install ./comicrack-linux-preview_0.1.0_amd64.deb
+sudo apt install ./comicrack-linux-preview_1.0.0~rc1_amd64.deb
 ```
 
-[Verified successful build and artifacts](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48809197928) | [Newer successful builds](https://github.com/8fp-ind/ComicRack-Linux/actions/workflows/linux-native-core.yml?query=branch%3Alinux-port+is%3Asuccess) | [Linux development documentation](https://github.com/8fp-ind/ComicRack-Linux/tree/linux-port/Linux)
+[Verified successful build and artifacts](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054) | [Newer successful builds](https://github.com/8fp-ind/ComicRack-Linux/actions/workflows/linux-native-core.yml?query=branch%3Alinux-port+is%3Asuccess) | [Linux development documentation](https://github.com/8fp-ind/ComicRack-Linux/tree/linux-port/Linux)
 
-The current GitHub Actions artifact expires January 10, 2027; newer successful builds are listed above. This is the verified feature-complete testing prototype for the revised native 1.0 scope, not a stable 1.0 release. Automated Debian installation, desktop tests, and Linux Mint 21.3/22.3 userspace container tests passed. Essential native 1.0 features are implemented and frozen; physical-desktop acceptance, live Comic Vine verification and release clearance remain. Full Windows feature/plugin parity is deferred until after 1.0. Populated-library reinstall/removal tests passed. The 1.0 RC1 source and packaging are under verification; this download remains the last verified 0.1.0 package. Back up your library and test with copies of comics. Redistribution permissions for the upstream decompiled source have not been verified.
+The current GitHub Actions artifact expires January 10, 2027; newer successful builds are listed above. This is the verified feature-complete 1.0 release candidate, not a stable 1.0 release. Automated Debian installation, desktop tests, and Linux Mint 21.3/22.3 userspace container tests passed. Essential native 1.0 features are implemented and frozen; physical-desktop acceptance, live Comic Vine verification and release clearance remain. Full Windows feature/plugin parity is deferred until after 1.0. Populated-library reinstall/removal tests passed. RC1 has passed all four automated jobs, including actual upgrades from 0.1.0 on Mint 21.3 and 22.3. This is the verified RC1 installer. Back up your library and test with copies of comics. Redistribution permissions for the upstream decompiled source have not been verified.
 
 ---
 
