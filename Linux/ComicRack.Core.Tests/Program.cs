@@ -341,6 +341,12 @@ try
     bool organizerReportCollision=false;
     try{LibraryOrganizer.ExportPlanCsv(organizerReportPath,new[]{boundsPlan});}catch(IOException){organizerReportCollision=true;}
     Check(organizerReportCollision&&File.ReadAllText(organizerReportPath)==organizerReport,"Organizer report never overwrites existing files");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Counter"><FolderTemplate>{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;counter(10)(2)(3)&gt;}{ - &lt;series&gt;}</FileTemplate></Profile>
+        """);
+    var counterProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var counterPlans=LibraryOrganizer.Plan(new[]{boundFirst,boundDifferent,boundLast},boundRoot,counterProfile.Template!,includedIds:new HashSet<Guid>{boundFirst.Id,boundLast.Id});
+    Check(counterProfile.Error==null&&Path.GetFileName(counterPlans[0].Destination)=="010 - Bounds.cbr"&&counterPlans[1].Error!=null&&Path.GetFileName(counterPlans[2].Destination)=="012 - Bounds.cbz","Organizer counter numbering is deterministic and skips excluded records");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
@@ -1109,6 +1115,9 @@ try
     Check(arithmeticBook.Series=="Batman"&&arithmeticBook.Number=="18"&&arithmeticBook.Year=="2021","Named capture changes visible to following arithmetic actions");
     Check(LegacyArithmetic.Evaluate("2 + 3 * (4 - 1)") == 11 && LegacyArithmetic.Evaluate("5.5 % 2") == 1.5m,"Arithmetic precedence and decimal remainder");
     Check(LegacyArithmetic.Evaluate("2 ** 3 ** 2")==512m && LegacyArithmetic.Evaluate("-2 ** 2")==-4m && LegacyArithmetic.Evaluate("2 ** -3")==0.125m && LegacyArithmetic.Evaluate("-7 // 2")==-4m,"Bounded power precedence, negative powers and floor division");
+    Check(LegacyArithmetic.Evaluate("max(abs(-3), round(4.25,1)) + int(2.9)")==6.3m&&LegacyArithmetic.Evaluate("min(9, floor(4.9), ceil(2.1))")==3m&&LegacyArithmetic.Evaluate("-7 % 3")==2m,"Bounded numeric functions and signed modulo");
+    bool unknownCalcFunction=false;try{LegacyArithmetic.Evaluate("exec(1)");}catch(ArgumentException){unknownCalcFunction=true;}
+    Check(unknownCalcFunction,"Reject unknown calculation functions");
     bool excessivePower=false;try{LegacyArithmetic.Evaluate("2 ** 1000");}catch(ArgumentException){excessivePower=true;}
     Check(excessivePower,"Reject excessive exponent");
     File.WriteAllText(arithmeticProfile,"""

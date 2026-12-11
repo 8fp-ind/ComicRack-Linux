@@ -59,7 +59,7 @@ public static class LibraryOrganizer
         var last=members.OrderBy(b=>b.Number,LocalLibrary.IssueNumberComparer).ThenBy(b=>b.Path,StringComparer.Ordinal).Last();
         return new(first,last);
     }
-    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null,OrganizerSeriesBounds? seriesBounds=null)
+    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null,OrganizerSeriesBounds? seriesBounds=null,int sequenceIndex=0)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
             throw new ArgumentException("Enter a relative template with / between folders.");
@@ -91,7 +91,14 @@ public static class LibraryOrganizer
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
                     value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[3].Value.Trim());
-                else if(key=="FirstLetter"&&m.Groups[3].Success){
+                else if(key=="Counter"&&m.Groups[3].Success){
+                    if(condition.Length>0||m.Groups[4].Success)throw new ArgumentException("Counter does not support conditions or extra padding.");
+                    string[] args=m.Groups[3].Value.Split(',',StringSplitOptions.TrimEntries);
+                    if(args.Length!=3||!long.TryParse(args[0],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long start)||!long.TryParse(args[1],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long step)||!int.TryParse(args[2],NumberStyles.None,CultureInfo.InvariantCulture,out int width)||width<0||width>8||sequenceIndex<0)
+                        throw new ArgumentException("Counter requires start, increment, and padding (0–8).");
+                    long number=checked(start+checked(step*sequenceIndex));
+                    value=number.ToString(width==0?"0":new string('0',width),CultureInfo.InvariantCulture);
+                }else if(key=="FirstLetter"&&m.Groups[3].Success){
                     string field=m.Groups[3].Value.Trim();
                     if(!Tokens.Contains(field)||field==CustomMetadata.Field)throw new ArgumentException("Unknown first-letter field: "+field);
                     value=FirstLetter(field=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(field));
@@ -158,12 +165,15 @@ public static class LibraryOrganizer
         var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var selected=books.ToArray();
         var bounds=(wholeLibrary??selected).GroupBy(SeriesKey).ToDictionary(g=>g.Key,g=>Bounds(g));
+        int sequenceIndex=0;
         return selected.Select(book=>{
             if(includedIds!=null&&!includedIds.Contains(book.Id))
                 return new OrganizePlan(book.Path,"","Excluded by Organizer filter");
+            int index=sequenceIndex++;
             string destination;
-            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting,bounds.GetValueOrDefault(SeriesKey(book))));}
+            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting,bounds.GetValueOrDefault(SeriesKey(book)),index));}
             catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}
+            catch(OverflowException){return new OrganizePlan(book.Path,"","Naming counter overflow");}
             string? error=null;
             if(!File.Exists(book.Path))error="Source missing";
             else if(Path.GetFullPath(book.Path)==destination)error="Already organized";

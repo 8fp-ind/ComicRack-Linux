@@ -63,7 +63,7 @@ public static class LegacyOrganizerImport
         ["penciller"]="Penciller",["storyarc"]="StoryArc",["seriesgroup"]="SeriesGroup",
         ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["startyear"]="StartYear",["EndYear"]="EndYear",["startmonth"]="StartMonthName",["startmonth#"]="StartMonth",["EndMonth"]="EndMonthName",["EndMonth#"]="EndMonth",["firstissuenumber"]="FirstIssueNumber",["lastissuenumber"]="LastIssueNumber",["CommunityRating"]="CommunityRating"
     };
-    private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
+    private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|(?:\([^{}<>/\\()]*\))+)>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private static readonly HashSet<string> ShadowFields=new(StringComparer.Ordinal){"Series","Number","Count","Year","Volume","Title","Format"};
     private static string Translate(string text,IReadOnlyDictionary<string,string> emptyDefaults)
@@ -77,7 +77,13 @@ public static class LegacyOrganizerImport
             if(name.StartsWith('?')||name.StartsWith('!')){condition=name[..1];name=name[1..];}
             if(prefix.Contains('|')||suffix.Contains('|'))throw new NotSupportedException("Literal pipes in legacy affixes are unsupported.");
             string field;
-            if(name=="first"&&args.StartsWith('(')&&args.EndsWith(')')){
+            if(name=="counter"){
+                if(condition.Length>0)throw new NotSupportedException("Conditional counters are unsupported.");
+                var parameters=Regex.Matches(args,@"\(([^()]*)\)",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)).Select(x=>x.Groups[1].Value).ToArray();
+                if(parameters.Length!=3)throw new NotSupportedException("Counter requires three arguments.");
+                if(parameters[2].Length==0)parameters[2]="0";
+                field="Counter("+string.Join(",",parameters)+")";args="";
+            }else if(name=="first"&&args.StartsWith('(')&&args.EndsWith(')')){
                 string requested=args[1..^1].Replace(" ","");
                 if(requested.StartsWith("Shadow",StringComparison.Ordinal))requested=requested[6..];
                 string? canonical=MetadataFields.All.FirstOrDefault(x=>MetadataFields.IsArchiveField(x)&&x.Equals(requested,StringComparison.OrdinalIgnoreCase));

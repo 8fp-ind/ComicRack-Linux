@@ -104,7 +104,12 @@ public static class LegacyDataOperations
         if(modifier switch{"SetValue"=>false,"Add" or "Remove"=>numeric,"RemoveLeading"=>numeric||multi,"RegexReplace"=>multi||numeric,"Replace"=>numeric,"Calc"=>!numeric&&field is not ("Number" or "AlternateNumber"),"RegExVarReplace" or "RegExVarAppend"=>multi||numeric,_=>true})
             throw new NotSupportedException("Unsupported legacy action: "+field+"."+modifier);
         if(modifier is "RegexReplace" or "Replace"&&Params(value).Length!=2)throw new ArgumentException("Legacy replacement requires two parameters.");
-        if(modifier=="Calc"&&!Regex.IsMatch(Reference.Replace(value,"1"),@"^[0-9.()+*/%\s-]+$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))throw new NotSupportedException("Calc supports arithmetic only, not executable Python.");
+        if(modifier=="Calc"){
+            string syntax=Reference.Replace(value,"1");
+            syntax=Regex.Replace(syntax,@"\b(?:abs|int|trunc|float|floor|ceil|min|max|round)(?=\s*\()","",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+            if(!Regex.IsMatch(syntax,@"^[0-9.(),+*/%\s-]+$",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)))
+                throw new NotSupportedException("Calc supports arithmetic and approved numeric functions only, not executable Python.");
+        }
     }
     internal static Dictionary<string,string?> Capture(string field,string modifier,string value,Func<string,string?> get,string? customName)
     {
