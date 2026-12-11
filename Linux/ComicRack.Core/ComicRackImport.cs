@@ -1,6 +1,7 @@
 using System.Xml;
 using System.IO.Compression;
 using System.Xml.Linq;
+using System.Globalization;
 
 namespace ComicRack.Linux.Core;
 
@@ -72,6 +73,10 @@ public static class ComicRackImport
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
                 ImportedFileSize=long.TryParse(Value(e,"FileSize"),out long importedSize)&&importedSize>=0?importedSize:null,
                 Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) };
+            // Original XmlSerializer names differ from the native property names.
+            foreach(var (native,legacy) in new[]{("AddedTime","Added"),("ReleasedTime","Released")})
+                if(!book.Metadata.ContainsKey(native)&&e.Element(legacy)!=null)
+                    book.Metadata[native]=Value(e,legacy);
             // Explicit database metadata takes precedence over archive and filename values on rescan.
             book.ApplyFields(book.Metadata.ToDictionary(x=>x.Key,x=>x.Value),local:true);
             result.Books.Add(book);
@@ -135,9 +140,19 @@ public static class ComicRackImport
     private static List<Guid> ReadIds(XElement? parent)=>parent?.Elements().Select(x=>Guid.TryParse(x.Value,out var id)?id:Guid.Empty).Where(id=>id!=Guid.Empty).Distinct().ToList()??[];
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
-        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue"};
-    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage"};
-    private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues"};
+        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookLocation","BookStore","ISBN"};
+    private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","Rating","BookPrice"};
+    private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete"};
+    private static string LegacyDateValue(string value)
+    {
+        // Accept unambiguous ISO dates, including the original XML timestamp form.
+        // Do not guess the source Windows culture for ambiguous localized dates.
+        if(value.Length>=10&&DateOnly.TryParseExact(value[..10],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)&&
+           (value.Length==10||DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out _)))
+            return date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+        if(string.IsNullOrEmpty(value))return "0001-01-01";
+        throw new NotSupportedException("Non-ISO legacy date requires explicit migration.");
+    }
     private static void ParseRules(XElement e,SavedComicList list)
     {
         try{
@@ -165,7 +180,7 @@ public static class ComicRackImport
                 string field=type[9..^7];
                 string op=Value(matcher,"MatchOperator");
                 rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
-                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue",_=>field};rule.Field=field;
+                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime",_=>field};rule.Field=field;
                 if(field=="CustomValue"){
                     rule.CustomValueName=rule.Value;
                     rule.Value=op=="6"?rule.Value:rule.Value2; // original ListContains regex uses MatchValue (custom key)
@@ -173,7 +188,14 @@ public static class ComicRackImport
                 }
                 if(rule.Value.Contains('{')||rule.Value.Contains('}')||rule.Value2.Contains('{')||rule.Value2.Contains('}'))
                     throw new NotSupportedException("Dynamic field references need migration.");
-                if(ImportedYesNo.Contains(field)){
+                if(field is "AddedTime" or "ReleasedTime" or "Published"){
+                    rule.LegacyDateSemantics=true;
+                    rule.Operator=op switch{"" or "0"=>"Date is","1"=>"Date after","2"=>"Date before","3"=>"Legacy date since days","4"=>"Date between",_=>throw new NotSupportedException("Unsupported date operator")};
+                    if(op!="3"){
+                        rule.Value=LegacyDateValue(rule.Value);
+                        if(op=="4")rule.Value2=LegacyDateValue(rule.Value2);
+                    }
+                }else if(ImportedYesNo.Contains(field)){
                     rule.Operator="Equals";
                     rule.Value=field=="Manga"?op switch{"" or "0"=>"Yes","1"=>"YesAndRightToLeft","2"=>"No","3"=>"Unknown",_=>throw new NotSupportedException("Unknown manga operator")}:op switch{"" or "0"=>"Yes","1"=>"No","2"=>"Unknown",_=>throw new NotSupportedException("Unknown Yes/No operator")};
                 }else if(ImportedStrings.Contains(field)){
@@ -186,7 +208,8 @@ public static class ComicRackImport
                     if(rule.Operator=="Regex")rule.IgnoreCase=false;
                     if(rule.Operator=="List contains")rule.IgnoreCase=true;
                 }else if(ImportedNumbers.Contains(field)){
-                    rule.MissingNumericAsMinusOne=true;
+                    rule.MissingNumericAsZero=field=="Rating";
+                    rule.MissingNumericAsMinusOne=field!="Rating";
                     rule.Operator=op switch{"" or "0"=>"Numeric equals","1"=>"Greater than","2"=>"Less than","3"=>"Between",_=>throw new NotSupportedException("Unsupported numeric operator")};
                 }else throw new NotSupportedException("Unsupported upstream rule: "+type);
             }
