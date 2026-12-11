@@ -165,6 +165,7 @@ public sealed class LocalLibrary
     public void Merge(IEnumerable<LibraryBook> books)
     {
         var index = Books.ToDictionary(b => b.Path, StringComparer.Ordinal);
+        string addedTime=DateTimeOffset.Now.ToString("O",System.Globalization.CultureInfo.InvariantCulture);
         foreach (var book in books)
         {
             if (index.TryGetValue(book.Path, out var old))
@@ -184,6 +185,11 @@ public sealed class LocalLibrary
                 }
                 foreach(var pair in old.Metadata.Where(p=>MetadataFields.IsLocalOnlyField(p.Key)))book.Metadata[pair.Key]=pair.Value;
                 book.ApplyFields(old.LocalOverrides, local: true);
+            }
+            else if(!book.Metadata.ContainsKey("AddedTime")&&!book.LocalOverrides.ContainsKey("AddedTime")&&book.OriginalXml==null)
+            {
+                // Only newly admitted native books receive a timestamp. Never invent a date on a rescan or import.
+                book.ApplyFields(new Dictionary<string,string?>{{"AddedTime",addedTime}},local:true);
             }
             index[book.Path] = book;
         }
