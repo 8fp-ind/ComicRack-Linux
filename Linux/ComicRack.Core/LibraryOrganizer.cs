@@ -44,6 +44,30 @@ public static class LibraryOrganizer
         return string.IsNullOrWhiteSpace(name) ? fallback : name;
     }
 
+    // Exclusions are literal absolute Linux folders, not regexes or substring matches.
+    // Matching is lexical and case-sensitive, consistent with native library paths.
+    public static string[] NormalizeExcludedFolders(IEnumerable<string> folders)
+    {
+        var result=new HashSet<string>(StringComparer.Ordinal);
+        foreach(string raw in folders)
+        {
+            string value=raw.Trim();
+            if(value.Length==0)continue;
+            if(!Path.IsPathFullyQualified(value)||value.Any(char.IsControl))throw new ArgumentException("Excluded folders must be absolute local paths.");
+            string full=Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
+            result.Add(full);
+            if(result.Count>256)throw new ArgumentException("At most 256 excluded folders.");
+        }
+        return result.OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+    }
+    public static bool IsExcludedSource(LibraryBook book,IReadOnlyList<string> normalizedFolders)
+    {
+        if(normalizedFolders.Count==0||!Path.IsPathFullyQualified(book.Path))return false;
+        string full=Path.GetFullPath(book.Path);
+        return normalizedFolders.Any(folder=>full.Equals(folder,StringComparison.Ordinal)||
+            full.StartsWith(Path.EndsInDirectorySeparator(folder)?folder:folder+Path.DirectorySeparatorChar,StringComparison.Ordinal));
+    }
+
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
     private static readonly Regex Placeholder=new(@"\{([?!]~?)?([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*)(?:\|([^{}|/\\]*))?)?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
