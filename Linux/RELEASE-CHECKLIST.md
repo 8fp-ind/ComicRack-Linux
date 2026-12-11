@@ -17,26 +17,26 @@ The required native workflows are implemented and the latest feature revision, 3
 
 Feature completeness here means the native workflows above exist, not that every original Windows feature is reproduced. All remaining historical parity requests are explicitly deferred.
 
-## Group 2 — Release-blocking testing and reliability: in progress
+## Group 2 — Release-blocking testing and reliability: owner acceptance received
 
 - [x] Core, graphical desktop, archive and plugin regression suites; latest feature revision passed.
 - [x] Mint 21.3 and 22.3 userspace install, launch, reinstall and uninstall tests; package checksum and data preservation checks passed.
 - [x] Synthetic 50,000-record library and preflight tests.
 - [x] Strengthened package lifecycle acceptance: load a populated disposable library through the normal installed desktop startup, validate its saved list, metadata and reading state, and verify byte-identical library/comic contents before and after reinstall and removal in both Mint containers. Implemented in run [48809197928](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48809197928); all four automated jobs passed.
-- [ ] On a real Linux Mint desktop, install the latest candidate DEB and complete the short acceptance procedure below.
-- [ ] Validate Comic Vine with the user's own valid key and a small batch. Automated HTTP fixtures are not a live service test.
-- [ ] Confirm a representative real ComicRack database import and rescan using a backup. Investigate any data loss, corruption, crashes or unusable core workflow; fix and retest only release blockers. The large-scale synthetic test already covers 50,000 records; do not require a full real-library stress test merely to add features.
+- [x] Owner tested the RC1 DEB and reported “all works” on December 11, 2026. This is owner-reported acceptance, not independent inspection of the machine.
+- [x] Owner reported overall success after being asked to test opening comics, library import and Comic Vine retrieval. No individual live-service results or credentials were supplied; this is general owner acceptance, not a separately documented live test.
+- [x] Owner reported overall success following the library-import acceptance request; exact import size, rescan and individual results were not supplied. The synthetic 50,000-record test remains the documented scale evidence. No blockers were reported.
 
-## Group 1 — Final packaging and release: pending
+## Group 1 — Final packaging and release: in progress
 
 - [ ] Verify source/dependency redistribution rights and corresponding-source notices before public stable distribution.
 - [x] RC1 versioning, package provenance, core/desktop/Mint tests and actual upgrade from 0.1.0 verified in [run 48810072054](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054). The DEB and AppImage are available as verified release candidate artifacts.
-- [ ] After real-world acceptance and distribution clearance, assign stable 1.0 version, build one release revision, rerun required automated tests and verify DEB/AppImage checksums and source provenance.
+- [ ] Prepare a final-numbered 1.0.0 qualification build for owner testing and rerun required automated tests, including an upgrade from RC1. Numbering alone is not release approval; no public stable tag until distribution clearance.
 - [ ] Confirm the final package installs and starts on the real Mint system; publish release notes with limitations and tag only the verified revision.
 
 ## Release handoff — no further feature development required
 
-The next gate is real-world acceptance on the owner's Linux Mint machine. Automated fixtures cannot prove access to a personal Comic Vine account or the behavior of an actual private library. Use the [verified RC1 DEB](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054/artifacts/16536875899). Report pass/fail for the short procedure below, the output of `comicrack-linux --version`, and any errors with private paths removed. Do not send the API key or comic contents. The license provenance conflict below requires separate clearance. No stable tag is authorized by automated tests alone.
+The owner has reported successful RC1 testing. Final-numbered build qualification and distribution clearance remain. Automated fixtures cannot prove access to a personal Comic Vine account or the behavior of an actual private library. The owner used the RC1 installer; see the [verified RC1 DEB](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48810072054/artifacts/16536875899). Report pass/fail for the short procedure below, the output of `comicrack-linux --version`, and any errors with private paths removed. Do not send the API key or comic contents. The license provenance conflict below requires separate clearance. No stable tag is authorized by automated tests alone.
 
 ## Short real-desktop acceptance procedure
 
