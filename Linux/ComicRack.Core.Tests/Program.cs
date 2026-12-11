@@ -1592,6 +1592,15 @@ try
     new LocalLibrary{OrganizerValuePreferences=rememberedFolders}.Save(organizerChoicesJson);
     Check(LibraryRecovery.ReadValidated(organizerChoicesJson).OrganizerValuePreferences.Single().Values.SequenceEqual(new[]{"Adventure"}),"Remembered Organizer values survive validated library reload");
     
+    var paneWorkspace=new BrowserWorkspace("Right pane",new[]{"Series","Number"},"","All",null,null,0,false,null){PaneLayout=new BrowserPaneLayout("Right",360)};
+    var paneLibrary=new LocalLibrary{BrowserLayout=new BrowserPaneLayout("Hidden",250),BrowserWorkspaces=new(){paneWorkspace}};
+    string panePath=Path.Combine(directory,"pane-workspace.json");paneLibrary.Save(panePath);
+    var paneReload=LibraryRecovery.ReadValidated(panePath);
+    Check(paneReload.BrowserLayout.Dock=="Hidden"&&paneReload.BrowserWorkspaces.Single().PaneLayout==new BrowserPaneLayout("Right",360),"Native pane layout and workspace position persist");
+    bool invalidPane=false;
+    try{new BrowserPaneLayout("Top",20).Validate();}catch(InvalidDataException){invalidPane=true;}
+    Check(invalidPane,"Unsupported pane positions and sizes fail validation");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
