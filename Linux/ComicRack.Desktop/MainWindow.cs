@@ -1878,11 +1878,19 @@ public sealed class MainWindow : Window
         RequireWritable();
         var books = Selected();
         if (books.Length == 0) throw new InvalidOperationException("Select one or more comics first.");
-        var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
+        var dialog = new Window { Title = $"Comic information — {books.Length} selected", Width = 880, Height = 700, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var form = new StackPanel { Margin = new Thickness(8), Spacing = 4 };
         form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
         var local = new CheckBox { Content = "Save in library only (do not change comic files)",IsChecked=true };
         form.Children.Add(local);
+        var tabNames=new[]{"Details","Creators","Story","Collection","Other"};
+        var tabForms=tabNames.ToDictionary(n=>n,n=>new StackPanel{Margin=new Thickness(10),Spacing=5});
+        string TabFor(string k)=>k switch {
+            "Series" or "Number" or "Volume" or "Count" or "Title" or "Publisher" or "Imprint" or "Year" or "Month" or "Day" or "Format" or "LanguageISO" or "PageCount" or "AlternateSeries" or "AlternateNumber" or "AlternateCount" or "Web" or "GTIN"=>"Details",
+            "Writer" or "Penciller" or "Inker" or "Colorist" or "Letterer" or "CoverArtist" or "Editor" or "Translator"=>"Creators",
+            "Summary" or "Notes" or "Genre" or "Characters" or "Teams" or "Locations" or "StoryArc" or "StoryArcNumber" or "SeriesGroup" or "MainCharacterOrTeam" or "Tags" or "Review" or "AgeRating"=>"Story",
+            _=>MetadataFields.IsLocalOnlyField(k)?"Collection":"Other"
+        };
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
         foreach (string key in MetadataFields.All.Where(k=>k!=CustomMetadata.Field))
         {
@@ -1895,13 +1903,18 @@ public sealed class MainWindow : Window
             input.TextChanged += (_,_) => { if ((input.Text ?? "") != (value ?? "")) check.IsChecked = true; };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("175,*") };
             row.Children.Add(check); Grid.SetColumn(input, 1); row.Children.Add(input);
-            form.Children.Add(row); fields[key] = (check,input);
+            tabForms[TabFor(key)].Children.Add(row); fields[key] = (check,input);
         }
         var apply = new Button { Content = "Apply selected fields" };
         apply.Click += (_, _) => dialog.Close(true);
         var dock = new DockPanel { Margin = new Thickness(8) };
-        DockPanel.SetDock(apply,Dock.Bottom); dock.Children.Add(apply);
-        dock.Children.Add(new ScrollViewer { Content = form }); dialog.Content = dock;
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Margin=new Thickness(4)};
+        var cancel=new Button{Content="Cancel"};cancel.Click+=(_,_)=>dialog.Close(false);
+        buttons.Children.Add(apply);buttons.Children.Add(cancel);
+        DockPanel.SetDock(buttons,Dock.Bottom);dock.Children.Add(buttons);
+        DockPanel.SetDock(form,Dock.Top);dock.Children.Add(form);
+        var tabs=new TabControl{ItemsSource=tabNames.Select(n=>new TabItem{Header=n,Content=new ScrollViewer{Content=tabForms[n]}}).ToArray(),SelectedIndex=0};
+        dock.Children.Add(tabs);dialog.Content=dock;
         if (!await dialog.ShowDialog<bool>(this)) return;
         var patch = MetadataFields.Validate(fields.Where(x => x.Value.Enabled.IsChecked == true).ToDictionary(x => x.Key, x => (string?)x.Value.Value.Text ?? ""));
         if (patch.Count == 0) return;
