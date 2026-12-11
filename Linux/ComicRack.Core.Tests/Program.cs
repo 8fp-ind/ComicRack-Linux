@@ -17,6 +17,21 @@ static ComicInfoDocument Parse(string xml)
     return ComicInfoDocument.Read(input);
 }
 
+var leagueUri=LeagueComicGeeksClient.IssueUri("https://leagueofcomicgeeks.com/comic/1234567/example");
+var leagueIssue=LeagueComicGeeksClient.Parse(leagueUri, """
+<html><head><meta property="og:title" content="Example #01">
+<script type="application/ld+json">
+{"@type":"ComicIssue","partOfSeries":{"name":"Example"},"issueNumber":"1","publisher":{"name":"Sample Press"},"author":[{"name":"A Writer"},{"name":"B Writer"}],"description":"A test story.","datePublished":"2026-01-07","numberOfPages":32}
+</script></head></html>
+""");
+Check(leagueIssue.Series=="Example"&&leagueIssue.Number=="1"&&leagueIssue.Fields["Writer"]=="A Writer, B Writer"&&leagueIssue.Fields["Day"]=="7","League: structured issue metadata");
+var leagueFallback=LeagueComicGeeksClient.Parse(leagueUri,"<meta content='Example #2' property='og:title'><meta property='og:description' content='A &amp; B'>");
+Check(leagueFallback.Series=="Example"&&leagueFallback.Number=="2"&&leagueFallback.Fields["Summary"]=="A & B","League: Open Graph fallback");
+bool leagueRejected=false;try{LeagueComicGeeksClient.IssueUri("https://leagueofcomicgeeks.com.evil.example/comic/123/a");}catch(ArgumentException){leagueRejected=true;}
+Check(leagueRejected,"League: reject foreign hosts");
+leagueRejected=false;try{LeagueComicGeeksClient.Parse(leagueUri,"<title>Access denied</title>");}catch(InvalidDataException){leagueRejected=true;}
+Check(leagueRejected,"League: reject unidentified pages");
+
 var parsed = ComicNameInfo.FromFilePath("/comics/Batman 001 (2011).cbz", false);
 Check(parsed.Series == "Batman" && parsed.Number == "1" && parsed.Year == 2011, "Original parser: issue and year");
 Check(ComicNameInfo.FromFilePath("/comics/Batman 002 (2011).cbz", false).Number == "2", "Original parser: consecutive issue");
