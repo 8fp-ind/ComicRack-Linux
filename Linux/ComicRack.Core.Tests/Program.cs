@@ -399,6 +399,28 @@ try
     Check(LibraryOrganizer.UndoRelinks(organizerUndoLibrary,()=>organizerUndoLibrary.Save(organizerUndoPath))==1&&
         organizerUndoLibrary.Books.Single().Path==first&&organizerUndoLibrary.Books.Single().LastPage==3&&
         organizerUndoLibrary.LastOrganizerRelinks.Count==0&&File.Exists(first)&&File.Exists(linkPlan.Destination),"Undo restores original link, preserves reading state and both files");
+    string relocationSource=Path.Combine(directory,"relocation-fixture.cbr");
+    File.Copy(first,relocationSource);
+    var relocationBook=new LibraryBook{Path=relocationSource,Series="Relocation",Number="1",LastPage=2};
+    var relocationLibrary=new LocalLibrary{Books=new(){relocationBook}};
+    var relocationPlan=LibraryOrganizer.Plan(relocationLibrary.Books,Path.Combine(directory,"relocation-target")).Single();
+    var relocationCopy=(await LibraryOrganizer.CopyAsync(new[]{relocationPlan})).Single();
+    var relocationEntry=LibraryOrganizer.Relink(relocationLibrary,relocationCopy);
+    relocationLibrary.LastOrganizerRelinks.Add(relocationEntry);
+    string relocationJournalPath=Path.Combine(directory,"relocation-journal.json");
+    relocationLibrary.Save(relocationJournalPath);
+    string relocationRecovery=LibraryOrganizer.RecoveryPath(relocationEntry);
+    Check(LibraryOrganizer.ParkOriginals(relocationLibrary)==1&&!File.Exists(relocationSource)&&File.Exists(relocationRecovery)&&File.Exists(relocationPlan.Destination)&&!LocalLibrary.IsComicPath(relocationRecovery),"Recoverable relocation removes original from normal scanning without deleting bytes");
+    var relocationReloaded=LibraryRecovery.ReadValidated(relocationJournalPath);
+    Check(LibraryOrganizer.HasParkedOriginals(relocationReloaded)&&LibraryOrganizer.ParkOriginals(relocationReloaded)==0,"Recoverable relocation journal survives reload and retry");
+    File.WriteAllText(relocationSource,"occupied");
+    bool relocationBlocked=false;
+    try{LibraryOrganizer.UndoRelinks(relocationReloaded,()=>{});}catch(IOException){relocationBlocked=true;}
+    Check(relocationBlocked&&File.ReadAllText(relocationSource)=="occupied"&&File.Exists(relocationRecovery),"Undo refuses occupied original path");
+    File.Delete(relocationSource); // remove only the disposable test fixture
+    Check(LibraryOrganizer.UndoRelinks(relocationReloaded,()=>relocationReloaded.Save(relocationJournalPath))==1&&
+        File.Exists(relocationSource)&&!File.Exists(relocationRecovery)&&File.Exists(relocationPlan.Destination)&&
+        relocationReloaded.Books.Single().Path==relocationSource&&relocationReloaded.Books.Single().LastPage==2,"Undo restores original filename and library identity");
     string syncPath=Path.Combine(directory,"sync.cbz");File.Copy(first,syncPath);
     var syncBook=LocalLibrary.Inspect(syncPath);
     syncBook.ApplyFields(new Dictionary<string,string?>{["Publisher"]="Sync publisher",["Year"]="2025"},true);

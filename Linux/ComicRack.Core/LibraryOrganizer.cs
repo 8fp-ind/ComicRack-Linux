@@ -13,7 +13,7 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
 public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError);
 
-/// <summary>Non-destructive organization: copy only; never overwrite a destination or delete a source.</summary>
+/// <summary>Verified copying, reversible relinking and optional recoverable original-file renaming; never delete source data.</summary>
 public static class LibraryOrganizer
 {
     private static string Component(string? value, string fallback)
@@ -140,6 +140,64 @@ public static class LibraryOrganizer
         return entry;
     }
 
+    // A deterministic sibling name is recoverable from the already persisted journal, even after a crash.
+    public static string RecoveryPath(OrganizerRelink entry)
+    {
+        if(!Path.IsPathFullyQualified(entry.OriginalPath)||entry.BookId==Guid.Empty)
+            throw new IOException("Invalid original path or book identity.");
+        return Path.Combine(Path.GetDirectoryName(entry.OriginalPath)!,".comicrack-"+entry.BookId.ToString("N")+".relocated");
+    }
+    private static bool Exists(string path)=>File.Exists(path)||Directory.Exists(path)||new FileInfo(path).LinkTarget!=null;
+    public static bool HasParkedOriginals(LocalLibrary library)=>library.LastOrganizerRelinks.Any(e=>Exists(RecoveryPath(e)));
+    private static void VerifyIdentical(string originalPath,string copyPath,CancellationToken token)
+    {
+        RejectLinkedParents(originalPath);RejectLinkedParents(copyPath);
+        if(new FileInfo(originalPath).LinkTarget!=null||new FileInfo(copyPath).LinkTarget!=null)
+            throw new IOException("Organizer refuses symbolic links.");
+        using var original=File.OpenRead(originalPath);
+        using var copy=File.OpenRead(copyPath);
+        if(original.Length!=copy.Length)throw new IOException("Original and copy differ.");
+        byte[] bufferA=new byte[128*1024],bufferB=new byte[128*1024];
+        while(true){
+            token.ThrowIfCancellationRequested();
+            int a=original.ReadAtLeast(bufferA,bufferA.Length,false);
+            int b=copy.ReadAtLeast(bufferB,bufferB.Length,false);
+            if(a!=b||!bufferA.AsSpan(0,a).SequenceEqual(bufferB.AsSpan(0,b)))throw new IOException("Original and copy differ.");
+            if(a==0)return;
+        }
+    }
+    public static int ParkOriginals(LocalLibrary library,CancellationToken token=default)
+    {
+        var books=library.Books.ToDictionary(b=>b.Id);
+        var occupied=library.Books.Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
+        var actions=new List<(string Source,string Backup,string Copy)>();
+        foreach(var entry in library.LastOrganizerRelinks){
+            token.ThrowIfCancellationRequested();
+            if(!books.TryGetValue(entry.BookId,out var book)||book.Path!=entry.CopyPath||
+               !Path.IsPathFullyQualified(entry.CopyPath)||occupied.Contains(entry.OriginalPath))
+                throw new InvalidOperationException("Library links changed; relocation refused.");
+            string backup=RecoveryPath(entry);
+            if(occupied.Contains(backup))throw new IOException("Recovery path already registered.");
+            if(Exists(backup)){
+                if(Exists(entry.OriginalPath))throw new IOException("Both original and recovery paths exist; relocation refused.");
+                VerifyIdentical(backup,entry.CopyPath,token);
+                continue;
+            }
+            VerifyIdentical(entry.OriginalPath,entry.CopyPath,token);
+            actions.Add((entry.OriginalPath,backup,entry.CopyPath));
+        }
+        int parked=0;
+        foreach(var action in actions){
+            token.ThrowIfCancellationRequested();
+            VerifyIdentical(action.Source,action.Copy,token);
+            RejectLinkedParents(action.Backup);
+            if(Exists(action.Backup))throw new IOException("Recovery destination already exists.");
+            File.Move(action.Source,action.Backup,false);
+            parked++;
+        }
+        return parked;
+    }
+
     // Restore only unchanged links to byte-identical originals. No file is deleted or overwritten.
     public static int UndoRelinks(LocalLibrary library,Action persist,CancellationToken token=default)
     {
@@ -157,15 +215,22 @@ public static class LibraryOrganizer
                 throw new InvalidOperationException("Original path is already registered; undo refused.");
             if(!Path.IsPathFullyQualified(entry.OriginalPath)||!Path.IsPathFullyQualified(entry.CopyPath))
                 throw new IOException("Invalid organizer journal path.");
-            RejectLinkedParents(entry.OriginalPath);
-            RejectLinkedParents(entry.CopyPath);
-            if(new FileInfo(entry.OriginalPath).LinkTarget!=null||new FileInfo(entry.CopyPath).LinkTarget!=null)
-                throw new IOException("Organizer undo refuses symbolic links.");
-            using var original=File.OpenRead(entry.OriginalPath);
-            using var copy=File.OpenRead(entry.CopyPath);
-            if(original.Length!=copy.Length||!SHA256.HashData(original).AsSpan().SequenceEqual(SHA256.HashData(copy)))
-                throw new IOException("Original and copy differ; undo refused.");
+            string backup=RecoveryPath(entry);
+            if(Exists(backup)&&Exists(entry.OriginalPath))
+                throw new IOException("Both original and recovery paths exist; undo refused.");
+            VerifyIdentical(Exists(backup)?backup:entry.OriginalPath,entry.CopyPath,token);
             changes.Add((book,entry,book.ScanError));
+        }
+        // Restore physical paths first. On interruption the unchanged journal can be retried.
+        foreach(var change in changes){
+            token.ThrowIfCancellationRequested();
+            string backup=RecoveryPath(change.Entry);
+            if(Exists(backup)){
+                VerifyIdentical(backup,change.Entry.CopyPath,token);
+                RejectLinkedParents(change.Entry.OriginalPath);
+                if(Exists(change.Entry.OriginalPath))throw new IOException("Original path now occupied.");
+                File.Move(backup,change.Entry.OriginalPath,false);
+            }
         }
         token.ThrowIfCancellationRequested();
         foreach(var change in changes){

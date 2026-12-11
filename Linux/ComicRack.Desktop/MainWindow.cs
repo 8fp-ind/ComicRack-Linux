@@ -71,7 +71,7 @@ public sealed class MainWindow : Window
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
         Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
-            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
+            Item("Write local metadata to files…",SyncMetadata),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(ActionButton("Add folders",Scan));
@@ -854,6 +854,8 @@ public sealed class MainWindow : Window
         form.Children.Add(template);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=form;
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
+        if(relink.IsChecked==true&&LibraryOrganizer.HasParkedOriginals(library))
+            throw new InvalidOperationException("Undo the previous recoverable relocation before replacing its journal. Copy-only organization is still available.");
         string selectedTemplate=template.Text??"";bool addSuffix=numberCollisions.IsChecked==true;
         var plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix));
         var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
@@ -914,6 +916,29 @@ public sealed class MainWindow : Window
         status.Text=$"{copied} copied; {linked} relinked; {failed} skipped or failed. Originals retained. "+string.Join(" | ",errors.Take(3));
     }
 
+    private async Task ParkOrganizerOriginals()
+    {
+        RequireWritable();
+        int count=library.LastOrganizerRelinks.Count;
+        if(count==0)throw new InvalidOperationException("First organize copies and relink the library.");
+        var dialog=new Window{Title="Recoverable relocation",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new DockPanel{Margin=new Thickness(16)};
+        var header=new TextBlock{Text="Original files will be renamed in their existing folders to hidden .relocated recovery files after verifying the linked copies byte-for-byte. Normal scans will no longer import the originals. Nothing is deleted and disk space is not reclaimed. Use Undo last Organizer relinks to restore the original filenames and links.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(header,Dock.Top);panel.Children.Add(header);
+        var go=new Button{Content="Verify and rename originals"};go.Click+=(_,_)=>dialog.Close(true);
+        DockPanel.SetDock(go,Dock.Bottom);panel.Children.Add(go);
+        panel.Children.Add(new ListBox{ItemsSource=library.LastOrganizerRelinks.Select(e=>e.OriginalPath+" → "+LibraryOrganizer.RecoveryPath(e)).ToArray()});
+        dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();active=new CancellationTokenSource();
+        try{
+            // The journal must be durable before renaming anything.
+            Persist();
+            int parked=await Task.Run(()=>LibraryOrganizer.ParkOriginals(library,active.Token),active.Token);
+            status.Text=$"Renamed {parked:N0} originals to recoverable backup files. Linked copies remain available.";
+        }finally{active.Dispose();active=null;Refresh();}
+    }
+
     private async Task UndoOrganizer()
     {
         RequireWritable();
@@ -921,7 +946,7 @@ public sealed class MainWindow : Window
         if(count==0)throw new InvalidOperationException("No Organizer relinks to undo.");
         var dialog=new Window{Title="Undo Organizer relinks",Width=640,Height=240,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text=$"Restore {count:N0} library links to the original files? All originals must still be byte-identical to their copies. No files will be deleted or overwritten.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text=$"Restore {count:N0} library links to the original files? Originals (including renamed recovery files) must still be byte-identical to their copies. Recovery filenames will be restored. No files will be deleted or overwritten.",TextWrapping=TextWrapping.Wrap});
         var go=new Button{Content="Verify and restore original links"};go.Click+=(_,_)=>dialog.Close(true);panel.Children.Add(go);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();active=new CancellationTokenSource();
