@@ -1482,6 +1482,14 @@ try
     var sortedLarge=LocalLibrary.SortDefault(largeLoaded.Filter("","All")).ToArray();
     Check(sortedLarge.Length==50000&&sortedLarge[0].Series=="Series 0"&&sortedLarge[0].Number=="0"&&sortedLarge[2].Number=="2","50,000 record default sorting");
     long sortMs=scaleTimer.ElapsedMilliseconds;
+    scaleTimer.Restart();
+    var largeAggregate=new SavedComicList{Name="Large series statistics",Smart=true,Rules=new(){
+        new ComicRule{Field="StatsCount",Operator="Numeric equals",Value="100"},
+        new ComicRule{Field="StatsReadPercentage",Operator="Numeric equals",Value="50"}
+    }};
+    Check(largeAggregate.Resolve(largeLoaded.Books).Count()==50000,"50,000 records: indexed series aggregate resolution");
+    Console.WriteLine($"50,000 record series aggregate resolution: {scaleTimer.ElapsedMilliseconds}ms");
+
     Console.WriteLine($"50,000 synthetic record timings: merge={buildMs}ms; save={saveMs}ms; validated load={loadMs}ms; query={filterMs}ms; sort={sortMs}ms; database bytes={new FileInfo(libraryFile).Length}");
 
 }
