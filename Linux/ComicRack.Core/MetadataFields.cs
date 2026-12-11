@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public static class MetadataFields
 {
-    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookCollectionStatus","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime","OpenedTime"];
+    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookCollectionStatus","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime","OpenedTime","Checked"];
     public static readonly string[] All = [
         "Series", "Number", "Title", "Volume", "Count", "Year", "Month", "Day", "Publisher", "Imprint",
         "Format", "SeriesGroup", "StoryArc", "AlternateSeries", "AlternateNumber", "AlternateCount",
@@ -58,6 +58,7 @@ public static class MetadataFields
             }
             if (value != null && key is ("BlackAndWhite" or "SeriesComplete") && value is not ("Yes" or "No" or "Unknown"))
                 throw new ArgumentException("BlackAndWhite must be Yes, No or Unknown.");
+            if (value != null && key == "Checked" && value is not ("Yes" or "No")) throw new ArgumentException("Checked must be Yes or No.");
             if (value != null && key == "Manga" && value is not ("Yes" or "No" or "Unknown" or "YesAndRightToLeft"))
                 throw new ArgumentException("Manga must be Yes, No, Unknown or YesAndRightToLeft.");
             result[key] = value;
