@@ -38,6 +38,9 @@ public static class LibraryRecovery
         library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
         if(library.OrganizerExcludedFolders==null)throw new InvalidDataException("Missing Organizer folder exclusions.");
         _=LibraryOrganizer.NormalizeExcludedFolders(library.OrganizerExcludedFolders);
+        if(library.OrganizerValuePreferences==null||library.OrganizerValuePreferences.Count>10000||library.OrganizerValuePreferences.Any(p=>p==null))throw new InvalidDataException("Invalid Organizer value preferences.");
+        foreach(var preference in library.OrganizerValuePreferences)preference.Validate();
+        if(library.OrganizerValuePreferences.Select(p=>p.Key).Distinct().Count()!=library.OrganizerValuePreferences.Count)throw new InvalidDataException("Duplicate Organizer value preferences.");
         if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)
             throw new InvalidDataException("Invalid Organizer profile collection.");
