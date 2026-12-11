@@ -3,8 +3,12 @@ namespace ComicRack.Linux.Core;
 /// <summary>Bounded formatting settings. The native filename sanitizer always runs last.</summary>
 public sealed record OrganizerFormatting(string EmptyFolder,bool CollapseSpaces,Dictionary<string,string> Replacements,Dictionary<int,string> Months)
 {
+    public string CultureName {get;init;}="";
+    public System.Globalization.CultureInfo Culture=>System.Globalization.CultureInfo.GetCultureInfo(CultureName);
     public string[] RequiredFields {get;init;}=Array.Empty<string>();
     public void Validate(){
+        if(CultureName==null||CultureName.Length>80)throw new ArgumentException("Invalid Organizer culture.");
+        _=Culture;
         if(RequiredFields==null||RequiredFields.Length>128||RequiredFields.Any(f=>!MetadataFields.All.Contains(f)||f==CustomMetadata.Field)||RequiredFields.Distinct(StringComparer.Ordinal).Count()!=RequiredFields.Length)
             throw new ArgumentException("Invalid Organizer required fields.");
         if(EmptyFolder==null||EmptyFolder.Length>60||Replacements==null||Replacements.Count>128||Months==null||Months.Count>16)
