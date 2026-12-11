@@ -1620,6 +1620,24 @@ try
     try{LegacyWorkspaceImport.Read(legacyWorkspacePath);}catch(System.Xml.XmlException){blockedWorkspaceEntity=true;}
     Check(blockedWorkspaceEntity,"Workspace import prohibits XML external entities");
     
+    var scriptHistory=new LibraryBook{Path="/fixture/history.cbz",Series="History",LastPage=1,FurthestPageRead=9,OpenedCount=4,Bookmarks=new(){2,5}};
+    scriptHistory.ApplyFields(new Dictionary<string,string?>{{"PageCount","20"},{"BookCollectionStatus","Owned"}},false);
+    Check(scriptHistory.ReadingPercentage==50,"Reading progress uses furthest page, not resume position");
+    var historySnapshot=ScriptPlans.Snapshot(new ScriptCommand("/fixture/history.py","inspect","History","Books",""),new[]{scriptHistory});
+    Check(historySnapshot.Books.Single().FurthestPageRead==9&&historySnapshot.Books.Single().OpenedCount==4&&historySnapshot.Books.Single().BookmarkCount==2&&historySnapshot.Books.Single().RecordedOpen==true,"Plugin snapshot preserves actual reading history");
+    bool protectedHistory=false;
+    try{ScriptPlans.Preview(historySnapshot,historySnapshot.Books.Select(b=>b with{OpenedCount=999}),new[]{scriptHistory});}catch(InvalidDataException){protectedHistory=true;}
+    Check(protectedHistory,"Plugin output cannot change protected reading history");
+    var historyLibrary=new LocalLibrary{Books=new(){scriptHistory}};
+    historyLibrary.Merge(new[]{new LibraryBook{Path=scriptHistory.Path}});
+    Check(historyLibrary.Books.Single().OpenedCount==4&&historyLibrary.Books.Single().FurthestPageRead==9,"Rescan retains historical open count and furthest page");
+    string countXml=Path.Combine(directory,"opened-count.xml");
+    File.WriteAllText(countXml,"<ComicDatabase><Books><Book><Series>History</Series><OpenedCount>12</OpenedCount><CurrentPage>1</CurrentPage><LastPageRead>9</LastPageRead><PageCount>20</PageCount></Book></Books></ComicDatabase>");
+    var importedHistory=ComicRackImport.ImportDatabase(countXml,"","").Books.Single();
+    Check(importedHistory.OpenedCount==12&&importedHistory.ReadingPercentage==50,"Original open count and progress migrate");
+    var historyRule=new ComicRule{Field="OpenedCount",LegacyModifier="Greater",Value="10"};
+    historyRule.Validate();Check(historyRule.Matches(importedHistory),"Data Manager uses actual open count");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
