@@ -963,6 +963,38 @@ public sealed class MainWindow : Window
         status.Text=$"Saved {working.Count:N0} Organizer profiles.";
     }
 
+    private async Task<Dictionary<OrganizerValueKey,string[]>?> ChooseOrganizerValues(IReadOnlyList<OrganizerValueGroup> groups)
+    {
+        var selections=groups.ToDictionary(g=>g.Key,g=>g.Values.ToArray());
+        if(groups.All(g=>g.Values.Length<=1))return selections;
+        var dialog=new Window{Title="Organizer — choose metadata values",Width=870,Height=620,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var header=new TextBlock{Text="All values are initially selected. Choose a group to exclude individual values. Selections apply only to this preview; no metadata is changed.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+        var go=new Button{Content="Use selections and preview"};go.Click+=(_,_)=>dialog.Close(true);
+        DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+        var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("*,*")};
+        var groupList=new ListBox{ItemsSource=groups};grid.Children.Add(groupList);
+        var values=new StackPanel{Spacing=5,Margin=new Thickness(12)};
+        var scroll=new ScrollViewer{Content=values};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);
+        void Load(){
+            values.Children.Clear();
+            if(groupList.SelectedItem is not OrganizerValueGroup group)return;
+            var chosen=selections[group.Key].ToHashSet(StringComparer.Ordinal);
+            foreach(string value in group.Values){
+                var check=new CheckBox{Content=value,IsChecked=chosen.Contains(value)};
+                check.IsCheckedChanged+=(_,_)=>{
+                    if(check.IsChecked==true)chosen.Add(value);else chosen.Remove(value);
+                    selections[group.Key]=group.Values.Where(chosen.Contains).ToArray();
+                };
+                values.Children.Add(check);
+            }
+        }
+        groupList.SelectionChanged+=(_,_)=>Load();groupList.SelectedIndex=0;
+        dock.Children.Add(grid);dialog.Content=dock;
+        return await dialog.ShowDialog<bool>(this)?selections:null;
+    }
+
     private async Task Organize()
     {
         RequireWritable();
@@ -1007,17 +1039,22 @@ public sealed class MainWindow : Window
         bool useImportedFilter=applyImportedFilter.IsChecked==true;
         RequireWritable();active=new CancellationTokenSource();
         IReadOnlyList<OrganizePlan> plan;
+        HashSet<Guid>? allowed=null;IReadOnlyList<OrganizerValueGroup> groups;
         try{
-            plan=await Task.Run(()=>{
+            groups=await Task.Run(()=>{
                 active.Token.ThrowIfCancellationRequested();
-                var allowed=chosenList?.Resolve(library.Books,library.Lists).Select(b=>b.Id).ToHashSet();
+                allowed=chosenList?.Resolve(library.Books,library.Lists).Select(b=>b.Id).ToHashSet();
                 if(useImportedFilter&&importedFilter!=null){
                     var matches=books.Where(importedFilter.Includes).Select(b=>b.Id).ToHashSet();
                     if(allowed==null)allowed=matches;else allowed.IntersectWith(matches);
                 }
-                return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books);
+                return LibraryOrganizer.ValueGroups(selectedTemplate,books.Where(b=>allowed==null||allowed.Contains(b.Id)),library.Books,active.Token);
             },active.Token);
         }finally{active.Dispose();active=null;}
+        var selections=await ChooseOrganizerValues(groups);if(selections==null)return;
+        RequireWritable();active=new CancellationTokenSource();
+        try{plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books,selections),active.Token);}
+        finally{active.Dispose();active=null;}
         bool recoverableMove=move.IsChecked==true;
         var preview=new Window{Title="Preview Organizer operation",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};

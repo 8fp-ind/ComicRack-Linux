@@ -292,3 +292,8 @@ Builds 48768583502 and 48768656345 passed all four jobs, including corrected Min
 ### Status-based Organizer naming
 
 Build 48770817214 passed desktop and both Mint jobs but the core test still classified counter syntax as unsupported. The obsolete negative fixture now uses an actually unknown token, without removing the dedicated counter tests. Added read status and Manga/BlackAndWhite yes/no naming tokens, using the native reading-progress model. Original read equality imports; native read comparisons also support gt and lt. Original angle-bracket comparison syntax, arbitrary labels with reserved separators and other legacy yes/no fields remain unsupported. New tests require CI verification.
+
+
+### Interactive Organizer metadata selection
+
+Original list-field(separator)(issue/series) tokens now import to MultiValue(field,mode,separator). The desktop gathers candidates by publisher/series/volume and optionally issue number; series choices include the entire library run. The user can exclude values in a dedicated dialog before any path preview or file operation. Selections are limited to the current batch, initially all selected, and do not alter metadata. Original persistent AlwaysUse rules and selection-as-subfolders are not replicated. New tests require CI verification.

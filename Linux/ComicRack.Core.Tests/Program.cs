@@ -356,6 +356,16 @@ try
     Check(statusProfile.Error==null&&LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status - Finished - Manga - Color.cbr","Imported read and yes/no naming conditions");
     statusBook.Read=false;statusBook.LastPage=4;statusBook.ApplyFields(new Dictionary<string,string?>{["PageCount"]="10",["Manga"]="Unknown","BlackAndWhite"]="Unknown"},true);
     Check(LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status.cbr"&&LibraryOrganizer.BuildRelativePath(statusBook,"{Series}{ReadStatus(gt,40,In progress)| - |}")=="Status - In progress.cbr","Native read status and missing enum handling");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Multiple values"><FileTemplate>{&lt;series&gt;}{ - &lt;writer( + )(series)&gt;}</FileTemplate></Profile>
+        """);
+    var multiOrganizerProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    boundFirst.ApplyFields(new Dictionary<string,string?>{["Writer"]="Alice, Bob"},true);
+    boundLast.ApplyFields(new Dictionary<string,string?>{["Writer"]="Bob, Carol"},true);
+    var multiOrganizerGroups=LibraryOrganizer.ValueGroups(multiOrganizerProfile.Template!,new[]{boundFirst},new[]{boundFirst,boundLast,boundDifferent});
+    Check(multiOrganizerProfile.Error==null&&multiOrganizerGroups.Single().Values.SequenceEqual(new[]{"Alice","Bob","Carol"}),"Imported multiple-value series selection uses whole run");
+    var multiOrganizerSelections=multiOrganizerGroups.ToDictionary(g=>g.Key,g=>new[]{"Alice","Carol"});
+    Check(LibraryOrganizer.BuildRelativePath(boundFirst,multiOrganizerProfile.Template!,valueSelections:multiOrganizerSelections)=="Bounds - Alice + Carol.cbr","Selected multi-value names use configured separator");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

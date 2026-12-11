@@ -106,6 +106,11 @@ public static class LegacyOrganizerImport
                 field="Custom"+args;args="";
             }else if(!Fields.TryGetValue(name,out field!))
                 throw new NotSupportedException("Unsupported legacy naming token: "+name);
+            if(condition.Length==0&&LegacyDataOperations.Multi.Contains(field)&&args.StartsWith('(')){
+                var parameters=Regex.Matches(args,@"\(([^()]*)\)",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)).Select(x=>x.Groups[1].Value).ToArray();
+                if(parameters.Length!=2||parameters[1] is not ("issue" or "series")||parameters[0].Contains('|'))throw new NotSupportedException("Unsupported multiple-value arguments.");
+                field="MultiValue("+field+","+parameters[1]+","+parameters[0]+")";args="";
+            }
             if(condition.Length>0){
                 if(name is "Custom" or "first")throw new NotSupportedException("Conditional custom/first-letter fields are unsupported.");
                 string comparison="";

@@ -12,6 +12,14 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
 }
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
 public sealed record OrganizerSeriesBounds(LibraryBook First,LibraryBook Last);
+public sealed record OrganizerValueKey(string Field,string Mode,string Publisher,string Series,string Volume,string Number)
+{
+    public override string ToString()=>Field+" — "+Series+" vol. "+Volume+(Mode=="issue"?" #"+Number:"")+" ("+Publisher+")";
+}
+public sealed record OrganizerValueGroup(OrganizerValueKey Key,string[] Values)
+{
+    public override string ToString()=>Key+" — "+Values.Length+" values";
+}
 public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError)
 {
     public string? FinalizationHash {get;init;}
@@ -59,7 +67,34 @@ public static class LibraryOrganizer
         var last=members.OrderBy(b=>b.Number,LocalLibrary.IssueNumberComparer).ThenBy(b=>b.Path,StringComparer.Ordinal).Last();
         return new(first,last);
     }
-    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null,OrganizerSeriesBounds? seriesBounds=null,int sequenceIndex=0)
+    private static (string Field,string Mode,string Separator) MultiArgs(string value){
+        var args=value.Split(',',3,StringSplitOptions.None);
+        if(args.Length!=3||!LegacyDataOperations.Multi.Contains(args[0])||args[1] is not ("issue" or "series")||args[2].Length>32)
+            throw new ArgumentException("MultiValue requires a supported list field, issue/series, and separator.");
+        return(args[0],args[1],args[2]);
+    }
+    private static OrganizerValueKey ValueKey(LibraryBook book,string field,string mode)=>new(field,mode,book.Publisher,book.Series,book.Volume,mode=="issue"?book.Number:"");
+    private static IEnumerable<string> FieldValues(LibraryBook book,string field)=>(book.Field(field)??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
+    public static IReadOnlyList<OrganizerValueGroup> ValueGroups(string template,IEnumerable<LibraryBook> selected,IEnumerable<LibraryBook> wholeLibrary,CancellationToken token=default){
+        var fields=Placeholder.Matches(template).Where(m=>m.Groups[2].Value=="MultiValue").Select(m=>MultiArgs(m.Groups[3].Value)).Select(x=>(x.Field,x.Mode)).Distinct().ToArray();
+        if(fields.Length==0)return Array.Empty<OrganizerValueGroup>();
+        var books=selected.ToArray();var all=wholeLibrary.ToArray();
+        var output=new List<OrganizerValueGroup>();
+        foreach(var (field,mode) in fields){
+            token.ThrowIfCancellationRequested();
+            var wanted=books.Select(b=>ValueKey(b,field,mode)).ToHashSet();
+            var groups=(mode=="series"?all:books).GroupBy(b=>ValueKey(b,field,mode));
+            foreach(var group in groups){
+                token.ThrowIfCancellationRequested();
+                if(!wanted.Contains(group.Key))continue;
+                var values=group.SelectMany(b=>FieldValues(b,field)).Distinct(StringComparer.Ordinal).ToArray();
+                if(values.Length>1000)throw new ArgumentException("Too many values in an Organizer selection group.");
+                if(values.Length>0)output.Add(new(group.Key,values));
+            }
+        }
+        return output;
+    }
+    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null,OrganizerSeriesBounds? seriesBounds=null,int sequenceIndex=0,IReadOnlyDictionary<OrganizerValueKey,string[]>? valueSelections=null)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
             throw new ArgumentException("Enter a relative template with / between folders.");
@@ -91,7 +126,12 @@ public static class LibraryOrganizer
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
                     value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[3].Value.Trim());
-                else if(key=="ReadStatus"&&m.Groups[3].Success){
+                else if(key=="MultiValue"&&m.Groups[3].Success){
+                    var args=MultiArgs(m.Groups[3].Value);
+                    var selectionKey=ValueKey(book,args.Field,args.Mode);
+                    var values=valueSelections!=null&&valueSelections.TryGetValue(selectionKey,out var chosen)?chosen:FieldValues(book,args.Field).ToArray();
+                    value=string.Join(args.Separator,values);
+                }else if(key=="ReadStatus"&&m.Groups[3].Success){
                     string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
                     if(args.Length!=3||args[0] is not ("eq" or "gt" or "lt")||!int.TryParse(args[1],NumberStyles.None,CultureInfo.InvariantCulture,out int percent)||percent<0||percent>100)
                         throw new ArgumentException("ReadStatus requires eq/gt/lt, percent 0–100, and text.");
@@ -172,7 +212,7 @@ public static class LibraryOrganizer
         }
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null,OrganizerFormatting? formatting=null,IEnumerable<LibraryBook>? wholeLibrary=null)
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null,OrganizerFormatting? formatting=null,IEnumerable<LibraryBook>? wholeLibrary=null,IReadOnlyDictionary<OrganizerValueKey,string[]>? valueSelections=null)
     {
         if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
         root=Path.GetFullPath(root);
@@ -185,7 +225,7 @@ public static class LibraryOrganizer
                 return new OrganizePlan(book.Path,"","Excluded by Organizer filter");
             int index=sequenceIndex++;
             string destination;
-            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting,bounds.GetValueOrDefault(SeriesKey(book)),index));}
+            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting,bounds.GetValueOrDefault(SeriesKey(book)),index,valueSelections));}
             catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}
             catch(OverflowException){return new OrganizePlan(book.Path,"","Naming counter overflow");}
             string? error=null;
