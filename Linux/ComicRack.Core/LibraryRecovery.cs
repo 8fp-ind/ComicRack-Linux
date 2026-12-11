@@ -29,6 +29,8 @@ public static class LibraryRecovery
             if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
+        if(library.BrowserColumns==null||library.BrowserColumns.Count==0||library.BrowserColumns.Distinct(StringComparer.Ordinal).Count()!=library.BrowserColumns.Count||library.BrowserColumns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c)))
+            throw new InvalidDataException("Invalid browser column configuration.");
         library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
         if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)

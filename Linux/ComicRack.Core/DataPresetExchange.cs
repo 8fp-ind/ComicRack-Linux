@@ -6,6 +6,21 @@ public static class DataPresetExchange
 {
     private sealed record PresetFile(string Format,int Version,List<DataRuleSet> Presets);
     private const string Format="ComicRack.Linux.DataManager";
+    public static string EditableJson(DataRuleSet preset)
+    {
+        preset.Validate();
+        // Source is retained as provenance in the saved original, not executed or edited.
+        var clone=JsonSerializer.Deserialize<DataRuleSet>(JsonSerializer.Serialize(preset))!;
+        clone.LegacySource=null;
+        return JsonSerializer.Serialize(clone,new JsonSerializerOptions{WriteIndented=true});
+    }
+    public static DataRuleSet ParseEdited(string json)
+    {
+        if(string.IsNullOrWhiteSpace(json)||json.Length>4*1024*1024)throw new InvalidDataException("Invalid or oversized edited profile.");
+        var preset=JsonSerializer.Deserialize<DataRuleSet>(json)??throw new InvalidDataException("Empty profile.");
+        preset.Validate();preset.Id=Guid.NewGuid();preset.LegacySource=null;
+        return preset;
+    }
     public static void Export(string path,IEnumerable<DataRuleSet> presets)
     {
         var items=presets.ToList();

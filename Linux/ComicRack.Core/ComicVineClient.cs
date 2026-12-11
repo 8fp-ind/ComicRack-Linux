@@ -64,15 +64,30 @@ public sealed class ComicVineClient
             if(wait>TimeSpan.Zero)await Task.Delay(wait,token);
             var args=parameters.Concat(new[]{KeyValuePair.Create("format","json"),KeyValuePair.Create("api_key",key.Trim())});
             string url="https://comicvine.gamespot.com/api/"+endpoint+"?"+string.Join("&",args.Select(x=>Uri.EscapeDataString(x.Key)+"="+Uri.EscapeDataString(x.Value)));
-            using var request=new HttpRequestMessage(HttpMethod.Get,url);
-            request.Headers.UserAgent.ParseAdd("ComicRack-Linux-Preview/0.1");
-            lastRequest=DateTimeOffset.UtcNow;
-            using var response=await http.SendAsync(request,token);
-            if(!response.IsSuccessStatusCode)throw new IOException("Comic Vine HTTP status "+(int)response.StatusCode);
-            await using var stream=await response.Content.ReadAsStreamAsync(token);
-            var json=await JsonDocument.ParseAsync(stream,cancellationToken:token);
-            if(Int(json.RootElement,"status_code")!=1){json.Dispose();throw new IOException("Comic Vine rejected the request; check key or rate limit.");}
-            return json;
+            for(int attempt=0;;attempt++){
+                token.ThrowIfCancellationRequested();
+                using var request=new HttpRequestMessage(HttpMethod.Get,url);
+                request.Headers.UserAgent.ParseAdd("ComicRack-Linux-Preview/0.1");
+                lastRequest=DateTimeOffset.UtcNow;
+                HttpResponseMessage response;
+                try{response=await http.SendAsync(request,token);}
+                catch(HttpRequestException) when(attempt<2){
+                    await Task.Delay(TimeSpan.FromSeconds(1<<attempt),token);continue;
+                }
+                using(response){
+                    int status=(int)response.StatusCode;
+                    if((status==429||status==502||status==503||status==504)&&attempt<2){
+                        TimeSpan retry=response.Headers.RetryAfter?.Delta??(response.Headers.RetryAfter?.Date is DateTimeOffset until?until-DateTimeOffset.UtcNow:TimeSpan.FromSeconds(1<<attempt));
+                        if(retry>TimeSpan.FromSeconds(60))throw new IOException("Comic Vine requested a longer retry delay; retry later.");
+                        await Task.Delay(retry<TimeSpan.Zero?TimeSpan.Zero:retry,token);continue;
+                    }
+                    if(!response.IsSuccessStatusCode)throw new IOException("Comic Vine HTTP status "+status+(status==429?"; rate limit reached.":""));
+                    await using var stream=await response.Content.ReadAsStreamAsync(token);
+                    var json=await JsonDocument.ParseAsync(stream,cancellationToken:token);
+                    if(Int(json.RootElement,"status_code")!=1){json.Dispose();throw new IOException("Comic Vine rejected the request; check key or rate limit.");}
+                    return json;
+                }
+            }
         }catch(HttpRequestException){throw new IOException("Comic Vine network request failed.");}
         catch(JsonException){throw new IOException("Comic Vine returned invalid JSON.");}
         catch(OperationCanceledException) when(!token.IsCancellationRequested){throw new IOException("Comic Vine request timed out.");}
@@ -96,7 +111,9 @@ public sealed class ComicVineClient
             var root=json.RootElement;var entries=root.GetProperty("results");int count=entries.GetArrayLength();
             foreach(var issue in entries.EnumerateArray())issues.Add(ParseIssue(issue));
             progress?.Report(issues.Count);offset+=count;
-            if(count==0||offset>=Int(root,"number_of_total_results"))return issues;
+            int total=Int(root,"number_of_total_results");
+            if(count==0&&offset<total)throw new IOException("Comic Vine returned an incomplete volume page.");
+            if(count==0||total>0&&offset>=total||total==0&&count<100)return issues;
         }
         throw new IOException("Volume exceeds the preview pagination limit.");
     }

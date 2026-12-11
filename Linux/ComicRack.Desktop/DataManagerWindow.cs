@@ -43,6 +43,7 @@ internal sealed class DataManagerWindow : Window
         AddButton(bar,"Import presets",ImportPresets);
         AddButton(bar,"Import original Data Manager profile",ImportLegacy);
         AddButton(bar,"Export saved presets",ExportPresets);
+        AddButton(bar,"Edit full profile (advanced)",EditFullProfile);
         body.Children.Add(bar);body.Children.Add(name);body.Children.Add(matchAny);body.Children.Add(profileSummary);
         body.Children.Add(new TextBlock{Text="Conditions (none = all selected comics)",FontWeight=FontWeight.SemiBold});
         body.Children.Add(conditions);
@@ -99,7 +100,7 @@ internal sealed class DataManagerWindow : Window
                 yield return new string(' ',depth*2)+node.Name+$" — {node.Conditions.Count} conditions, {node.Actions.Count} actions";
                 foreach(var step in node.Steps??[])foreach(var line in Describe(step,depth+1))yield return line;
             }
-            profileSummary.Text="Imported ordered profile (read-only structure). Preview executes the complete hierarchy; edit the original profile and reimport to change it.\n"+string.Join("\n",Describe(loadedProfile,0));
+            profileSummary.Text="Imported ordered profile. Preview executes the complete hierarchy; Edit full profile (advanced) can create an edited copy.\n"+string.Join("\n",Describe(loadedProfile,0));
         }
         name.IsEnabled=loadedProfile==null;matchAny.IsEnabled=loadedProfile==null;
         Invalidate();
@@ -186,6 +187,28 @@ internal sealed class DataManagerWindow : Window
         foreach(var r in conditionRows)result.Conditions.Add(r.Read());
         foreach(var r in actionRows)result.Actions.Add(new MetadataAction{Field=(string)r.Field.SelectedItem!,Operation=(string)r.Op.SelectedItem!,Value=r.A.Text??"",Replacement=r.B.Text??""});
         result.Validate();return result;
+    }
+    private async Task EditFullProfile()
+    {
+        var current=ReadRules();
+        var editor=new TextBox{Text=DataPresetExchange.EditableJson(current),AcceptsReturn=true,AcceptsTab=true,TextWrapping=TextWrapping.NoWrap,FontFamily=FontFamily.Parse("monospace")};
+        var dialog=new Window{Title="Edit full Data Manager profile",Width=1000,Height=750,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(12)};
+        var message=new TextBlock{Text="Advanced structured editor: change nested Steps, Conditions and Actions. Validation runs before saving an edited copy. The original preset and comic metadata remain untouched.",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(message,Dock.Top);dock.Children.Add(message);
+        var save=new Button{Content="Validate and save as new preset"};
+        DockPanel.SetDock(save,Dock.Bottom);dock.Children.Add(save);dock.Children.Add(editor);
+        DataRuleSet? edited=null;
+        save.Click+=(_,_)=>{
+            try{edited=DataPresetExchange.ParseEdited(editor.Text??"");dialog.Close(true);}
+            catch(Exception ex){message.Text=ex.Message;}
+        };
+        dialog.Content=dock;
+        if(!await dialog.ShowDialog<bool>(this)||edited==null)return;
+        edited.Name+=" (edited)";
+        library.DataRules.Add(edited);
+        try{saveLibrary();}catch{library.DataRules.Remove(edited);throw;}
+        ReloadPresets(edited);Load(edited);status.Text="Edited copy saved. Review a fresh preview before applying.";
     }
     private async Task ImportLegacy()
     {

@@ -14,6 +14,7 @@ namespace ComicRack.Linux.Desktop;
 public sealed class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
+    private readonly ContentControl columnHeader=new();
     private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
     private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=260};
     private readonly HashSet<Guid> collapsedFolders=new();
@@ -66,7 +67,7 @@ public sealed class MainWindow : Window
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
-        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Customize library columns…",CustomizeColumns),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
@@ -116,11 +117,8 @@ public sealed class MainWindow : Window
         Grid.SetColumn(sort,2); facets.Children.Add(sort);
         Grid.SetColumn(descendingSort,3);facets.Children.Add(descendingSort);
         DockPanel.SetDock(facets,Dock.Top); browser.Children.Add(facets);
-        var headers = MakeRow("Series", "Issue", "Volume", "Title", "Year", "Publisher", "Status", true);
-        DockPanel.SetDock(headers,Dock.Top); browser.Children.Add(headers);
-        list.ItemTemplate = new FuncDataTemplate<LibraryBook>((book,_) =>
-            MakeRow(book.Series,book.Number,book.Volume,book.Title,book.Year,book.Publisher,
-                book.ScanError != null ? "Error" : book.Read ? "Read" : "Unread",false));
+        DockPanel.SetDock(columnHeader,Dock.Top);browser.Children.Add(columnHeader);
+        RebuildBrowserColumns();
         browser.Children.Add(list);
         Grid.SetColumn(browser,1); center.Children.Add(browser);
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
@@ -167,17 +165,52 @@ public sealed class MainWindow : Window
         RebuildFacets(); Refresh();
     }
 
-    private static Grid MakeRow(string series,string issue,string volume,string title,string year,string publisher,string state,bool header)
+    private static string ColumnLabel(string field)=>field switch{"Number"=>"Issue","PageCount"=>"Pages","FileName"=>"Filename","FileSize"=>"Size","ReadingProgress"=>"Progress","CoverArtist"=>"Cover artist",_=>field};
+    private static string ColumnValue(LibraryBook book,string field)=>field switch{
+        "Status"=>book.ScanError!=null?"Error":book.Read?"Read":"Unread",
+        "FileName"=>Path.GetFileName(book.Path),
+        "FileSize"=>(book.ScannedLength??book.ImportedFileSize) is long bytes?$"{bytes/1048576d:0.0} MB":"",
+        "ReadingProgress"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0)+"%",
+        _=>book.Field(field)??""
+    };
+    private static Grid MakeBrowserRow(string[] columns,LibraryBook? book)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,65,65,2*,65,1.4*,75"), Margin = new Thickness(4,3) };
-        string[] values = [series,issue,volume,title,year,publisher,state];
-        for (int i=0;i<values.Length;i++)
-        {
-            var text = new TextBlock { Text = values[i], TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(4,2), FontWeight = header ? FontWeight.SemiBold : FontWeight.Normal };
-            Grid.SetColumn(text,i); row.Children.Add(text);
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions(string.Join(",",columns.Select(c=>c is "Series" or "Title"?"2*":c is "Number" or "Volume" or "Year" or "PageCount"?"65":c is "Status" or "FileSize" or "ReadingProgress"?"85":"*"))),Margin=new Thickness(4,3)};
+        for(int i=0;i<columns.Length;i++){
+            string value=book==null?ColumnLabel(columns[i]):ColumnValue(book,columns[i]);
+            var cell=new TextBlock{Text=value,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(4,2),FontWeight=book==null?FontWeight.SemiBold:FontWeight.Normal};
+            ToolTip.SetTip(cell,value);Grid.SetColumn(cell,i);row.Children.Add(cell);
         }
         return row;
+    }
+    private void RebuildBrowserColumns(){
+        var columns=library.BrowserColumns.ToArray();
+        columnHeader.Content=MakeBrowserRow(columns,null);
+        list.ItemTemplate=new FuncDataTemplate<LibraryBook>((book,_)=>MakeBrowserRow(columns,book));
+    }
+    private async Task CustomizeColumns(){
+        RequireWritable();
+        var working=library.BrowserColumns.ToList();
+        var visible=new ListBox{Height=220,ItemsSource=working.ToArray()};
+        var available=new ComboBox{ItemsSource=LocalLibrary.AvailableBrowserColumns,SelectedIndex=0};
+        void Reload(int selected){visible.ItemsSource=working.ToArray();visible.SelectedIndex=selected;}
+        var add=new Button{Content="Add column"};add.Click+=(_,_)=>{if(available.SelectedItem is string c&&!working.Contains(c)&&working.Count<10){working.Add(c);Reload(working.Count-1);}};
+        var remove=new Button{Content="Remove"};remove.Click+=(_,_)=>{int i=visible.SelectedIndex;if(i>=0&&working.Count>1){working.RemoveAt(i);Reload(Math.Min(i,working.Count-1));}};
+        void Move(int delta){int i=visible.SelectedIndex,j=i+delta;if(i<0||j<0||j>=working.Count)return;(working[i],working[j])=(working[j],working[i]);Reload(j);}
+        var up=new Button{Content="Up"};up.Click+=(_,_)=>Move(-1);
+        var down=new Button{Content="Down"};down.Click+=(_,_)=>Move(1);
+        var reset=new Button{Content="Defaults"};reset.Click+=(_,_)=>{working=LocalLibrary.DefaultBrowserColumns.ToList();Reload(0);};
+        var dialog=new Window{Title="Customize library columns",Width=620,Height=470,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var panel=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        panel.Children.Add(new TextBlock{Text="Choose and reorder up to ten columns. Settings are saved with the library.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(visible);panel.Children.Add(available);
+        var controls=new WrapPanel();foreach(var button in new[]{add,remove,up,down,reset})controls.Children.Add(button);panel.Children.Add(controls);
+        var done=new Button{Content="Apply columns"};done.Click+=(_,_)=>dialog.Close(true);panel.Children.Add(done);
+        dialog.Content=panel;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        RequireWritable();var prior=library.BrowserColumns;library.BrowserColumns=working;
+        try{Persist();}catch{library.BrowserColumns=prior;throw;}
+        RebuildBrowserColumns();Refresh();
     }
 
     private void RebuildFacets()

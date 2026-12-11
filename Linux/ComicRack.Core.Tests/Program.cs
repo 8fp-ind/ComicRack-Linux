@@ -1151,6 +1151,15 @@ try
     bool unsafeCalculation=false;try{LegacyArithmetic.Evaluate("__import__('os')");}catch(ArgumentException){unsafeCalculation=true;}
     Check(unsafeCalculation,"Calculation never evaluates arbitrary Python");
 
+    var editedStageSix=DataPresetExchange.ParseEdited(DataPresetExchange.EditableJson(LegacyDataManagerImport.Import(stageSixFixture)).Replace("12 / {Volume}","24 / {Volume}"));
+    Check(DataManager.Preview(new[]{stageSixNonzero},editedStageSix).Single().Changes.Single().After=="8","Editable hierarchical profile validates and changes nested actions");
+    var columnLibrary=new LocalLibrary{BrowserColumns=new(){"Series","Writer","ReadingProgress"}};
+    columnLibrary.Save(libraryFile);
+    Check(LibraryRecovery.ReadValidated(libraryFile).BrowserColumns.SequenceEqual(columnLibrary.BrowserColumns),"Custom browser columns persist in order");
+    using(var retryHttp=new HttpClient(new RetryComicVineHandler())){
+        var retryClient=new ComicVineClient(retryHttp,TimeSpan.Zero);
+        Check((await retryClient.SearchVolumesAsync("fixture-key","Retry")).Single().Id==123,"Comic Vine retries a rate-limited request");
+    }
     var mock=new FixtureComicVineHandler();
     using(var http=new HttpClient(mock))
     {
@@ -1199,5 +1208,19 @@ sealed class FixtureComicVineHandler : HttpMessageHandler
             _=>throw new InvalidOperationException("Unexpected fixture endpoint")
         };
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(body,Encoding.UTF8,"application/json")});
+    }
+}
+
+sealed class RetryComicVineHandler : HttpMessageHandler
+{
+    private int requests;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        if(++requests==1){
+            var retry=new HttpResponseMessage((System.Net.HttpStatusCode)429);
+            retry.Headers.RetryAfter=new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
+            return Task.FromResult(retry);
+        }
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"status_code\":1,\"results\":[{\"id\":123,\"name\":\"Retry\"}]}",Encoding.UTF8,"application/json")});
     }
 }
