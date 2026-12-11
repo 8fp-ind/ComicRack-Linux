@@ -72,7 +72,7 @@ public sealed class MainWindow : Window
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
-        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Customize library columns…",CustomizeColumns),Item("Library pane layout…",CustomizePaneLayout),Item("Save current workspace…",SaveWorkspace),Item("Manage workspaces…",ManageWorkspaces),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Customize library columns…",CustomizeColumns),Item("Library pane layout…",CustomizePaneLayout),Item("Save current workspace…",SaveWorkspace),Item("Manage workspaces…",ManageWorkspaces),Item("Import Windows workspace…",ImportLegacyWorkspace),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
@@ -291,6 +291,31 @@ public sealed class MainWindow : Window
             savedLists.SelectedItem=savedLists.ItemsSource?.OfType<SavedComicList>().FirstOrDefault(l=>l.Id==workspace.ListId)??(object)"All library books";
         }finally{switchingWorkspace=false;rebuildingFacets=false;searchDelay.Stop();}
         Refresh();status.Text="Workspace loaded: "+workspace.Name;return Task.CompletedTask;
+    }
+    private async Task ImportLegacyWorkspace(){
+        RequireWritable();
+        string? path=await PickXml("Select original DisplayWorkspace XML",new[]{"*.xml","*.cws","*.dat","*"});
+        if(path==null)return;
+        var imported=await Task.Run(()=>LegacyWorkspaceImport.Read(path));
+        var dialog=new Window{Title="Review imported Windows workspace",Width=670,Height=460,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dock=new DockPanel{Margin=new Thickness(16)};
+        var header=new TextBlock{Text="Supported settings: "+string.Join(", ",imported.Workspace.Columns)+". The following settings require manual review:",TextWrapping=TextWrapping.Wrap};
+        DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
+        var form=new StackPanel{Spacing=8};
+        var name=new TextBox{Text=imported.Workspace.Name,Watermark="Workspace name"};
+        var replace=new CheckBox{Content="Replace existing workspace with this name"};
+        var save=new Button{Content="Save supported settings"};save.Click+=(_,_)=>dialog.Close(true);
+        form.Children.Add(name);form.Children.Add(replace);form.Children.Add(save);
+        DockPanel.SetDock(form,Dock.Bottom);dock.Children.Add(form);
+        dock.Children.Add(new ListBox{ItemsSource=imported.Warnings});dialog.Content=dock;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        var workspace=imported.Workspace with{Name=(name.Text??"").Trim()};
+        RequireWritable();
+        if(library.BrowserWorkspaces.Any(w=>w.Name.Equals(workspace.Name,StringComparison.OrdinalIgnoreCase))&&replace.IsChecked!=true)
+            throw new InvalidOperationException("Workspace already exists. Check Replace to overwrite it.");
+        var prior=library.BrowserWorkspaces;library.BrowserWorkspaces=BrowserWorkspace.Upsert(prior,workspace);
+        try{Persist();}catch{library.BrowserWorkspaces=prior;throw;}
+        ReloadWorkspaces(workspace);status.Text="Imported supported workspace settings. Select the workspace to activate it.";
     }
     private async Task ManageWorkspaces(){
         RequireWritable();
