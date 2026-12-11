@@ -22,6 +22,7 @@ Feature completeness here means the native workflows above exist, not that every
 - [x] Core, graphical desktop, archive and plugin regression suites; latest feature revision passed.
 - [x] Mint 21.3 and 22.3 userspace install, launch, reinstall and uninstall tests; package checksum and data preservation checks passed.
 - [x] Synthetic 50,000-record library and preflight tests.
+- [ ] Strengthened package lifecycle acceptance: load a populated disposable library through the normal installed desktop startup, validate its saved list, metadata and reading state, and verify byte-identical library/comic contents before and after reinstall and removal in both Mint containers. Implemented in run [48809197928](https://github.com/8fp-ind/ComicRack-Linux/actions/runs/48809197928); result pending.
 - [ ] On a real Linux Mint desktop, install the latest candidate DEB and complete the short acceptance procedure below.
 - [ ] Validate Comic Vine with the user's own valid key and a small batch. Automated HTTP fixtures are not a live service test.
 - [ ] Confirm a representative real ComicRack database import and rescan using a backup. Investigate any data loss, corruption, crashes or unusable core workflow; fix and retest only release blockers. The large-scale synthetic test already covers 50,000 records; do not require a full real-library stress test merely to add features.
