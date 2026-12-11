@@ -1517,6 +1517,16 @@ try
     string folderJson=Path.Combine(directory,"excluded-folders.json");folderPreferences.Save(folderJson);
     Check(LibraryRecovery.ReadValidated(folderJson).OrganizerExcludedFolders.SequenceEqual(folderExclusions),"Organizer exclusions persist in validated library backups");
     
+    gapA.Bookmarks.Add(2);
+    foreach(var rule in new[]{
+        new ComicRule{Field="CurrentPage",LegacyModifier="Is",Value="1"},
+        new ComicRule{Field="LastPageRead",LegacyModifier="Greater",Value="9"},
+        new ComicRule{Field="BookmarkCount",LegacyModifier="Is",Value="1"},
+        new ComicRule{Field="IsLinked",LegacyModifier="Is",Value="True"},
+        new ComicRule{Field="FileNameWithExtension",LegacyModifier="Is",Value="gap-a.cbz"},
+        new ComicRule{Field="LastPageRead",Operator="Numeric equals",Value="10"}
+    }){rule.Validate();Check(rule.Matches(gapA),"Reading and file state condition: "+rule.Field);}
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
