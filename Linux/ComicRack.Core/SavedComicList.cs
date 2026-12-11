@@ -19,7 +19,7 @@ public sealed class ComicRule
     public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead"}).Concat(SeriesRuleStatistics.Fields).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead","OpenedCount"}).Concat(SeriesRuleStatistics.Fields).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
     internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -136,7 +136,8 @@ public sealed class ComicRule
             "LastPageRead"=>(b.FurthestPageRead??b.LastPage).ToString(CultureInfo.InvariantCulture),
             "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
-            "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
+            "ReadPercentage"=>b.ReadingPercentage.ToString(CultureInfo.InvariantCulture),
+            "OpenedCount"=>(b.OpenedCount??(b.HasRecordedOpen?1:0)).ToString(CultureInfo.InvariantCulture),
             "BlackAndWhite" or "Manga" or "SeriesComplete"=>b.Field(Field)??"Unknown",
             _ when SeriesRuleStatistics.Fields.Contains(Field)=>(statistics??throw new InvalidOperationException("Series rule requires library context.")).Value.Get(b,Field),
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
