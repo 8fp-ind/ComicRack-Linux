@@ -83,6 +83,18 @@ public static class LegacyOrganizerImport
                 if(parameters.Length!=3)throw new NotSupportedException("Counter requires three arguments.");
                 if(parameters[2].Length==0)parameters[2]="0";
                 field="Counter("+string.Join(",",parameters)+")";args="";
+            }else if(name=="read"||name is "manga" or "blackandwhite" or "BlackAndWhite"){
+                if(condition.Length>0)throw new NotSupportedException("Nested status conditions are unsupported.");
+                var parameters=Regex.Matches(args,@"\(([^()]*)\)",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)).Select(x=>x.Groups[1].Value).ToArray();
+                if(name=="read"){
+                    if(parameters.Length!=3||parameters[1]!="=")throw new NotSupportedException("Read conditions currently support equality; native ReadStatus supports gt and lt.");
+                    if(parameters[0].IndexOfAny(new[]{',','|','{','}'})>=0)throw new NotSupportedException("Unsupported read status text.");
+                    field="ReadStatus(eq,"+parameters[2]+","+parameters[0]+")";
+                }else if(parameters.Length>0){
+                    if(parameters.Length>2||parameters[0].IndexOfAny(new[]{',','|','{','}'})>=0)throw new NotSupportedException("Unsupported yes/no arguments.");
+                    field="YesNoStatus("+(name=="manga"?"Manga":"BlackAndWhite")+","+(parameters.Length==2&&parameters[1]=="!"?"no":"yes")+","+parameters[0]+")";
+                }else field=name=="manga"?"Manga":"BlackAndWhite";
+                args="";
             }else if(name=="first"&&args.StartsWith('(')&&args.EndsWith(')')){
                 string requested=args[1..^1].Replace(" ","");
                 if(requested.StartsWith("Shadow",StringComparison.Ordinal))requested=requested[6..];

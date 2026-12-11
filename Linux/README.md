@@ -287,3 +287,8 @@ The release checklist organizes remaining objectives into feature completion, te
 ### Group 3 — numeric functions and Organizer counters
 
 Builds 48768583502 and 48768656345 passed all four jobs, including corrected Mint reinstall, removal, manifest and checksum checks. New Calc functions abs, int, trunc, float, floor, ceil, min, max and round are evaluated by the bounded decimal parser; no Python execution or arbitrary function dispatch. Signed remainder follows Python's divisor sign. Imported counter(start)(increment)(padding) is translated to Counter(start,increment,padding); native counters use one deterministic ordinal per included comic in preview order, with repeated tokens sharing that ordinal. Failed but included entries can consume an ordinal. This deliberately differs from original stateful per-token counter calls. New tests require CI verification. Interactive legacy metadata selection, exact remaining transformations, live API and physical machine testing, plugin parity and distribution permission are still open.
+
+
+### Status-based Organizer naming
+
+Build 48770817214 passed desktop and both Mint jobs but the core test still classified counter syntax as unsupported. The obsolete negative fixture now uses an actually unknown token, without removing the dedicated counter tests. Added read status and Manga/BlackAndWhite yes/no naming tokens, using the native reading-progress model. Original read equality imports; native read comparisons also support gt and lt. Original angle-bracket comparison syntax, arbitrary labels with reserved separators and other legacy yes/no fields remain unsupported. New tests require CI verification.

@@ -249,7 +249,7 @@ try
         <Profiles>
           <Profile Name="Simple" Version="2.1"><BaseFolder>D:\Comics</BaseFolder><FolderTemplate>{&lt;publisher&gt;}\{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ #&lt;number3&gt;}</FileTemplate></Profile>
           <Profile Name="Custom" Version="2.1"><FolderTemplate>{&lt;Custom(Shelf)&gt;}</FolderTemplate><UseFileName>false</UseFileName></Profile>
-          <Profile Name="Unsupported"><FileTemplate>{&lt;counter(1)(2)(3)&gt;}</FileTemplate></Profile>
+          <Profile Name="Unsupported"><FileTemplate>{&lt;unrecognizedToken&gt;}</FileTemplate></Profile>
         </Profiles>
         """);
     var legacyOrganizerPatterns=LegacyOrganizerImport.Import(legacyOrganizerPath);
@@ -347,6 +347,15 @@ try
     var counterProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
     var counterPlans=LibraryOrganizer.Plan(new[]{boundFirst,boundDifferent,boundLast},boundRoot,counterProfile.Template!,includedIds:new HashSet<Guid>{boundFirst.Id,boundLast.Id});
     Check(counterProfile.Error==null&&Path.GetFileName(counterPlans[0].Destination)=="010 - Bounds.cbr"&&counterPlans[1].Error!=null&&Path.GetFileName(counterPlans[2].Destination)=="012 - Bounds.cbz","Organizer counter numbering is deterministic and skips excluded records");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Status"><FileTemplate>{&lt;series&gt;}{ - &lt;read(Finished)(=)(100)&gt;}{ - &lt;manga(Manga)&gt;}{ - &lt;BlackAndWhite(Color)(!)&gt;}</FileTemplate></Profile>
+        """);
+    var statusProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var statusBook=new LibraryBook{Path=first,Series="Status",Read=true};
+    statusBook.ApplyFields(new Dictionary<string,string?>{["Manga"]="YesAndRightToLeft",["BlackAndWhite"]="No"},true);
+    Check(statusProfile.Error==null&&LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status - Finished - Manga - Color.cbr","Imported read and yes/no naming conditions");
+    statusBook.Read=false;statusBook.LastPage=4;statusBook.ApplyFields(new Dictionary<string,string?>{["PageCount"]="10",["Manga"]="Unknown","BlackAndWhite"]="Unknown"},true);
+    Check(LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status.cbr"&&LibraryOrganizer.BuildRelativePath(statusBook,"{Series}{ReadStatus(gt,40,In progress)| - |}")=="Status - In progress.cbr","Native read status and missing enum handling");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

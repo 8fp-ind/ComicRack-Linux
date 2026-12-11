@@ -91,7 +91,21 @@ public static class LibraryOrganizer
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
                     value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[3].Value.Trim());
-                else if(key=="Counter"&&m.Groups[3].Success){
+                else if(key=="ReadStatus"&&m.Groups[3].Success){
+                    string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
+                    if(args.Length!=3||args[0] is not ("eq" or "gt" or "lt")||!int.TryParse(args[1],NumberStyles.None,CultureInfo.InvariantCulture,out int percent)||percent<0||percent>100)
+                        throw new ArgumentException("ReadStatus requires eq/gt/lt, percent 0–100, and text.");
+                    int progress=book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?(int)Math.Min(99,100L*(book.LastPage+1)/pages):0;
+                    bool match=args[0]=="eq"?progress==percent:args[0]=="gt"?progress>percent:progress<percent;
+                    value=match?args[2]:"";
+                }else if(key=="YesNoStatus"&&m.Groups[3].Success){
+                    string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
+                    if(args.Length!=3||args[0] is not ("Manga" or "BlackAndWhite")||args[1] is not ("yes" or "no"))
+                        throw new ArgumentException("YesNoStatus requires Manga/BlackAndWhite, yes/no, and text.");
+                    string? state=book.Field(args[0]);
+                    bool match=args[1]=="yes"?state is "Yes" or "YesAndRightToLeft":state=="No";
+                    value=match?args[2]:"";
+                }else if(key=="Counter"&&m.Groups[3].Success){
                     if(condition.Length>0||m.Groups[4].Success)throw new ArgumentException("Counter does not support conditions or extra padding.");
                     string[] args=m.Groups[3].Value.Split(',',StringSplitOptions.TrimEntries);
                     if(args.Length!=3||!long.TryParse(args[0],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long start)||!long.TryParse(args[1],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long step)||!int.TryParse(args[2],NumberStyles.None,CultureInfo.InvariantCulture,out int width)||width<0||width>8||sequenceIndex<0)
