@@ -50,7 +50,7 @@ public sealed class ComicRule
     private static bool RelativeDateOperator(string op)=>op is "Date in last days" or "Date older than days" or "Legacy date since days";
     private static bool IsDateOperator(string op)=>RelativeDateOperator(op)||op is "Date is" or "Date before" or "Date after" or "Date between";
     private bool RuleDays(string value,out int days)=>int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out days)&&days>=(Operator=="Legacy date since days"?0:1)&&days<=365000;
-    private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published";
+    private static bool DateField(string field)=>(field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published")||SeriesRuleStatistics.DateFields.Contains(field);
     private static bool RuleDate(string value,out DateOnly date)=>DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date);
     private static bool BookDate(string value,out DateOnly date)
     {
@@ -82,7 +82,7 @@ public sealed class ComicRule
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
         if(SeriesRuleStatistics.NumericFields.Contains(Field)&&!numeric)throw new ArgumentException("Series statistics require a numeric operator.");
-        if(Field=="StatsAllComplete"&&Operator!="Equals")throw new ArgumentException("Series completion requires Equals.");
+        if(SeriesRuleStatistics.YesNoFields.Contains(Field)&&Operator!="Equals")throw new ArgumentException("Series completion requires Equals.");
         if(UseFieldReferences)
         {
             if(Operator is not ("Equals" or "Contains" or "Starts with" or "Ends with" or "Numeric equals" or "Greater than" or "Less than" or "Between"))
