@@ -74,7 +74,7 @@ public static class ComicRackImport
                 ImportedFileSize=long.TryParse(Value(e,"FileSize"),out long importedSize)&&importedSize>=0?importedSize:null,
                 Metadata = MetadataFields.All.Where(field => e.Element(field) != null).ToDictionary(field => field, field => (string?)e.Element(field)) };
             // Original XmlSerializer names differ from the native property names.
-            foreach(var (native,legacy) in new[]{("AddedTime","Added"),("ReleasedTime","Released")})
+            foreach(var (native,legacy) in new[]{("AddedTime","Added"),("ReleasedTime","Released"),("OpenedTime","Opened")})
                 if(!book.Metadata.ContainsKey(native)&&e.Element(legacy)!=null)
                     book.Metadata[native]=Value(e,legacy);
             // Explicit database metadata takes precedence over archive and filename values on rescan.
@@ -180,7 +180,7 @@ public static class ComicRackImport
                 string field=type[9..^7];
                 string op=Value(matcher,"MatchOperator");
                 rule.Field=field;rule.Value=Value(matcher,"MatchValue");rule.Value2=Value(matcher,"MatchValue2");
-                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime",_=>field};rule.Field=field;
+                field=field switch{"FullPath"=>"Path","FileSize"=>"FileSizeMB","CustomValues"=>"CustomValue","Added"=>"AddedTime","Released"=>"ReleasedTime","Opened"=>"OpenedTime",_=>field};rule.Field=field;
                 if(field=="CustomValue"){
                     rule.CustomValueName=rule.Value;
                     rule.Value=op=="6"?rule.Value:rule.Value2; // original ListContains regex uses MatchValue (custom key)
@@ -188,7 +188,7 @@ public static class ComicRackImport
                 }
                 if(rule.Value.Contains('{')||rule.Value.Contains('}')||rule.Value2.Contains('{')||rule.Value2.Contains('}'))
                     throw new NotSupportedException("Dynamic field references need migration.");
-                if(field is "AddedTime" or "ReleasedTime" or "Published"){
+                if(field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published"){
                     rule.LegacyDateSemantics=true;
                     rule.Operator=op switch{"" or "0"=>"Date is","1"=>"Date after","2"=>"Date before","3"=>"Legacy date since days","4"=>"Date between",_=>throw new NotSupportedException("Unsupported date operator")};
                     if(op!="3"){
