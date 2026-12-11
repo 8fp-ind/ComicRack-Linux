@@ -110,7 +110,7 @@ public static class LibraryOrganizer
         var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return books.Select(book=>{
             if(includedIds!=null&&!includedIds.Contains(book.Id))
-                return new OrganizePlan(book.Path,"","Excluded by selected reading list");
+                return new OrganizePlan(book.Path,"","Excluded by Organizer filter");
             string destination;
             try{destination=Path.Combine(root,BuildRelativePath(book,template));}
             catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}

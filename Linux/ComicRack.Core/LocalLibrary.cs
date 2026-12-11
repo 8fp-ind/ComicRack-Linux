@@ -172,6 +172,7 @@ public sealed class LocalLibrary
                 .Concat(b.Metadata.Values.OfType<string>())
                 .Any(s => s.Contains(query, StringComparison.OrdinalIgnoreCase))));
     public IEnumerable<LibraryBook> Search(string query,string filter)=>SortDefault(Filter(query,filter));
+    public static IComparer<string> IssueNumberComparer=>NaturalNameComparer.Instance;
     public static IEnumerable<LibraryBook> SortDefault(IEnumerable<LibraryBook> books)=>
         books.OrderBy(b=>b.Series,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Year)
             .ThenBy(b=>b.Number,NaturalNameComparer.Instance);

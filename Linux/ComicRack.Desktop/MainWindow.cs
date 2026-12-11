@@ -237,8 +237,8 @@ public sealed class MainWindow : Window
                 5 => items.OrderBy(x=>x.Field("Writer"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 6 => items.OrderBy(x=>x.Field("Genre"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 7 => items.OrderBy(x=>int.TryParse(x.Field("PageCount"),out var count)?count:0).ThenBy(x=>x.Series),
-                8 => items.OrderBy(x=>x.Number,NaturalNameComparer.Instance).ThenBy(x=>x.Series),
-                9 => items.OrderBy(x=>int.TryParse(x.Volume,out var volume)?volume:-1).ThenBy(x=>x.Series).ThenBy(x=>x.Number,NaturalNameComparer.Instance),
+                8 => items.OrderBy(x=>x.Number,LocalLibrary.IssueNumberComparer).ThenBy(x=>x.Series),
+                9 => items.OrderBy(x=>int.TryParse(x.Volume,out var volume)?volume:-1).ThenBy(x=>x.Series).ThenBy(x=>x.Number,LocalLibrary.IssueNumberComparer),
                 10 => items.OrderBy(x=>x.Read?100:x.LastPage>0&&int.TryParse(x.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(x.LastPage+1)/pages):0).ThenBy(x=>x.Series),
                 11 => items.OrderBy(x=>x.ScannedLength??x.ImportedFileSize??-1).ThenBy(x=>x.Series),
                 _ => LocalLibrary.SortDefault(items)

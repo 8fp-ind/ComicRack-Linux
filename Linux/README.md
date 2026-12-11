@@ -229,3 +229,6 @@ Builds 48694161600, 48694381963, 48694544531 and 48694771030 passed all jobs, co
 ## Imported metadata exclusion rules
 
 Original ExcludeRules XML now imports a bounded native subset using the serialization and matching logic in Stonepaw/comicrack-library-organizer/locommon.py. Supported native metadata fields allow exact case-sensitive is/is not, contains/does not contain, and integer-or-ordinal greater/less comparisons. Only/Do not and Any/All semantics match the original for these supported fields. The selected filter persists in the library, appears explicitly in the Organizer dialog, and can be disabled per batch or combined with a saved-list filter. Unsupported derived fields reject the profile rather than silently executing incorrect filters. Original directory exclusions, Windows file operations and nonportable fields remain unsupported; original values may differ when metadata is missing. New CI verification is required.
+
+
+Build 48705610185 reported a desktop compiler access error because the natural filename comparer is internal. The correction exposes its IComparer<string> through the public LocalLibrary API and uses that API for issue and volume sorting. A regression verifies numeric ordering. The new Organizer filter status now identifies both saved-list and imported profile exclusions. Verification of the corrected commit is required.

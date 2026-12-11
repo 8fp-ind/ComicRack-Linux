@@ -278,8 +278,9 @@ try
     Check(organizerRegexProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerRegexBook,organizerRegexProfile.Template)==Path.Combine("Batman","Batman [Annual].cbr"),"Legacy Organizer anchored regex match");
     organizerRegexBook.Format="Not Annual";
     Check(LibraryOrganizer.BuildRelativePath(organizerRegexBook,organizerRegexProfile.Template!)==Path.Combine("Batman","Batman [Other].cbr"),"Legacy regex uses beginning-of-string semantics");
+    Check(new[]{"10","2","1"}.OrderBy(x=>x,LocalLibrary.IssueNumberComparer).SequenceEqual(new[]{"1","2","10"}),"Public issue comparer supports desktop numeric sorting");
     var organizerFiltered=LibraryOrganizer.Plan(new[]{organizerRegexBook,editable.Books[0]},Path.Combine(directory,"filtered-organizer"),includedIds:new HashSet<Guid>{organizerRegexBook.Id});
-    Check(organizerFiltered[0].Error==null&&organizerFiltered[1].Error=="Excluded by selected reading list","Organizer plan filters by saved-list membership");
+    Check(organizerFiltered[0].Error==null&&organizerFiltered[1].Error=="Excluded by Organizer filter","Organizer plan filters by saved-list membership");
     File.WriteAllText(legacyOrganizerPath,"""
         <Profile Name="Excluded"><FolderTemplate>{&lt;series&gt;}</FolderTemplate><FileTemplate>{&lt;number&gt;}</FileTemplate><ExcludeRules Operator="All" ExcludeMode="Do not"><ExcludeRule Field="Publisher" Operator="is" Value="DC"/><ExcludeRule Field="Year" Operator="greater than" Value="2000"/></ExcludeRules></Profile>
         """);
