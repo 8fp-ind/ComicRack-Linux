@@ -242,3 +242,8 @@ Build 48705832360 passed all four jobs, including desktop sorting and imported m
 ## Finalize verified moves
 
 Tools > Finalize verified moves / reclaim disk space is a separate, explicitly confirmed operation after copy, relink and recoverable relocation. It preflights the entire journal, verifies originals against destination copies, durably persists a SHA-256 fingerprint per entry, then re-verifies before removing each parked recovery file. It refuses occupied paths, changed bytes, missing recovery files without a prior durable fingerprint and symbolic links. Partial completion is retryable. Undo can reconstruct a finalized original from its unchanged destination while the last journal is retained, without overwriting files. This is real disk-space-reclaiming relocation but not a substitute for independent backups; concurrent external file changes and storage failures are not eliminated. No files are removed by default and no live user comics have been manipulated during development. New automated tests use disposable fixtures. CI verification is required.
+
+
+### Alphabetic and month grouping
+
+Native {FirstLetter(Series)} and {MonthName} naming fields provide alphabetic organization (ignoring common leading articles) and invariant English month/season names. Original first(field) and month tokens import into these fields. Custom localized Months dictionaries, interactive multiple-value selection, library-wide first/last issue/date calculations, counter sequencing and exact legacy numeric padding remain gaps. No Windows directory paths are automatically applied. New tests require CI verification.

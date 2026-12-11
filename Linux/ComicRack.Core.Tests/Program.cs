@@ -307,6 +307,14 @@ try
     var organizerProfileLibrary=new LocalLibrary{OrganizerProfiles=organizerNamedProfiles};
     organizerProfileLibrary.Save(organizerSettingsPath);
     Check(LibraryRecovery.ReadValidated(organizerSettingsPath).OrganizerProfiles[1].Filter?.Rules.Length==2,"Organizer named profiles persist with imported filters");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Alphabetical"><FolderTemplate>{&lt;first(Series)&gt;}\{&lt;month&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ #&lt;number3&gt;}</FileTemplate></Profile>
+        """);
+    var organizerLetterProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var organizerLetterBook=new LibraryBook{Path=first,Series="The Avengers",Number="4"};
+    organizerLetterBook.ApplyFields(new Dictionary<string,string?>{["Month"]="3"},true);
+    Check(organizerLetterProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerLetterBook,organizerLetterProfile.Template)==Path.Combine("A","March","The Avengers #004.cbr"),"Original first-letter and month-name tokens");
+    Check(LibraryOrganizer.BuildRelativePath(organizerLetterBook,"{FirstLetter(Series)}/{MonthName}/{Number}")==Path.Combine("A","March","4.cbr"),"Native Organizer alphabetic folders and month names");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

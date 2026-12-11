@@ -37,6 +37,18 @@ public static class LibraryOrganizer
     public const string DefaultTemplate="{Publisher}/{Series}/Volume {Volume}/{Series} #{Number}";
     private static readonly HashSet<string> Tokens=new(MetadataFields.All.Concat(new[]{"FileName"}),StringComparer.Ordinal);
     private static readonly Regex Placeholder=new(@"\{([?!]~?)?([A-Za-z]+)(?:\(([^{}()/\\|]+)\)|:(0{1,8}))?(?:=([^{}|/\\]+))?(?:\|([^{}|/\\]*)\|([^{}|/\\]*)(?:\|([^{}|/\\]*))?)?\}",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    private static readonly Regex LeadingArticle=new(@"^(?:the|a|an|de|het|een|die|der|das|des|dem|ein|eines|einer|einen|la|le|l'|les|un|une|el|las|los|una|unos|unas|o|os|um|uma|uns|umas|en|et|il|lo|uno|gli)\s+",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+    private static string FirstLetter(string? value){
+        string text=LeadingArticle.Replace(value?.Trim()??"","").TrimStart();
+        return text.Length==0?"":StringInfo.GetNextTextElement(text).ToUpperInvariant();
+    }
+    private static string MonthName(string? value){
+        if(!int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int month))return "";
+        return month switch{
+            >=1 and <=12=>CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month),
+            13=>"Spring",14=>"Summer",15=>"Fall",16=>"Winter",_=>""
+        };
+    }
     public static string BuildRelativePath(LibraryBook book,string template)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
@@ -58,6 +70,11 @@ public static class LibraryOrganizer
                 string? value;
                 if(key=="Custom"&&m.Groups[3].Success)
                     value=CustomMetadata.Get(book.Field(CustomMetadata.Field),m.Groups[3].Value.Trim());
+                else if(key=="FirstLetter"&&m.Groups[3].Success){
+                    string field=m.Groups[3].Value.Trim();
+                    if(!Tokens.Contains(field)||field==CustomMetadata.Field)throw new ArgumentException("Unknown first-letter field: "+field);
+                    value=FirstLetter(field=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(field));
+                }else if(key=="MonthName"&&!m.Groups[3].Success)value=MonthName(book.Field("Month"));
                 else {
                     if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[3].Success)
                         throw new ArgumentException("Unknown template field: "+key);

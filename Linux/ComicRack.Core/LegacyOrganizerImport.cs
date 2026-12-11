@@ -60,7 +60,7 @@ public static class LegacyOrganizerImport
         ["teams"]="Teams",["scaninfo"]="ScanInformation",["colorist"]="Colorist",["coverartist"]="CoverArtist",
         ["editor"]="Editor",["inker"]="Inker",["letterer"]="Letterer",["locations"]="Locations",
         ["penciller"]="Penciller",["storyarc"]="StoryArc",["seriesgroup"]="SeriesGroup",
-        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["CommunityRating"]="CommunityRating"
+        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["CommunityRating"]="CommunityRating"
     };
     private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|\([^{}<>/\\()]+\))>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -76,12 +76,19 @@ public static class LegacyOrganizerImport
             if(name.StartsWith('?')||name.StartsWith('!')){condition=name[..1];name=name[1..];}
             if(prefix.Contains('|')||suffix.Contains('|'))throw new NotSupportedException("Literal pipes in legacy affixes are unsupported.");
             string field;
-            if(name=="Custom"&&args.StartsWith('(')&&args.EndsWith(')')){
+            if(name=="first"&&args.StartsWith('(')&&args.EndsWith(')')){
+                string requested=args[1..^1].Replace(" ","");
+                if(requested.StartsWith("Shadow",StringComparison.Ordinal))requested=requested[6..];
+                string? canonical=MetadataFields.All.FirstOrDefault(x=>MetadataFields.IsArchiveField(x)&&x.Equals(requested,StringComparison.OrdinalIgnoreCase));
+                if(canonical==null&&requested=="FileName")canonical="FileName";
+                if(canonical==null)throw new NotSupportedException("Unsupported first-letter field: "+requested);
+                field="FirstLetter("+canonical+")";args="";
+            }else if(name=="Custom"&&args.StartsWith('(')&&args.EndsWith(')')){
                 field="Custom"+args;args="";
             }else if(!Fields.TryGetValue(name,out field!))
                 throw new NotSupportedException("Unsupported legacy naming token: "+name);
             if(condition.Length>0){
-                if(name=="Custom")throw new NotSupportedException("Custom conditional fields are unsupported.");
+                if(name is "Custom" or "first")throw new NotSupportedException("Conditional custom/first-letter fields are unsupported.");
                 string comparison="";
                 if(args.Length>0){
                     if(!args.StartsWith('(')||!args.EndsWith(')')||args.Contains('|'))
@@ -97,7 +104,7 @@ public static class LegacyOrganizerImport
                 }else if(condition=="?")throw new NotSupportedException("Equality condition needs a value.");
                 return "{"+condition+field+comparison+"|"+prefix+"|"+suffix+"}";
             }
-            string defaultKey=ShadowFields.Contains(field)?"Shadow"+field:field;
+            string defaultKey=field=="MonthName"?"Month":field.StartsWith("FirstLetter(",StringComparison.Ordinal)?"FirstLetter":ShadowFields.Contains(field)?"Shadow"+field:field;
             string fallback="";
             if(emptyDefaults.TryGetValue(defaultKey,out var defaultValue)||emptyDefaults.TryGetValue(field,out defaultValue)){
                 if(defaultValue.IndexOfAny(new[]{'{','}','|','/','\\'})>=0)
