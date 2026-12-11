@@ -95,7 +95,7 @@ internal static class ScriptWorker
             string Literal(string field,string? value)
             {
                 if(numbers.Contains(field))return int.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n.ToString(CultureInfo.InvariantCulture):"-1";
-                if(field=="CommunityRating")return decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating.ToString(CultureInfo.InvariantCulture):"0.0";
+                if(field is "CommunityRating" or "Rating" or "BookPrice")return decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating)?rating.ToString(CultureInfo.InvariantCulture):"0.0";
                 return Quote(value);
             }
             var source=new System.Text.StringBuilder("""
@@ -155,10 +155,12 @@ internal static class ScriptWorker
                         book.Id = _cr_available_ids[len(_cr_new_books)]
                         book.FilePath = book.FileName = book.FileDirectory = ''
                         book.HasBeenRead = book.HasBeenOpened = False
-                        book.LastPageRead = book.OpenedCount = book.FrontCoverPageIndex = 0
+                        book.LastPageRead = book.CurrentPage = book.BookmarkCount = book.OpenedCount = book.FrontCoverPageIndex = 0
+                        book.FileNameWithExtension = book.FileFormat = ''
+                        book.IsLinked = book.FileIsMissing = False
                         book.FileSize = -1
                         for field in _cr_fields:
-                            setattr(book, field, -1 if field in _cr_numeric_fields else 0.0 if field == 'CommunityRating' else u'')
+                            setattr(book, field, -1 if field in _cr_numeric_fields else 0.0 if field in ('CommunityRating','Rating','BookPrice') else u'')
                         book._cr_ready = True
                         _cr_new_books.append(book)
                         return book
@@ -248,9 +250,16 @@ internal static class ScriptWorker
                 source.AppendLine("_cr_book.FileName = "+Quote(Path.GetFileName(filePath)));
                 source.AppendLine("_cr_book.FileDirectory = "+Quote(Path.GetDirectoryName(filePath)));
                 source.AppendLine("_cr_book.HasBeenRead = "+(book.Read?"True":"False"));
-                source.AppendLine("_cr_book.HasBeenOpened = "+(book.Read||book.LastPage>0?"True":"False"));
-                source.AppendLine("_cr_book.LastPageRead = "+book.LastPage.ToString(CultureInfo.InvariantCulture));
-                source.AppendLine("_cr_book.OpenedCount = "+(book.Read||book.LastPage>0?"1":"0"));
+                bool opened=book.RecordedOpen??(book.Read||book.LastPage>0||book.FurthestPageRead>0||book.OpenedCount>0);
+                source.AppendLine("_cr_book.HasBeenOpened = "+(opened?"True":"False"));
+                source.AppendLine("_cr_book.LastPageRead = "+(book.FurthestPageRead??book.LastPage).ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.CurrentPage = "+book.LastPage.ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.BookmarkCount = "+book.BookmarkCount.ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.OpenedCount = "+(book.OpenedCount??(opened?1:0)).ToString(CultureInfo.InvariantCulture));
+                source.AppendLine("_cr_book.FileNameWithExtension = "+Quote(Path.GetFileName(filePath)));
+                source.AppendLine("_cr_book.FileFormat = "+Quote(Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant()));
+                source.AppendLine("_cr_book.IsLinked = "+(filePath.Length>0?"True":"False"));
+                source.AppendLine("_cr_book.FileIsMissing = "+(filePath.Length>0&&!File.Exists(filePath)?"True":"False"));
                 source.AppendLine("_cr_book.FrontCoverPageIndex = "+(int.TryParse(book.Fields.GetValueOrDefault("PreferredFrontCover"),out var coverIndex)&&coverIndex>=0?coverIndex:0).ToString(CultureInfo.InvariantCulture));
                 source.AppendLine("_cr_book.FileSize = "+(book.FileSize??-1).ToString(CultureInfo.InvariantCulture));
                 foreach(string field in MetadataFields.All)
