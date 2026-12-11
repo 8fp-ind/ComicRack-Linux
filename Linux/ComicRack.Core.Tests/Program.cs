@@ -1401,6 +1401,38 @@ try
     openedLibrary.Merge(new[]{new LibraryBook{Path=openedBook.Path}});
     Check(openedLibrary.Books.Single().Field("OpenedTime")==openedBook.Field("OpenedTime"),"Rescan retains last-opened metadata");
     
+    var comparisonBook=new LibraryBook{Series="Fixture",Publisher="Fixture",Number="4",Title="Fixture #4"};
+    comparisonBook.ApplyFields(new Dictionary<string,string?>{{"Count","4"},{"AlternateCount","5"},{"AlternateNumber","3"}},false);
+    var compareText=new ComicRule{Field="Series",Operator="Equals",Value="{Publisher}",UseFieldReferences=true};
+    compareText.Validate();Check(compareText.Matches(comparisonBook),"Smart list text field comparison");
+    compareText.UseFieldReferences=false;Check(!compareText.Matches(comparisonBook),"Literal brace values remain literal unless enabled");
+    var compareRange=new ComicRule{Field="Number",Operator="Between",Value="{AlternateNumber}",Value2="{AlternateCount}",UseFieldReferences=true};
+    compareRange.Validate();Check(compareRange.Matches(comparisonBook),"Numeric range with two metadata references");
+    comparisonBook.ApplyFields(new Dictionary<string,string?>{{"AlternateCount","2"}},false);
+    Check(!compareRange.Matches(comparisonBook),"Reversed per-record range does not match");
+    bool unsupportedReference=false;
+    try{new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsCount}",UseFieldReferences=true}.Validate();}catch(NotSupportedException){unsupportedReference=true;}
+    Check(unsupportedReference,"Unsupported aggregate references are rejected");
+    string compareFixture=Path.Combine(directory,"legacy-compare.xml");
+    File.WriteAllText(compareFixture,"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book><Series>Fixture</Series><Publisher>Fixture</Publisher><Title>AB12</Title><Number>4</Number><Count>4</Count></Book></Books>
+          <ComicLists>
+            <Item xsi:type="ComicSmartListItem"><Name>Text reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>{Publisher}</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Numeric reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{Count}</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Regex quantifier</Name><Matchers><ComicBookMatcher xsi:type="ComicBookTitleMatcher" MatchOperator="7"><MatchValue>^[A-Z]{2}[0-9]{2}$</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unknown reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsCount}</MatchValue></ComicBookMatcher></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var comparisonImport=ComicRackImport.ImportDatabase(compareFixture,"","");
+    Check(comparisonImport.Lists.Take(3).All(l=>l.UnsupportedReason==null&&l.Resolve(comparisonImport.Books).Count()==1),"Original field references and regular-expression quantifiers migrate");
+    Check(comparisonImport.Lists.Last().UnsupportedReason!=null,"Unknown original aggregate reference remains flagged");
+    string compareJson=Path.Combine(directory,"legacy-compare.json");
+    new LocalLibrary{Books=comparisonImport.Books,Lists=comparisonImport.Lists}.Save(compareJson);
+    var compareReload=LibraryRecovery.ReadValidated(compareJson);
+    Check(compareReload.Lists[0].Rules.Single().UseFieldReferences&&compareReload.Lists[1].Resolve(compareReload.Books).Count()==1,"Field reference smart lists persist across reload");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
