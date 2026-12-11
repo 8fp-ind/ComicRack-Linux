@@ -16,10 +16,27 @@ public sealed class ComicRule
     public bool MissingNumericAsMinusOne {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue"}).ToArray();
-    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty"];
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).ToArray();
+    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between"];
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
+    private static bool IsDateOperator(string op)=>op is "Date is" or "Date before" or "Date after" or "Date between";
+    private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "Published";
+    private static bool RuleDate(string value,out DateOnly date)=>DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date);
+    private static bool BookDate(string value,out DateOnly date)
+    {
+        // Keep the stored calendar date; do not shift it through the host timezone.
+        date=default;
+        if(value.Length<10||!RuleDate(value[..10],out var parsed))return false;
+        if(value.Length!=10&&!DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out _))return false;
+        date=parsed;return true;
+    }
+    private static string PublishedDate(LibraryBook book)
+    {
+        if(!int.TryParse(book.Year,out int y)||!int.TryParse(book.Field("Month"),out int m)||!int.TryParse(book.Field("Day"),out int d)||
+           y<1||y>9999||m<1||m>12||d<1||d>DateTime.DaysInMonth(y,m))return "";
+        return new DateOnly(y,m,d).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+    }
     public void Validate(int depth = 0)
     {
         if(depth > 16) throw new ArgumentException("Rule nesting is too deep.");
@@ -32,6 +49,11 @@ public sealed class ComicRule
         if(LegacyModifier!=null){LegacyDataOperations.ValidateCondition(Field,LegacyModifier,Value);if(CustomValueName!=null&&Field!=CustomMetadata.Field)throw new ArgumentException("Invalid legacy custom condition.");return;}
         if(!Fields.Contains(Field) || !Operators.Contains(Operator)) throw new ArgumentException("Unknown rule field or operator.");
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
+        if(IsDateOperator(Operator))
+        {
+            if(!DateField(Field)||!RuleDate(Value,out var start))throw new ArgumentException("Date rules require AddedTime, ReleasedTime or Published and a YYYY-MM-DD date.");
+            if(Operator=="Date between"&&(!RuleDate(Value2,out var end)||end<start))throw new ArgumentException("Enter an inclusive YYYY-MM-DD date range.");
+        }
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
         if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
         {
@@ -56,12 +78,21 @@ public sealed class ComicRule
             "IsMissing"=>path.Length>0&&!File.Exists(path)?"Yes":"No",
             "HasCustomValues"=>CustomMetadata.Parse(b.Field(CustomMetadata.Field)).Count>0?"Yes":"No",
             "CustomValue"=>CustomMetadata.Get(b.Field(CustomMetadata.Field),CustomValueName!)??"",
+            "Published"=>PublishedDate(b),
             "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
             "BlackAndWhite" or "Manga"=>b.Field(Field)??"Unknown",
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
         };
+        if(IsDateOperator(Operator))
+        {
+            bool matched=false;
+            if(BookDate(actual,out var date)&&RuleDate(Value,out var start))matched=Operator switch {
+                "Date is"=>date==start,"Date before"=>date<start,"Date after"=>date>start,
+                "Date between"=>RuleDate(Value2,out var end)&&date>=start&&date<=end,_=>false};
+            return Negate?!matched:matched;
+        }
         if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
