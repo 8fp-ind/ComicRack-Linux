@@ -4,15 +4,18 @@ namespace ComicRack.Linux.Core;
 
 public static class MetadataFields
 {
+    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime"];
     public static readonly string[] All = [
         "Series", "Number", "Title", "Volume", "Count", "Year", "Month", "Day", "Publisher", "Imprint",
         "Format", "SeriesGroup", "StoryArc", "AlternateSeries", "AlternateNumber", "AlternateCount",
         "Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator",
         "Genre", "Tags", "Characters", "Teams", "MainCharacterOrTeam", "Locations",
         "Summary", "Notes", "Review", "Web", "LanguageISO", "AgeRating", "BlackAndWhite", "Manga",
-        "PageCount", "PreferredFrontCover", "CommunityRating", "ScanInformation", CustomMetadata.Field
+        "PageCount", "PreferredFrontCover", "CommunityRating", "ScanInformation", CustomMetadata.Field,
+        ..CollectionFields
     ];
-    public static bool IsArchiveField(string field)=>All.Contains(field)&&field!=CustomMetadata.Field;
+    public static bool IsArchiveField(string field)=>All.Contains(field)&&field!=CustomMetadata.Field&&!CollectionFields.Contains(field);
+    public static bool IsLocalOnlyField(string field)=>CollectionFields.Contains(field)||field==CustomMetadata.Field;
     private static readonly HashSet<string> Integers = new(StringComparer.Ordinal) {
         "Volume", "Count", "AlternateCount", "Year", "Month", "Day", "PageCount", "PreferredFrontCover" };
     public static Dictionary<string,string?> Validate(IReadOnlyDictionary<string,string?> input)
@@ -22,7 +25,7 @@ public static class MetadataFields
         {
             if (!All.Contains(key)) throw new ArgumentException("Unknown metadata field: " + key);
             if(key==CustomMetadata.Field){result[key]=value==null?null:CustomMetadata.Encode(CustomMetadata.Parse(value));continue;}
-            if (string.IsNullOrWhiteSpace(value) && (Integers.Contains(key) || key is "CommunityRating" or "BlackAndWhite" or "Manga"))
+            if (string.IsNullOrWhiteSpace(value) && (Integers.Contains(key) || key is "CommunityRating" or "Rating" or "BookPrice" or "BlackAndWhite" or "Manga" or "SeriesComplete" or "AddedTime" or "ReleasedTime"))
             { result[key] = null; continue; }
             if (value != null && Integers.Contains(key))
             {
@@ -34,13 +37,23 @@ public static class MetadataFields
                     throw new ArgumentException(key + " is outside its allowed range.");
                 result[key] = n.ToString(CultureInfo.InvariantCulture); continue;
             }
-            if (value != null && key == "CommunityRating")
+            if (value != null && key is ("CommunityRating" or "Rating"))
             {
                 if (!decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var rating) || rating < 0 || rating > 5)
-                    throw new ArgumentException("CommunityRating must be between 0 and 5.");
+                    throw new ArgumentException(key+" must be between 0 and 5.");
                 result[key] = rating.ToString(CultureInfo.InvariantCulture); continue;
             }
-            if (value != null && key == "BlackAndWhite" && value is not ("Yes" or "No" or "Unknown"))
+            if(value!=null&&key=="BookPrice"){
+                if(!decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var price)||price<0)
+                    throw new ArgumentException("BookPrice must be a nonnegative decimal.");
+                result[key]=price.ToString(CultureInfo.InvariantCulture);continue;
+            }
+            if(value!=null&&key is ("AddedTime" or "ReleasedTime")){
+                if(!DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var date))
+                    throw new ArgumentException(key+" must be a valid date or ISO date/time.");
+                result[key]=date.ToString("O",CultureInfo.InvariantCulture);continue;
+            }
+            if (value != null && key is ("BlackAndWhite" or "SeriesComplete") && value is not ("Yes" or "No" or "Unknown"))
                 throw new ArgumentException("BlackAndWhite must be Yes, No or Unknown.");
             if (value != null && key == "Manga" && value is not ("Yes" or "No" or "Unknown" or "YesAndRightToLeft"))
                 throw new ArgumentException("Manga must be Yes, No, Unknown or YesAndRightToLeft.");

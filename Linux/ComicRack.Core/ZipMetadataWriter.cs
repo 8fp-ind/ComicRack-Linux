@@ -13,6 +13,7 @@ public static class ZipMetadataWriter
     public static string? Edit(string path, IReadOnlyDictionary<string, string?> changes,
         bool keepBackup = true, CancellationToken cancellationToken = default)
     {
+        if(changes.Keys.Any(MetadataFields.IsLocalOnlyField))throw new ArgumentException("Collection metadata cannot be embedded.");
         if(changes.Count==0)return null;
         return EditDocument(path,info=>{foreach(var change in changes)info.Set(change.Key,change.Value);},keepBackup,cancellationToken);
     }

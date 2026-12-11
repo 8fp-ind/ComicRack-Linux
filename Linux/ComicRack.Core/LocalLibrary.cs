@@ -56,7 +56,7 @@ public sealed class LocalLibrary
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
         { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar", ".pdf" };
     public static readonly string[] DefaultBrowserColumns=["Series","Number","Volume","Title","Year","Publisher","Status"];
-    public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress"}).ToArray();
+    public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress","Rating","BookOwner","BookCondition","BookLocation","ISBN"}).ToArray();
     public List<string> BrowserColumns {get;set;}=DefaultBrowserColumns.ToList();
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
@@ -163,7 +163,7 @@ public sealed class LocalLibrary
                     old.ScanError = book.ScanError;
                     continue;
                 }
-                if(old.Metadata.TryGetValue(CustomMetadata.Field,out var custom))book.Metadata[CustomMetadata.Field]=custom;
+                foreach(var pair in old.Metadata.Where(p=>MetadataFields.IsLocalOnlyField(p.Key)))book.Metadata[pair.Key]=pair.Value;
                 book.ApplyFields(old.LocalOverrides, local: true);
             }
             index[book.Path] = book;

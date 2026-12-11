@@ -6,6 +6,7 @@ public static class MetadataSync
     public static Dictionary<string,string?> Prepare(LibraryBook book) => MetadataFields.Validate(book.LocalOverrides.Where(p=>MetadataFields.IsArchiveField(p.Key)).ToDictionary(p=>p.Key,p=>p.Value));
     public static string? Write(string path,IReadOnlyDictionary<string,string?> patch,CancellationToken token=default)
     {
+        if(patch.Keys.Any(MetadataFields.IsLocalOnlyField))throw new ArgumentException("Collection metadata cannot be embedded.");
         if(patch.Count==0)return null;
         return ZipMetadataWriter.Edit(path,MetadataFields.Validate(patch),keepBackup:true,cancellationToken:token);
     }

@@ -1198,6 +1198,20 @@ try
     File.WriteAllText(stageSixFixture,"""
         <collection version="2"><ruleset name="File and read filters" rulesetmode="AND"><rule field="FileFormat" modifier="Is" value="CBR"/><rule field="FileIsMissing" modifier="Is" value="False"/><rule field="HasBeenRead" modifier="Is" value="Yes"/><rule field="ReadPercentage" modifier="GreaterEq" value="100"/><action field="Notes" modifier="SetValue" value="{FileName}"/></ruleset></collection>
         """);
+    var collectionBook=new LibraryBook{Path=first};
+    var collectionPatch=MetadataFields.Validate(new Dictionary<string,string?>{["Rating"]="4.5",["BookPrice"]="12.99",["BookOwner"]="Fixture",["BookLocation"]="Shelf A",["AddedTime"]="2026-12-10T14:00:00"});
+    collectionBook.ApplyFields(collectionPatch,true);
+    var collectionLibrary=new LocalLibrary{Books=new(){collectionBook}};
+    collectionLibrary.Merge(new[]{LocalLibrary.Inspect(first)});
+    Check(collectionLibrary.Books.Single().Field("BookOwner")=="Fixture"&&MetadataSync.Prepare(collectionLibrary.Books.Single()).Count==0,"Collection metadata survives rescan and stays out of archive synchronization");
+    bool collectionWriteBlocked=false;
+    try{ZipMetadataWriter.Edit(first,collectionPatch);}catch(ArgumentException){collectionWriteBlocked=true;}
+    Check(collectionWriteBlocked,"Reject embedded collection metadata");
+    string collectionRuleFile=Path.Combine(directory,"collection-rule.xml");
+    File.WriteAllText(collectionRuleFile,"""
+        <collection version="2"><ruleset name="Collection date" rulesetmode="AND"><rule field="AddedTime" modifier="Range" value="2026-12-10||2026-12-10"/><rule field="Rating" modifier="GreaterEq" value="4"/><action field="BookLocation" modifier="SetValue" value="Favorites"/></ruleset></collection>
+        """);
+    Check(DataManager.Preview(new[]{collectionBook},LegacyDataManagerImport.Import(collectionRuleFile)).Single().Changes.Single().After=="Favorites","Legacy collection rating and inclusive date range");
     var derivedLegacyBook=new LibraryBook{Path=first,Read=true};
     var derivedLegacyPlan=DataManager.Preview(new[]{derivedLegacyBook},LegacyDataManagerImport.Import(stageSixFixture)).Single();
     Check(derivedLegacyPlan.Error==null&&derivedLegacyPlan.Changes.Single().After==Path.GetFileName(first),"Legacy read and file conditions and field references");

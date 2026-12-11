@@ -5,13 +5,14 @@ namespace ComicRack.Linux.Core;
 
 public static class LegacyDataOperations
 {
-    internal static readonly HashSet<string> Numeric=new(StringComparer.Ordinal){"AlternateCount","CommunityRating","Count","Day","Month","PageCount","Volume","Year","PreferredFrontCover"};
+    internal static readonly HashSet<string> Numeric=new(StringComparer.Ordinal){"AlternateCount","CommunityRating","Count","Day","Month","PageCount","Volume","Year","PreferredFrontCover","Rating","BookPrice"};
     internal static readonly HashSet<string> Multi=new(StringComparer.Ordinal){"Characters","Colorist","CoverArtist","Editor","Genre","Inker","Letterer","Locations","Penciller","Tags","Teams","Translator","Writer"};
     private static readonly Regex Reference=new(@"\{([A-Za-z_][^},]{2,}?)\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private const StringComparison Compare=StringComparison.OrdinalIgnoreCase;
     public static readonly string[] ConditionModifiers=["Is","IsAnyOf","Not","NotIsAnyOf","Contains","NotContains","ContainsAnyOf","NotContainsAnyOf","ContainsAllOf","NotContainsAllOf","StartsWith","NotStartsWith","StartsWithAnyOf","NotStartsWithAnyOf","Greater","GreaterEq","Less","LessEq","Range","NotRange","RegEx","NotRegEx"];
     public static readonly string[] ActionModifiers=["SetValue","Calc","Add","Remove","Replace","RemoveLeading","RegexReplace","RegExVarReplace","RegExVarAppend"];
-    public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize"];
+    public static readonly string[] ReadOnlyFields=["FileDirectory","FileName","FilePath","FileFormat","FileIsMissing","HasBeenRead","HasBeenOpened","ReadPercentage","FileSize","Published"];
+    private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "Published";
     internal static bool IsConditionField(string field)=>MetadataFields.All.Contains(field)||ReadOnlyFields.Contains(field);
     internal static string? ReadField(LibraryBook book,string field){
         string path=book.Path.StartsWith("unlinked:",StringComparison.Ordinal)?"":book.Path;
@@ -25,6 +26,7 @@ public static class LegacyDataOperations
             "HasBeenOpened"=>book.Read||book.LastPage>0?"True":"False",
             "ReadPercentage"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
             "FileSize"=>(book.ScannedLength??book.ImportedFileSize??-1).ToString(CultureInfo.InvariantCulture),
+            "Published"=>int.TryParse(book.Year,out int year)&&int.TryParse(book.Field("Month"),out int month)&&int.TryParse(book.Field("Day"),out int day)&&year>=1&&year<=9999&&month>=1&&month<=12&&day>=1&&day<=DateTime.DaysInMonth(year,month)?new DateTime(year,month,day).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture):null,
             _=>book.Field(field)
         };
     }
@@ -67,7 +69,7 @@ public static class LegacyDataOperations
             "Is" or "IsAnyOf"=>true,
             "Contains" or "ContainsAnyOf" or "ContainsAllOf" or "StartsWithAnyOf"=>!numeric,
             "StartsWith"=>!numeric&&!multi,
-            "Greater" or "GreaterEq" or "Less" or "LessEq" or "Range"=>numeric||PseudoNumeric(field),
+            "Greater" or "GreaterEq" or "Less" or "LessEq" or "Range"=>numeric||PseudoNumeric(field)||DateField(field),
             "RegEx"=>!multi,
             _=>false
         };
@@ -80,7 +82,8 @@ public static class LegacyDataOperations
         string actual=(customName==null?ReadField(book,field):CustomMetadata.Get(book.Field(CustomMetadata.Field),customName))??"",expected=Expand(value,f=>ReadField(book,f));
         bool numeric=Numeric.Contains(field)||field is "ReadPercentage" or "FileSize",multi=Multi.Contains(field);
         string[] items=multi?Items(actual):new[]{actual},parameters=Params(expected);
-        bool Equal(string left,string right)=>numeric?Number(left)==Number(right):field is "FileIsMissing" or "HasBeenRead" or "HasBeenOpened"?NormalizeBool(left)==NormalizeBool(right):left.Equals(right,Compare);
+        DateTime Date(string input)=>DateTime.TryParse(input,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var dt)?dt:throw new ArgumentException("Invalid date: "+input);
+        bool Equal(string left,string right)=>DateField(field)?Date(left)==Date(right):numeric?Number(left)==Number(right):field is "FileIsMissing" or "HasBeenRead" or "HasBeenOpened"?NormalizeBool(left)==NormalizeBool(right):left.Equals(right,Compare);
         static string NormalizeBool(string value)=>value.Trim().ToUpperInvariant() switch{"TRUE" or "YES" or "1"=>"true","FALSE" or "NO" or "0"=>"false",_=>value.Trim().ToUpperInvariant()};
         bool Is()
         {
@@ -98,8 +101,8 @@ public static class LegacyDataOperations
         bool AnyEqual()=>parameters.Any(x=>items.Any(y=>Equal(y,x)));
         bool Contains(string x)=>items.Any(y=>y.Contains(x,Compare));
         bool Starts(string x)=>items.Any(y=>y.StartsWith(x,Compare));
-        int Order(string expectedValue)=>PseudoNumeric(field)?CompareIssue(actual,expectedValue):Number(actual).CompareTo(Number(expectedValue));
-        bool Range()=>PseudoNumeric(field)?Number(actual)>=Number(parameters[0])&&Number(actual)<=Number(parameters[1]):Order(parameters[0])>=0&&Order(parameters[1])<=0;
+        int Order(string expectedValue)=>DateField(field)?Date(actual).CompareTo(Date(expectedValue)):PseudoNumeric(field)?CompareIssue(actual,expectedValue):Number(actual).CompareTo(Number(expectedValue));
+        bool Range()=>DateField(field)?Date(actual)>=Date(parameters[0])&&(parameters[1].Trim().Length<=10?Date(actual).Date<=Date(parameters[1]).Date:Date(actual)<=Date(parameters[1])):PseudoNumeric(field)?Number(actual)>=Number(parameters[0])&&Number(actual)<=Number(parameters[1]):Order(parameters[0])>=0&&Order(parameters[1])<=0;
         bool RegexMatch()=>Regex.IsMatch(actual,expected,RegexOptions.IgnoreCase|RegexOptions.Singleline|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
         return modifier switch{
             "Is"=>Is(),"Not"=>!Is(),"IsAnyOf"=>AnyEqual(),"NotIsAnyOf"=>!AnyEqual(),
@@ -136,7 +139,7 @@ public static class LegacyDataOperations
         ValidateAction(field,modifier,value);
         var regex=new Regex(Expand(value,get),RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
         var names=regex.GetGroupNames().Where(n=>!int.TryParse(n,out _)).ToArray();
-        if(names.Length==0||names.Any(n=>!MetadataFields.IsArchiveField(n)))throw new NotSupportedException("Named captures must target supported scalar metadata fields.");
+        if(names.Length==0||names.Any(n=>!MetadataFields.All.Contains(n)||n==CustomMetadata.Field))throw new NotSupportedException("Named captures must target supported scalar metadata fields.");
         var match=regex.Match((customName==null?get(field):CustomMetadata.Get(get(CustomMetadata.Field),customName))??"");
         var result=new Dictionary<string,string?>();
         if(!match.Success)return result;
@@ -144,7 +147,7 @@ public static class LegacyDataOperations
             string captured=match.Groups[name].Value;
             if(modifier=="RegExVarAppend"){
                 string before=get(name)??"";
-                captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured)):before+(name is "Summary" or "Notes" or "Review"?Environment.NewLine:" ")+captured;
+                captured=Multi.Contains(name)?string.Join(", ",Items(before).Append(captured)):before+(name is "Summary" or "Notes" or "Review" or "BookNotes"?Environment.NewLine:" ")+captured;
             }
             result[name]=captured;
         }

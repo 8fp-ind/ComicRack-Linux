@@ -78,6 +78,16 @@ public class ScriptComicBook
     public int Day {get=>GetInt("Day");set=>Set("Day",value.ToString(CultureInfo.InvariantCulture));}
     public int PageCount {get=>GetInt("PageCount");set=>Set("PageCount",value.ToString(CultureInfo.InvariantCulture));}
     public int PreferredFrontCover {get=>GetInt("PreferredFrontCover");set=>Set("PreferredFrontCover",value.ToString(CultureInfo.InvariantCulture));}
+    public string BookNotes {get=>Get("BookNotes");set=>Set("BookNotes",value);}
+    public string BookOwner {get=>Get("BookOwner");set=>Set("BookOwner",value);}
+    public string BookStore {get=>Get("BookStore");set=>Set("BookStore",value);}
+    public string BookAge {get=>Get("BookAge");set=>Set("BookAge",value);}
+    public string BookCondition {get=>Get("BookCondition");set=>Set("BookCondition",value);}
+    public string BookLocation {get=>Get("BookLocation");set=>Set("BookLocation",value);}
+    public string ISBN {get=>Get("ISBN");set=>Set("ISBN",value);}
+    public float Rating {get=>float.TryParse(Get("Rating"),NumberStyles.Float,CultureInfo.InvariantCulture,out float f)?f:0;set=>Set("Rating",value.ToString(CultureInfo.InvariantCulture));}
+    public float BookPrice {get=>float.TryParse(Get("BookPrice"),NumberStyles.Float,CultureInfo.InvariantCulture,out float f)?f:0;set=>Set("BookPrice",value.ToString(CultureInfo.InvariantCulture));}
+    public string SeriesComplete {get=>Get("SeriesComplete");set=>Set("SeriesComplete",value);}
     public float CommunityRating {get=>float.TryParse(Get("CommunityRating"),NumberStyles.Float,CultureInfo.InvariantCulture,out float f)?f:0;set=>Set("CommunityRating",value.ToString(CultureInfo.InvariantCulture));}
 }
 

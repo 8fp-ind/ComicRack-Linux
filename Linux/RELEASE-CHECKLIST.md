@@ -8,8 +8,8 @@ A development preview is not a stable release. Do not publish a 1.0 tag until th
 
 ### Group 3 — Feature completion
 
-- Organizer: remaining legacy counters, interactive multi-value choices, exact date and transformation semantics.
-- Data Manager: legacy field/operator coverage, graphical editing of imported groups, safe calculation functions, original settings.
+- Organizer: counters and interactive multi-value choices implemented and core-tested; exact date, auto-padding and remaining original transformation semantics outstanding.
+- Data Manager: safe calculation functions and graphical hierarchy implemented; collection fields, derived file/read fields and date rules added, verification pending; original per-installation settings and remaining field/operator coverage outstanding.
 - Desktop: native customizable browsing, metadata editing, reader and library controls; document missing original behaviors.
 - Archives: resolve or clearly document unsupported in-place archive write operations and codec limitations.
 - Plugins: extend portable host contracts and test representative scripts; document Windows Forms/GDI and original binary ABI gaps.

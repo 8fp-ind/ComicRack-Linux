@@ -1646,17 +1646,17 @@ public sealed class MainWindow : Window
         if (books.Length == 0) throw new InvalidOperationException("Select one or more comics first.");
         var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
-        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats; embedded edits currently require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
+        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP-based archives.", TextWrapping = TextWrapping.Wrap });
         var local = new CheckBox { Content = "Save in library only (do not change comic files)",IsChecked=true };
         form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
-        foreach (string key in MetadataFields.All.Where(MetadataFields.IsArchiveField))
+        foreach (string key in MetadataFields.All.Where(k=>k!=CustomMetadata.Field))
         {
-            var check = new CheckBox { Content = key, MinWidth = 160 };
+            var check = new CheckBox { Content = key+(MetadataFields.IsLocalOnlyField(key)?" (local)":"").ToString(), MinWidth = 160 };
             var values = books.Select(x=>x.Field(key)).Distinct().Take(2).ToArray();
             string? value = values.Length == 1 ? values[0] : "";
             var input = new TextBox { Text = value ?? "", Watermark = values.Length > 1 ? "(multiple values)" : "New value",
-                AcceptsReturn = key is "Summary" or "Notes" or "Review", TextWrapping = TextWrapping.Wrap };
+                AcceptsReturn = key is "Summary" or "Notes" or "Review" or "BookNotes", TextWrapping = TextWrapping.Wrap };
             if (input.AcceptsReturn) input.MinHeight = 75;
             input.TextChanged += (_,_) => { if ((input.Text ?? "") != (value ?? "")) check.IsChecked = true; };
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("175,*") };
@@ -1671,6 +1671,7 @@ public sealed class MainWindow : Window
         if (!await dialog.ShowDialog<bool>(this)) return;
         var patch = MetadataFields.Validate(fields.Where(x => x.Value.Enabled.IsChecked == true).ToDictionary(x => x.Key, x => (string?)x.Value.Value.Text ?? ""));
         if (patch.Count == 0) return;
+        if(local.IsChecked!=true&&patch.Keys.Any(MetadataFields.IsLocalOnlyField))throw new ArgumentException("Collection metadata is library-only. Select Save in library only and try again.");
         RequireWritable();
         if (local.IsChecked == true)
         {
