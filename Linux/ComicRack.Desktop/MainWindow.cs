@@ -180,7 +180,7 @@ public sealed class MainWindow : Window
         "Status"=>book.ScanError!=null?"Error":book.Read?"Read":"Unread",
         "FileName"=>Path.GetFileName(book.Path),
         "FileSize"=>(book.ScannedLength??book.ImportedFileSize) is long bytes?$"{bytes/1048576d:0.0} MB":"",
-        "ReadingProgress"=>(book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(book.LastPage+1)/pages):0)+"%",
+        "ReadingProgress"=>book.ReadingPercentage+"%",
         _=>book.Field(field)??""
     };
     private static Grid MakeBrowserRow(string[] columns,LibraryBook? book)
@@ -392,7 +392,7 @@ public sealed class MainWindow : Window
                 7 => items.OrderBy(x=>int.TryParse(x.Field("PageCount"),out var count)?count:0).ThenBy(x=>x.Series),
                 8 => items.OrderBy(x=>x.Number,LocalLibrary.IssueNumberComparer).ThenBy(x=>x.Series),
                 9 => items.OrderBy(x=>int.TryParse(x.Volume,out var volume)?volume:-1).ThenBy(x=>x.Series).ThenBy(x=>x.Number,LocalLibrary.IssueNumberComparer),
-                10 => items.OrderBy(x=>x.Read?100:x.LastPage>0&&int.TryParse(x.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(x.LastPage+1)/pages):0).ThenBy(x=>x.Series),
+                10 => items.OrderBy(x=>x.ReadingPercentage).ThenBy(x=>x.Series),
                 11 => items.OrderBy(x=>x.ScannedLength??x.ImportedFileSize??-1).ThenBy(x=>x.Series),
                 _ => LocalLibrary.SortDefault(items)
             };
@@ -2206,7 +2206,7 @@ public sealed class MainWindow : Window
     }
     private async Task ReadBook(LibraryBook book,bool persist)
     {
-        if(!persist)book=new LibraryBook{Id=book.Id,Path=book.Path,Series=book.Series,Number=book.Number,Title=book.Title,Volume=book.Volume,Year=book.Year,LastPage=book.LastPage,FurthestPageRead=book.FurthestPageRead,Read=book.Read,RightToLeft=book.RightToLeft,Bookmarks=book.Bookmarks.ToList(),Metadata=new(book.Metadata)};
+        if(!persist)book=new LibraryBook{Id=book.Id,Path=book.Path,Series=book.Series,Number=book.Number,Title=book.Title,Volume=book.Volume,Year=book.Year,LastPage=book.LastPage,FurthestPageRead=book.FurthestPageRead,OpenedCount=book.OpenedCount,Read=book.Read,RightToLeft=book.RightToLeft,Bookmarks=book.Bookmarks.ToList(),Metadata=new(book.Metadata)};
         var snapshot=await Task.Run(()=>{
             var pages=ComicArchive.ListPages(book.Path);
             IReadOnlyList<PageMetadata> annotations=[];
@@ -2384,6 +2384,7 @@ internal sealed class ReaderWindow : Window
             if(renderedPage<0)
             {
                 // Record only after an actual image is decoded, once per reader session.
+                book.OpenedCount=(int)Math.Min(int.MaxValue,(long)(book.OpenedCount??(book.HasRecordedOpen?1:0))+1);
                 book.ApplyFields(new Dictionary<string,string?>{{"OpenedTime",DateTimeOffset.Now.ToString("O",System.Globalization.CultureInfo.InvariantCulture)}},local:true);
             }
             renderedPage=current;book.FurthestPageRead=Math.Max(book.FurthestPageRead??book.LastPage,current+(two?1:0));book.LastPage=current;
