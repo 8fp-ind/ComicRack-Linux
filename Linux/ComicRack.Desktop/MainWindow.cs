@@ -48,7 +48,7 @@ public sealed class MainWindow : Window
 
     public MainWindow(bool smoke = false,IEnumerable<string>? launchPaths=null)
     {
-        Title = "ComicRack Linux — development preview";
+        Title = "ComicRack Linux — "+Program.Version;
         Width = 1200; Height = 800; MinWidth = 760; MinHeight = 450;
         var config = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (string.IsNullOrWhiteSpace(config)) config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
