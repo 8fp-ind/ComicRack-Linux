@@ -315,6 +315,15 @@ try
     organizerLetterBook.ApplyFields(new Dictionary<string,string?>{["Month"]="3"},true);
     Check(organizerLetterProfile.Template!=null&&LibraryOrganizer.BuildRelativePath(organizerLetterBook,organizerLetterProfile.Template)==Path.Combine("A","March","The Avengers #004.cbr"),"Original first-letter and month-name tokens");
     Check(LibraryOrganizer.BuildRelativePath(organizerLetterBook,"{FirstLetter(Series)}/{MonthName}/{Number}")==Path.Combine("A","March","4.cbr"),"Native Organizer alphabetic folders and month names");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Formatting"><FolderTemplate>{&lt;publisher&gt;}\{&lt;month&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}</FileTemplate><EmptyFolder>Independent</EmptyFolder><ReplaceMultipleSpaces>true</ReplaceMultipleSpaces><IllegalCharacters><Item Name=":" Value=" - "/><Item Name="/" Value="../"/></IllegalCharacters><Months><Item Name="3" Value="Mars"/></Months></Profile>
+        """);
+    var organizerFormattingProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var organizerFormattingBook=new LibraryBook{Path=first,Series="Batman:   Returns",Publisher=""};
+    organizerFormattingBook.ApplyFields(new Dictionary<string,string?>{["Month"]="3"},true);
+    Check(organizerFormattingProfile.Template!=null&&organizerFormattingProfile.Formatting!=null&&LibraryOrganizer.BuildRelativePath(organizerFormattingBook,organizerFormattingProfile.Template,organizerFormattingProfile.Formatting)==Path.Combine("Independent","Mars","Batman - Returns.cbr"),"Organizer imports replacement, empty-folder, spacing and month formatting");
+    organizerFormattingBook.Series="../Escape";
+    Check(!LibraryOrganizer.BuildRelativePath(organizerFormattingBook,organizerFormattingProfile.Template!,organizerFormattingProfile.Formatting).Split(Path.DirectorySeparatorChar).Any(p=>p==".."),"Imported replacements cannot introduce path traversal");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

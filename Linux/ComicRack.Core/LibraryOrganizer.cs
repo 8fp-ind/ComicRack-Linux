@@ -49,14 +49,25 @@ public static class LibraryOrganizer
             13=>"Spring",14=>"Summer",15=>"Fall",16=>"Winter",_=>""
         };
     }
-    public static string BuildRelativePath(LibraryBook book,string template)
+    public static string BuildRelativePath(LibraryBook book,string template,OrganizerFormatting? formatting=null)
     {
         if(string.IsNullOrWhiteSpace(template)||template.Length>1024||template.Contains('\\')||template.StartsWith('/'))
             throw new ArgumentException("Enter a relative template with / between folders.");
         var parts=template.Split('/');
         if(parts.Any(p=>string.IsNullOrWhiteSpace(p)||p is "." or ".."))
             throw new ArgumentException("Template contains an empty or unsafe path component.");
-        string Expand(string part)
+        formatting?.Validate();
+        string Clean(string value,string fallback){
+            if(formatting!=null){
+                foreach(var pair in formatting.Replacements.OrderByDescending(p=>p.Key.Length).ThenBy(p=>p.Key,StringComparer.Ordinal)){
+                    value=value.Replace(pair.Key,pair.Value,StringComparison.Ordinal);
+                    if(value.Length>65536)throw new ArgumentException("Organizer replacement expansion exceeds safety limit.");
+                }
+                if(formatting.CollapseSpaces)value=Regex.Replace(value,@"\s{2,}"," ",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
+            }
+            return Component(value,fallback);
+        }
+        string Expand(string part,bool folder)
         {
             var withoutTokens=Placeholder.Replace(part,"");
             if(withoutTokens.Contains('{')||withoutTokens.Contains('}'))
@@ -74,7 +85,10 @@ public static class LibraryOrganizer
                     string field=m.Groups[3].Value.Trim();
                     if(!Tokens.Contains(field)||field==CustomMetadata.Field)throw new ArgumentException("Unknown first-letter field: "+field);
                     value=FirstLetter(field=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(field));
-                }else if(key=="MonthName"&&!m.Groups[3].Success)value=MonthName(book.Field("Month"));
+                }else if(key=="MonthName"&&!m.Groups[3].Success){
+                    string? month=book.Field("Month");
+                    value=formatting!=null&&int.TryParse(month,out int monthNumber)&&formatting.Months.TryGetValue(monthNumber,out string? customMonth)?customMonth:MonthName(month);
+                }
                 else {
                     if(!Tokens.Contains(key)||key==CustomMetadata.Field||m.Groups[3].Success)
                         throw new ArgumentException("Unknown template field: "+key);
@@ -100,13 +114,14 @@ public static class LibraryOrganizer
                         if(condition.StartsWith('!')&&m.Groups[5].Success)match=!match;
                         return match?m.Groups[6].Value+m.Groups[7].Value:"";
                     }
-                    return missing?(m.Groups[8].Success?Component(m.Groups[8].Value,""):""):m.Groups[6].Value+Component(value,"")+m.Groups[7].Value;
+                    return missing?(m.Groups[8].Success?(formatting==null?Component(m.Groups[8].Value,""):m.Groups[8].Value):""):m.Groups[6].Value+(formatting==null?Component(value,""):value)+m.Groups[7].Value;
                 }
-                return Component(value,"Unknown "+key.ToLowerInvariant());
+                return formatting==null?Component(value,"Unknown "+key.ToLowerInvariant()):string.IsNullOrWhiteSpace(value)?"Unknown "+key.ToLowerInvariant():value;
             });
-            return Component(expanded,"Unknown");
+            string fallback=folder&&formatting!=null?Component(formatting.EmptyFolder,"Unknown"):"Unknown";
+            return Clean(expanded,fallback);
         }
-        var names=parts.Select(Expand).ToArray();
+        var names=parts.Select((part,i)=>Expand(part,i<parts.Length-1)).ToArray();
         string extension=Path.GetExtension(book.Path);
         if(extension.Length>16||extension.Any(c=>char.IsControl(c)||c is '/' or '\\' or ':'))
             throw new ArgumentException("Unsupported original extension.");
@@ -123,7 +138,7 @@ public static class LibraryOrganizer
         }
     }
 
-    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null)
+    public static IReadOnlyList<OrganizePlan> Plan(IEnumerable<LibraryBook> books,string root,string template=DefaultTemplate,bool numberCollisions=false,IReadOnlySet<Guid>? includedIds=null,OrganizerFormatting? formatting=null)
     {
         if(!Path.IsPathFullyQualified(root))throw new ArgumentException("Use an absolute destination folder.");
         root=Path.GetFullPath(root);
@@ -132,7 +147,7 @@ public static class LibraryOrganizer
             if(includedIds!=null&&!includedIds.Contains(book.Id))
                 return new OrganizePlan(book.Path,"","Excluded by Organizer filter");
             string destination;
-            try{destination=Path.Combine(root,BuildRelativePath(book,template));}
+            try{destination=Path.Combine(root,BuildRelativePath(book,template,formatting));}
             catch(RegexMatchTimeoutException){return new OrganizePlan(book.Path,"","Naming regular expression timed out");}
             string? error=null;
             if(!File.Exists(book.Path))error="Source missing";

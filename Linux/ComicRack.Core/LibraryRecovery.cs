@@ -29,7 +29,7 @@ public static class LibraryRecovery
             if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
-        library.OrganizerImportedFilter?.Validate();
+        library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
         if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)
             throw new InvalidDataException("Invalid Organizer profile collection.");

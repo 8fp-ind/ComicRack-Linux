@@ -247,3 +247,8 @@ Tools > Finalize verified moves / reclaim disk space is a separate, explicitly c
 ### Alphabetic and month grouping
 
 Native {FirstLetter(Series)} and {MonthName} naming fields provide alphabetic organization (ignoring common leading articles) and invariant English month/season names. Original first(field) and month tokens import into these fields. Custom localized Months dictionaries, interactive multiple-value selection, library-wide first/last issue/date calculations, counter sequencing and exact legacy numeric padding remain gaps. No Windows directory paths are automatically applied. New tests require CI verification.
+
+
+### Imported formatting maps
+
+Original IllegalCharacters, Months, EmptyFolder and ReplaceMultipleSpaces settings are now preserved in named profiles and last-used settings. Replacement maps are bounded, applied in descending key length, and the native path sanitizer always runs last, so replacements cannot introduce path traversal or new directories. Custom month labels are supported, and entirely empty folder components use the configured fallback (or Unknown if unsafe/empty). Formatting is shown in the Organizer dialog. Exact original transformations on each intermediate metadata value, custom UI-specific substitutions and interactive multi-value selectors remain partial. New regression tests require CI verification.

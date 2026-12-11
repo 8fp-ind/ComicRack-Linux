@@ -63,6 +63,7 @@ public sealed class LocalLibrary
     public List<OrganizerProfile> OrganizerProfiles {get;set;}=new();
     public string? OrganizerTemplate { get; set; }
     public LegacyOrganizerFilter? OrganizerImportedFilter {get;set;}
+    public OrganizerFormatting? OrganizerFormatting {get;set;}
     public bool OrganizerNumberCollisions { get; set; }
     public List<OrganizerRelink> LastOrganizerRelinks { get; set; } = new();
 
