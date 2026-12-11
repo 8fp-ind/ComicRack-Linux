@@ -1312,6 +1312,38 @@ try
     var calendarReload=LibraryRecovery.ReadValidated(calendarSnapshot);
     Check(calendarReload.Lists.Single().Resolve(calendarReload.Books).Single().Id==calendarBook.Id,"Date smart list persists across library reload");
     
+    var recentRule=new ComicRule{Field="AddedTime",Operator="Date in last days",Value="7"};
+    recentRule.Validate();
+    var referenceDay=new DateOnly(2024,3,7);
+    Check(recentRule.Matches(calendarBook,referenceDay),"Rolling seven-day rule includes today and previous six dates");
+    Check(!recentRule.Matches(calendarBook,new DateOnly(2024,3,8)),"Rolling seven-day rule excludes eighth date");
+    Check(!recentRule.Matches(calendarBook,new DateOnly(2024,2,29)),"Rolling rule excludes future dates");
+    recentRule.Operator="Date older than days";
+    Check(recentRule.Matches(calendarBook,new DateOnly(2024,3,8))&&!recentRule.Matches(calendarBook,referenceDay),"Older-than rule complementary boundary");
+    var nestedDate=new ComicRule{Children=new(){recentRule}};
+    Check(nestedDate.Matches(calendarBook,new DateOnly(2024,3,8)),"Nested date rule shares reference date");
+    bool badDays=false;
+    try{new ComicRule{Field="AddedTime",Operator="Date in last days",Value="0"}.Validate();}catch(ArgumentException){badDays=true;}
+    Check(badDays,"Rolling date rules reject zero days");
+    var admissionLibrary=new LocalLibrary();
+    var admitted=new LibraryBook{Path="/fixture/admitted.cbz"};
+    admissionLibrary.Merge(new[]{admitted});
+    string? firstAdded=admitted.Field("AddedTime");
+    Check(DateTimeOffset.TryParse(firstAdded,out _)&&!admitted.LocalOverrides.ContainsKey("AddedTime"),"New native records receive collection admission date");
+    admissionLibrary.Merge(new[]{new LibraryBook{Path=admitted.Path}});
+    Check(admissionLibrary.Books.Single().Field("AddedTime")==firstAdded,"Rescan retains original admission date");
+    var historical=new LibraryBook{Path="/fixture/historical.cbz"};
+    admissionLibrary.Books.Add(historical);
+    admissionLibrary.Merge(new[]{new LibraryBook{Path=historical.Path}});
+    Check(admissionLibrary.Books.Single(b=>b.Path==historical.Path).Field("AddedTime")==null,"Rescan does not invent historical admission dates");
+    var importedHistorical=new LibraryBook{Path="/fixture/imported.cbz",OriginalXml="<Book/>"};
+    admissionLibrary.Merge(new[]{importedHistorical});
+    Check(importedHistorical.Field("AddedTime")==null,"Imported records without date remain unknown");
+    var suppliedDate=new LibraryBook{Path="/fixture/supplied.cbz"};
+    suppliedDate.ApplyFields(new Dictionary<string,string?>{{"AddedTime","2001-01-01"}},true);
+    admissionLibrary.Merge(new[]{suppliedDate});
+    Check(suppliedDate.Field("AddedTime")=="2001-01-01","Explicit added date preserved");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
