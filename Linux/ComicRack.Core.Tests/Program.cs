@@ -1411,7 +1411,7 @@ try
     comparisonBook.ApplyFields(new Dictionary<string,string?>{{"AlternateCount","2"}},false);
     Check(!compareRange.Matches(comparisonBook),"Reversed per-record range does not match");
     bool unsupportedReference=false;
-    try{new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsGapCount}",UseFieldReferences=true}.Validate();}catch(NotSupportedException){unsupportedReference=true;}
+    try{new ComicRule{Field="Number",Operator="Numeric equals",Value="{StatsUnsupported}",UseFieldReferences=true}.Validate();}catch(NotSupportedException){unsupportedReference=true;}
     Check(unsupportedReference,"Unsupported aggregate references are rejected");
     string compareFixture=Path.Combine(directory,"legacy-compare.xml");
     File.WriteAllText(compareFixture,"""
@@ -1421,7 +1421,7 @@ try
             <Item xsi:type="ComicSmartListItem"><Name>Text reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesMatcher"><MatchValue>{Publisher}</MatchValue></ComicBookMatcher></Matchers></Item>
             <Item xsi:type="ComicSmartListItem"><Name>Numeric reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{Count}</MatchValue></ComicBookMatcher></Matchers></Item>
             <Item xsi:type="ComicSmartListItem"><Name>Regex quantifier</Name><Matchers><ComicBookMatcher xsi:type="ComicBookTitleMatcher" MatchOperator="7"><MatchValue>^[A-Z]{2}[0-9]{2}$</MatchValue></ComicBookMatcher></Matchers></Item>
-            <Item xsi:type="ComicSmartListItem"><Name>Unknown reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsGapCount}</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unknown reference</Name><Matchers><ComicBookMatcher xsi:type="ComicBookNumberMatcher"><MatchValue>{StatsUnsupported}</MatchValue></ComicBookMatcher></Matchers></Item>
           </ComicLists>
         </ComicDatabase>
         """);
@@ -1469,6 +1469,41 @@ try
     new LocalLibrary{Books=aggregateImport.Books,Lists=aggregateImport.Lists}.Save(aggregateJson);
     var aggregateReload=LibraryRecovery.ReadValidated(aggregateJson);
     Check(aggregateReload.Lists[1].Resolve(aggregateReload.Books).Single().Number=="2","Series aggregate references persist across reload");
+    
+    var gapA=new LibraryBook{Series="Gap fixture",Volume="1",Number="1-3",Path="/fixture/gap-a.cbz",Year="2024",FurthestPageRead=10,LastPage=1};
+    var gapB=new LibraryBook{Series="Gap fixture",Volume="1",Number="3",Path="/fixture/gap-b.cbz",Year="2025"};
+    var gapC=new LibraryBook{Series="Gap fixture",Volume="1",Number="7A",Path="/fixture/gap-c.cbz",Year="2025",FurthestPageRead=4};
+    gapC.ApplyFields(new Dictionary<string,string?>{{"OpenedTime","2025-03-01T01:00:00"},{"AddedTime","2025-02-01"}},false);
+    var gapBooks=new[]{gapA,gapB,gapC};
+    var gapList=new SavedComicList{Name="Series gap statistics",Smart=true,Rules=new(){
+        new ComicRule{Field="StatsGapCount",Operator="Numeric equals",Value="1"},
+        new ComicRule{Field="StatsMaxGapSize",Operator="Numeric equals",Value="4"},
+        new ComicRule{Field="StatsFirstNumber",Operator="Numeric equals",Value="1"},
+        new ComicRule{Field="StatsLastNumber",Operator="Numeric equals",Value="7"},
+        new ComicRule{Field="StatsPageReadCount",Operator="Numeric equals",Value="14"},
+        new ComicRule{Field="StatsLastOpenedTime",Operator="Date is",Value="2025-03-01"},
+        new ComicRule{Field="StatsStartOfGap",Operator="Equals",Value="Yes"}
+    }};
+    foreach(var rule in gapList.Rules)rule.Validate();
+    Check(gapList.Resolve(gapBooks).Single().Id==gapB.Id,"Gap start, issue ranges, date maxima and historical pages read");
+    gapList.Rules.Last().Field="StatsEndOfGap";
+    Check(gapList.Resolve(gapBooks).Single().Id==gapC.Id,"Gap end matches following issue");
+    string gapFixture=Path.Combine(directory,"legacy-gap.xml");
+    File.WriteAllText(gapFixture,"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book><Series>Gap</Series><Number>1</Number><CurrentPage>1</CurrentPage><LastPageRead>8</LastPageRead></Book><Book><Series>Gap</Series><Number>4</Number><Opened>2025-03-01T00:00:00</Opened></Book></Books>
+          <ComicLists>
+            <Item xsi:type="ComicSmartListItem"><Name>Gaps</Name><Matchers><ComicBookMatcher xsi:type="SmartListSeriesGapsMatcher"><MatchValue>1</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Opened</Name><Matchers><ComicBookMatcher xsi:type="SmartListSeriesLastOpenedTimeMatcher"><MatchValue>2025-03-01</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Pages</Name><Matchers><ComicBookMatcher xsi:type="SmartListSeriesPagesReadMatcher"><MatchValue>8</MatchValue></ComicBookMatcher></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var gapImport=ComicRackImport.ImportDatabase(gapFixture,"","");
+    Check(gapImport.Books[0].FurthestPageRead==8&&gapImport.Lists.All(l=>l.UnsupportedReason==null&&l.Resolve(gapImport.Books).Count()==2),"Original series gap, date and pages-read matchers migrate");
+    var gapLibrary=new LocalLibrary{Books=gapBooks.ToList()};
+    gapLibrary.Merge(new[]{new LibraryBook{Path=gapA.Path}});
+    Check(gapLibrary.Books.Single(b=>b.Path==gapA.Path).FurthestPageRead==10,"Rescan preserves furthest reading position");
     
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
