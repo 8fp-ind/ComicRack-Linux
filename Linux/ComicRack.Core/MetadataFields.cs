@@ -49,6 +49,9 @@ public static class MetadataFields
                 result[key]=price.ToString(CultureInfo.InvariantCulture);continue;
             }
             if(value!=null&&key is ("AddedTime" or "ReleasedTime" or "OpenedTime")){
+                if(System.Text.RegularExpressions.Regex.IsMatch(value.Trim(),@"(?:Z|[+-]\d{2}:?\d{2})$",System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100))&&DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out var offsetDate)){
+                    result[key]=offsetDate.ToString("O",CultureInfo.InvariantCulture);continue;
+                }
                 if(!DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var date))
                     throw new ArgumentException(key+" must be a valid date or ISO date/time.");
                 result[key]=date.ToString("O",CultureInfo.InvariantCulture);continue;
