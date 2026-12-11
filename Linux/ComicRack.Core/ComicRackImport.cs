@@ -186,8 +186,13 @@ public static class ComicRackImport
                     rule.Value=op=="6"?rule.Value:rule.Value2; // original ListContains regex uses MatchValue (custom key)
                     rule.Value2="";
                 }
-                if(rule.Value.Contains('{')||rule.Value.Contains('}')||rule.Value2.Contains('{')||rule.Value2.Contains('}'))
-                    throw new NotSupportedException("Dynamic field references need migration.");
+                if(ComicRule.ContainsReferenceExpression(rule.Value)||ComicRule.ContainsReferenceExpression(rule.Value2)){
+                    if(field=="CustomValue"||ImportedYesNo.Contains(field)||field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published")
+                        throw new NotSupportedException("Unsupported dynamic matcher type.");
+                    if(ImportedStrings.Contains(field)&&op is not ("" or "0" or "1" or "4" or "5"))
+                        throw new NotSupportedException("Dynamic multi-value and regex matchers are unsupported.");
+                    rule.UseFieldReferences=true;
+                }
                 if(field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published"){
                     rule.LegacyDateSemantics=true;
                     rule.Operator=op switch{"" or "0"=>"Date is","1"=>"Date after","2"=>"Date before","3"=>"Legacy date since days","4"=>"Date between",_=>throw new NotSupportedException("Unsupported date operator")};
