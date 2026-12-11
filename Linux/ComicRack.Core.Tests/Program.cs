@@ -374,6 +374,16 @@ try
     autoPadBook.ApplyFields(new Dictionary<string,string?>{["AddedTime"]="2026-12-01",["PageCount"]="10",["SeriesComplete"]="Yes"},true);
     var autoPadEnd=new LibraryBook{Path=second,Series="Auto",Number="100"};
     Check(autoPadProfile.Error==null&&LibraryOrganizer.BuildRelativePath(autoPadBook,autoPadProfile.Template!,seriesBounds:new OrganizerSeriesBounds(autoPadBook,autoPadEnd))==Path.Combine("2026-12","Auto #001.5 - Started - Complete.cbr"),"Legacy automatic decimal padding, dates, greater read and series-complete status");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="In place required title"><UseFolder>false</UseFolder><FileTemplate>{&lt;series&gt;}{ - &lt;title&gt;}</FileTemplate><FailEmptyValues>true</FailEmptyValues><FailedFields><Item>ShadowTitle</Item></FailedFields></Profile>
+        """);
+    var inplaceProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var inplaceBook=new LibraryBook{Path=first,Series="In place"};
+    var missingRequired=LibraryOrganizer.Plan(new[]{inplaceBook},"",inplaceProfile.Template!,formatting:inplaceProfile.Formatting,inPlace:true).Single();
+    Check(inplaceProfile.Error==null&&inplaceProfile.InPlace&&missingRequired.Error=="Required metadata is missing: Title","Original in-place profile imports and required empty field skips only this comic");
+    inplaceBook.Title="Named";
+    var inPlacePlan=LibraryOrganizer.Plan(new[]{inplaceBook},"",inplaceProfile.Template!,formatting:inplaceProfile.Formatting,inPlace:true).Single();
+    Check(inPlacePlan.Error==null&&inPlacePlan.Destination==Path.Combine(directory,"In place - Named.cbr"),"In-place rename preview retains original folder and never overwrites");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

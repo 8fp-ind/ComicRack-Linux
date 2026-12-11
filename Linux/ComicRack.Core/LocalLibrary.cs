@@ -83,6 +83,7 @@ public sealed class LocalLibrary
     public List<DataPlan> LastDataEdits { get; set; } = new();
     public List<OrganizerProfile> OrganizerProfiles {get;set;}=new();
     public string? OrganizerTemplate { get; set; }
+    public bool OrganizerInPlace {get;set;}
     public LegacyOrganizerFilter? OrganizerImportedFilter {get;set;}
     public OrganizerFormatting? OrganizerFormatting {get;set;}
     public bool OrganizerNumberCollisions { get; set; }

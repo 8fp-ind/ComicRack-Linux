@@ -10,7 +10,8 @@ public sealed record LegacyOrganizerTemplate(string Name,string? Template,string
 {
     public LegacyOrganizerFilter? Filter {get;init;}
     public OrganizerFormatting? Formatting {get;init;}
-    public override string ToString()=>Name+(Error==null?"":" (unsupported)");
+    public bool InPlace {get;init;}
+    public override string ToString()=>Name+(Error==null?(InPlace?" (in-place naming)":""):" (unsupported)");
 }
 
 public sealed record LegacyOrganizerRule(string Field,string Operator,string Value)
@@ -196,8 +197,8 @@ public static class LegacyOrganizerImport
                     if(!bool.TryParse(item.Value,out bool value))throw new InvalidDataException("Invalid "+key);
                     return value;
                 }
-                if(!Flag("UseFolder",true))throw new NotSupportedException("Original in-place folder behavior is not supported.");
-                string folder=(node.Element("FolderTemplate")?.Value??"").Trim().Trim('\\').Replace('\\','/');
+                bool inPlace=!Flag("UseFolder",true);
+                string folder=inPlace?"":(node.Element("FolderTemplate")?.Value??"").Trim().Trim('\\').Replace('\\','/');
                 string fileName=Flag("UseFileName",true)?(node.Element("FileTemplate")?.Value??"").Trim():"{FileName}";
                 if(fileName.Length==0||fileName.Contains('/')||fileName.Contains('\\'))
                     throw new NotSupportedException("Missing or invalid filename template.");
@@ -210,7 +211,7 @@ public static class LegacyOrganizerImport
                 string translatedFile=fileName=="{FileName}"&&!Flag("UseFileName",true)?fileName:Translate(fileName,defaults);
                 string template=(folder.Length==0?"":Translate(folder,defaults)+"/")+translatedFile;
                 OrganizerFormatting? formatting=null;
-                if(node.Element("IllegalCharacters")!=null||node.Element("Months")!=null||node.Element("EmptyFolder")!=null||node.Element("ReplaceMultipleSpaces")!=null){
+                if(node.Element("IllegalCharacters")!=null||node.Element("Months")!=null||node.Element("EmptyFolder")!=null||node.Element("ReplaceMultipleSpaces")!=null||Flag("FailEmptyValues",false)){
                     var replacements=new Dictionary<string,string>(StringComparer.Ordinal);
                     foreach(var item in node.Element("IllegalCharacters")?.Elements("Item")??Enumerable.Empty<XElement>()){
                         string key=(string?)item.Attribute("Name")??throw new InvalidDataException("Missing replacement key.");
@@ -221,13 +222,21 @@ public static class LegacyOrganizerImport
                         if(!int.TryParse((string?)item.Attribute("Name"),out int month)||!months.TryAdd(month,(string?)item.Attribute("Value")??""))
                             throw new InvalidDataException("Invalid or duplicate month.");
                     }
-                    formatting=new OrganizerFormatting(node.Element("EmptyFolder")?.Value??"",Flag("ReplaceMultipleSpaces",true),replacements,months);
+                    var required=new List<string>();
+                    if(Flag("FailEmptyValues",false))foreach(var item in node.Element("FailedFields")?.Elements("Item")??Enumerable.Empty<XElement>()){
+                        string field=item.Value.Trim();
+                        if(field.StartsWith("Shadow",StringComparison.Ordinal))field=field[6..];
+                        if(!MetadataFields.All.Contains(field)||field==CustomMetadata.Field)
+                            throw new NotSupportedException("Unsupported required field: "+field);
+                        if(!required.Contains(field))required.Add(field);
+                    }
+                    formatting=new OrganizerFormatting(node.Element("EmptyFolder")?.Value??"",Flag("ReplaceMultipleSpaces",true),replacements,months){RequiredFields=required.ToArray()};
                     formatting.Validate();
                 }
                 // Validate using the native path engine; no destination is chosen and no files are touched.
-                _=LibraryOrganizer.BuildRelativePath(new LibraryBook{Path="/fixture/import.cbz"},template,formatting);
-                result.Add(new LegacyOrganizerTemplate(name,template,null){Filter=ReadFilter(node),Formatting=formatting});
-            }catch(Exception ex) when(ex is ArgumentException or NotSupportedException or InvalidDataException or RegexMatchTimeoutException){
+                _=LibraryOrganizer.BuildRelativePath(new LibraryBook{Path="/fixture/import.cbz"},template,formatting,validateOnly:true);
+                result.Add(new LegacyOrganizerTemplate(name,template,null){Filter=ReadFilter(node),Formatting=formatting,InPlace=inPlace});
+            }catch(Exception ex) when(ex is ArgumentException or NotSupportedException or InvalidDataException or RegexMatchTimeoutException or FormatException or OverflowException){
                 result.Add(new(name,null,ex.Message));
             }
         }

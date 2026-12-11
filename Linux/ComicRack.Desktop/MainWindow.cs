@@ -971,17 +971,17 @@ public sealed class MainWindow : Window
         choice.SelectionChanged+=(_,_)=>Update();Update();
         var dialog=new Window{Title="Import original Organizer naming pattern",Width=760,Height=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var panel=new StackPanel{Margin=new Thickness(16),Spacing=12};
-        panel.Children.Add(new TextBlock{Text="Naming and supported metadata exclusions only: original destination, folder exclusions, failed-field rules and move/delete options are NOT imported. Supported replacement maps, spacing and month labels are imported with native path sanitization. Optional fields, literal and limited regex conditions, missing-field conditions and simple empty-field defaults are supported; complex regex syntax and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
+        panel.Children.Add(new TextBlock{Text="Naming and supported metadata exclusions only: original destination, folder exclusions and move/delete options are NOT imported. Supported required-field rules are enforced. Supported replacement maps, spacing and month labels are imported with native path sanitization. Optional fields, literal and limited regex conditions, missing-field conditions and simple empty-field defaults are supported; complex regex syntax and empty-folder behavior may differ. Review every planned path with the native Organizer before copying. No files will be moved or copied by importing.",TextWrapping=TextWrapping.Wrap});
         panel.Children.Add(choice);panel.Children.Add(explanation);panel.Children.Add(accept);
         accept.Click+=(_,_)=>dialog.Close(true);dialog.Content=panel;
         if(!await dialog.ShowDialog<bool>(this)||choice.SelectedItem is not LegacyOrganizerTemplate {Template:not null} selectedProfile)return;
-        RequireWritable();string? previous=library.OrganizerTemplate;var previousFilter=library.OrganizerImportedFilter;var previousProfiles=library.OrganizerProfiles;var previousFormatting=library.OrganizerFormatting;
-        var profile=new OrganizerProfile(selectedProfile.Name,selectedProfile.Template,library.OrganizerNumberCollisions,selectedProfile.Filter){Formatting=selectedProfile.Formatting};
+        RequireWritable();string? previous=library.OrganizerTemplate;var previousFilter=library.OrganizerImportedFilter;var previousProfiles=library.OrganizerProfiles;var previousFormatting=library.OrganizerFormatting;bool previousInPlace=library.OrganizerInPlace;
+        var profile=new OrganizerProfile(selectedProfile.Name,selectedProfile.Template,library.OrganizerNumberCollisions,selectedProfile.Filter){Formatting=selectedProfile.Formatting,InPlace=selectedProfile.InPlace};
         if(previousProfiles.Any(p=>p.Name.Equals(profile.Name,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("A profile with this name already exists. Remove it in Manage Organizer profiles before reimporting.");
         library.OrganizerProfiles=OrganizerProfile.Upsert(previousProfiles,profile);
-        library.OrganizerTemplate=selectedProfile.Template;library.OrganizerImportedFilter=selectedProfile.Filter;library.OrganizerFormatting=selectedProfile.Formatting;
-        try{Persist();}catch{library.OrganizerTemplate=previous;library.OrganizerImportedFilter=previousFilter;library.OrganizerProfiles=previousProfiles;library.OrganizerFormatting=previousFormatting;throw;}
+        library.OrganizerTemplate=selectedProfile.Template;library.OrganizerImportedFilter=selectedProfile.Filter;library.OrganizerFormatting=selectedProfile.Formatting;library.OrganizerInPlace=selectedProfile.InPlace;
+        try{Persist();}catch{library.OrganizerTemplate=previous;library.OrganizerImportedFilter=previousFilter;library.OrganizerProfiles=previousProfiles;library.OrganizerFormatting=previousFormatting;library.OrganizerInPlace=previousInPlace;throw;}
         status.Text="Imported naming pattern. Select comics and open Organizer to review destinations.";
     }
 
@@ -993,6 +993,7 @@ public sealed class MainWindow : Window
         var name=new TextBox{Watermark="Profile name"};
         var pattern=new TextBox{Text=library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate};
         var number=new CheckBox{Content="Number filename collisions",IsChecked=library.OrganizerNumberCollisions};
+        var inPlace=new CheckBox{Content="Rename in each comic's current folder",IsChecked=library.OrganizerInPlace};
         var preserveFilter=new CheckBox{Content="Keep selected profile's imported filter and formatting",IsChecked=true};
         var note=new TextBlock{TextWrapping=TextWrapping.Wrap};
         var saveProfile=new Button{Content="Add / update named profile"};
@@ -1000,7 +1001,7 @@ public sealed class MainWindow : Window
         var done=new Button{Content="Save profiles"};
         void Load(){
             if(choice.SelectedItem is not OrganizerProfile p)return;
-            name.Text=p.Name;pattern.Text=p.Template;number.IsChecked=p.NumberCollisions;
+            name.Text=p.Name;pattern.Text=p.Template;number.IsChecked=p.NumberCollisions;inPlace.IsChecked=p.InPlace;
             note.Text=p.Filter?.ToString()??"No imported exclusion rules.";
         }
         void RefreshProfiles(string? selected){
@@ -1011,7 +1012,7 @@ public sealed class MainWindow : Window
         saveProfile.Click+=(_,_)=>{
             try{
                 var filter=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Filter:null;
-                var p=new OrganizerProfile((name.Text??"").Trim(),pattern.Text??"",number.IsChecked==true,filter){Formatting=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Formatting:null};
+                var p=new OrganizerProfile((name.Text??"").Trim(),pattern.Text??"",number.IsChecked==true,filter){Formatting=preserveFilter.IsChecked==true?(choice.SelectedItem as OrganizerProfile)?.Formatting:null,InPlace=inPlace.IsChecked==true};
                 working=OrganizerProfile.Upsert(working,p);RefreshProfiles(p.Name);note.Text="Profile staged. Save profiles to keep it.";
             }catch(Exception ex){note.Text=ex.Message;}
         };
@@ -1022,7 +1023,7 @@ public sealed class MainWindow : Window
         var dialog=new Window{Title="Organizer profiles",Width=760,Height=510,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
         form.Children.Add(new TextBlock{Text="Choose an existing profile or enter a new name. Changes affect naming only; no comic files are touched.",TextWrapping=TextWrapping.Wrap});
-        foreach(var control in new Control[]{choice,name,pattern,number,preserveFilter,saveProfile,delete,note,done})form.Children.Add(control);
+        foreach(var control in new Control[]{choice,name,pattern,number,inPlace,preserveFilter,saveProfile,delete,note,done})form.Children.Add(control);
         done.Click+=(_,_)=>dialog.Close(true);dialog.Content=new ScrollViewer{Content=form};
         if(!await dialog.ShowDialog<bool>(this))return;
         RequireWritable();var previous=library.OrganizerProfiles;library.OrganizerProfiles=working;
@@ -1067,9 +1068,7 @@ public sealed class MainWindow : Window
         RequireWritable();
         var books=Selected();
         if(books.Length==0)throw new InvalidOperationException("Select comics to organize.");
-        var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{AllowMultiple=false,Title="Choose a destination for organized copies"});
-        if(folders.Count==0)return;
-        string root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+        string root="";
         var template=new TextBox{Text=library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate};
         var importedFilter=library.OrganizerImportedFilter;var importedFormatting=library.OrganizerFormatting;
         var formatNote=new TextBlock{Text=importedFormatting==null?"Native filename formatting":"Imported filename formatting is active.",TextWrapping=TextWrapping.Wrap};
@@ -1078,6 +1077,7 @@ public sealed class MainWindow : Window
         var eligibleLists=library.Lists.Where(l=>l.UnsupportedReason==null).ToArray();
         var listFilter=new ComboBox{ItemsSource=new object[]{"All selected comics"}.Concat(eligibleLists.Cast<object>()).ToArray(),SelectedIndex=0};
         var numberCollisions=new CheckBox{Content="Add numbered suffixes to conflicting destinations (never overwrite)",IsChecked=library.OrganizerNumberCollisions};
+        var inPlace=new CheckBox{Content="Rename in each comic's current folder (filename-only pattern)",IsChecked=library.OrganizerInPlace};
         var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
         var move=new CheckBox{Content="Recoverable move: also park original files after saving verified links",IsChecked=false};
         move.IsCheckedChanged+=(_,_)=>{if(move.IsChecked==true)relink.IsChecked=true;};
@@ -1086,6 +1086,7 @@ public sealed class MainWindow : Window
             var profile=profileChoice.SelectedItem as OrganizerProfile;
             template.Text=profile?.Template??library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate;
             numberCollisions.IsChecked=profile?.NumberCollisions??library.OrganizerNumberCollisions;
+            inPlace.IsChecked=profile?.InPlace??library.OrganizerInPlace;
             importedFilter=profile==null?library.OrganizerImportedFilter:profile.Filter;
             importedFormatting=profile==null?library.OrganizerFormatting:profile.Formatting;
             formatNote.Text=importedFormatting==null?"Native filename formatting":"Imported filename formatting is active.";
@@ -1096,12 +1097,19 @@ public sealed class MainWindow : Window
         var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=570,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
         form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Use {FirstLetter(Series)} to group by initial without articles, or {MonthName} for an English month; {StartYear}, {EndYear}, {FirstIssueNumber} and {LastIssueNumber} use the library series bounds. {Counter(1,1,3)} numbers the included selection in plan order. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
-        form.Children.Add(profileChoice);form.Children.Add(template);form.Children.Add(formatNote);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(move);form.Children.Add(next);settings.Content=new ScrollViewer{Content=form};
+        form.Children.Add(profileChoice);form.Children.Add(template);form.Children.Add(formatNote);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(inPlace);form.Children.Add(relink);form.Children.Add(move);form.Children.Add(next);settings.Content=new ScrollViewer{Content=form};
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
         if(relink.IsChecked==true&&LibraryOrganizer.HasParkedOriginals(library))
             throw new InvalidOperationException("Undo the previous recoverable relocation before replacing its journal. Copy-only organization is still available.");
         string selectedTemplate=template.Text??"";bool addSuffix=numberCollisions.IsChecked==true;
+        bool renameInPlace=inPlace.IsChecked==true;
+        if(renameInPlace&&selectedTemplate.Contains('/'))throw new ArgumentException("In-place naming requires a filename-only template.");
+        if(!renameInPlace){
+            var folders=await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{AllowMultiple=false,Title="Choose a destination for organized copies"});
+            if(folders.Count==0)return;
+            root=folders[0].TryGetLocalPath()??throw new IOException("Choose a local folder.");
+        }
         var chosenList=listFilter.SelectedItem as SavedComicList;
         bool useImportedFilter=applyImportedFilter.IsChecked==true;
         RequireWritable();active=new CancellationTokenSource();
@@ -1120,7 +1128,7 @@ public sealed class MainWindow : Window
         }finally{active.Dispose();active=null;}
         var selections=await ChooseOrganizerValues(groups);if(selections==null)return;
         RequireWritable();active=new CancellationTokenSource();
-        try{plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books,selections),active.Token);}
+        try{plan=await Task.Run(()=>LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books,selections,renameInPlace),active.Token);}
         finally{active.Dispose();active=null;}
         bool recoverableMove=move.IsChecked==true;
         var preview=new Window{Title="Preview Organizer operation",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
@@ -1145,9 +1153,9 @@ public sealed class MainWindow : Window
         preview.Content=dock;
         if(!await preview.ShowDialog<bool>(this))return;
         RequireWritable();
-        string? previousTemplate=library.OrganizerTemplate;bool previousSuffix=library.OrganizerNumberCollisions;var previousImportedFilter=library.OrganizerImportedFilter;var previousFormat=library.OrganizerFormatting;
-        library.OrganizerTemplate=selectedTemplate;library.OrganizerNumberCollisions=addSuffix;library.OrganizerImportedFilter=useImportedFilter?importedFilter:null;library.OrganizerFormatting=importedFormatting;
-        try{Save();}catch{library.OrganizerTemplate=previousTemplate;library.OrganizerNumberCollisions=previousSuffix;library.OrganizerImportedFilter=previousImportedFilter;library.OrganizerFormatting=previousFormat;throw;}
+        string? previousTemplate=library.OrganizerTemplate;bool previousSuffix=library.OrganizerNumberCollisions;var previousImportedFilter=library.OrganizerImportedFilter;var previousFormat=library.OrganizerFormatting;bool oldInPlace=library.OrganizerInPlace;
+        library.OrganizerTemplate=selectedTemplate;library.OrganizerNumberCollisions=addSuffix;library.OrganizerImportedFilter=useImportedFilter?importedFilter:null;library.OrganizerFormatting=importedFormatting;library.OrganizerInPlace=renameInPlace;
+        try{Save();}catch{library.OrganizerTemplate=previousTemplate;library.OrganizerNumberCollisions=previousSuffix;library.OrganizerImportedFilter=previousImportedFilter;library.OrganizerFormatting=previousFormat;library.OrganizerInPlace=oldInPlace;throw;}
         active=new CancellationTokenSource();
         int copied=0,linked=0,failed=0;var errors=new List<string>();
         var newRelinks=new List<OrganizerRelink>();var oldRelinks=library.LastOrganizerRelinks;

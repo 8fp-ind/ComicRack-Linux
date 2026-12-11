@@ -332,3 +332,8 @@ Series/volume batches now separate different publishers, and online volume sugge
 ### Desktop workspace management
 
 Named browser workspaces persist columns, search text, read/error status, series/publisher facets, selected list and sort/direction. Save or explicitly replace a workspace from View, switch from the toolbar, and remove unwanted presets in Manage workspaces. Missing facets and deleted lists fall back to the unfiltered library rather than blocking the UI. This is native saved browser state, not import of original Windows docking-panel/workspace files. New regression tests require CI verification.
+
+
+### Organizer in-place naming and required fields
+
+Original UseFolder=false imports as a filename-only, in-place naming profile. The destination picker is skipped only for this explicit mode; copies, relinks and recoverable moves still use the existing verified workflow with no overwrite. Original FailEmptyValues/FailedFields supported metadata fields now skip entries whose used naming fields expand to empty or the unknown numeric sentinel, before fallback substitution. Unsupported required derived fields reject import. Profiles validate separately from an actual comic preview. Imported Windows folder exclusions and destructive original operations are intentionally not applied automatically. New tests require verification.
