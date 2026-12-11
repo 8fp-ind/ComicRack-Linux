@@ -131,6 +131,27 @@ public static class LibraryOrganizer
                     var selectionKey=ValueKey(book,args.Field,args.Mode);
                     var values=valueSelections!=null&&valueSelections.TryGetValue(selectionKey,out var chosen)?chosen:FieldValues(book,args.Field).ToArray();
                     value=string.Join(args.Separator,values);
+                }else if(key=="AutoPad"&&m.Groups[3].Success){
+                    string field=m.Groups[3].Value;
+                    if(field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day" or "StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber"))
+                        throw new ArgumentException("AutoPad requires a numeric naming field.");
+                    var first=seriesBounds?.First??book;var last=seriesBounds?.Last??book;
+                    string? Get(LibraryBook b)=>field switch{"FirstIssueNumber"=>first.Number,"LastIssueNumber"=>last.Number,"StartYear"=>first.Year,"EndYear"=>last.Year,"StartMonth"=>first.Field("Month"),"EndMonth"=>last.Field("Month"),_=>b.Field(field)};
+                    value=Get(book);
+                    if(value=="-1"||string.IsNullOrWhiteSpace(value))value="";
+                    else if(decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out _)){
+                        int width=Math.Clamp((Get(last)??"").TrimStart('-').Split('.')[0].Length,1,8);
+                        string sign=value.StartsWith('-')?"-":"";
+                        string[] parts=value.TrimStart('-').Split('.',2);
+                        value=sign+parts[0].PadLeft(width,'0')+(parts.Length==2?"."+parts[1]:"");
+                    }
+                }else if(key=="DateFormat"&&m.Groups[3].Success){
+                    string[] args=m.Groups[3].Value.Split(',',2,StringSplitOptions.None);
+                    if(args.Length!=2||args[0] is not ("AddedTime" or "ReleasedTime")||args[1].Length>64)
+                        throw new ArgumentException("DateFormat requires AddedTime/ReleasedTime and a date pattern.");
+                    // Validate format even for missing dates, as imports validate with an empty fixture.
+                    _=DateTime.UnixEpoch.ToString(args[1],CultureInfo.InvariantCulture);
+                    value=DateTime.TryParse(book.Field(args[0]),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var date)?date.ToString(args[1],CultureInfo.InvariantCulture):"";
                 }else if(key=="ReadStatus"&&m.Groups[3].Success){
                     string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
                     if(args.Length!=3||args[0] is not ("eq" or "gt" or "lt")||!int.TryParse(args[1],NumberStyles.None,CultureInfo.InvariantCulture,out int percent)||percent<0||percent>100)
@@ -140,7 +161,7 @@ public static class LibraryOrganizer
                     value=match?args[2]:"";
                 }else if(key=="YesNoStatus"&&m.Groups[3].Success){
                     string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
-                    if(args.Length!=3||args[0] is not ("Manga" or "BlackAndWhite")||args[1] is not ("yes" or "no"))
+                    if(args.Length!=3||args[0] is not ("Manga" or "BlackAndWhite" or "SeriesComplete")||args[1] is not ("yes" or "no"))
                         throw new ArgumentException("YesNoStatus requires Manga/BlackAndWhite, yes/no, and text.");
                     string? state=book.Field(args[0]);
                     bool match=args[1]=="yes"?state is "Yes" or "YesAndRightToLeft":state=="No";

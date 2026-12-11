@@ -366,6 +366,14 @@ try
     Check(multiOrganizerProfile.Error==null&&multiOrganizerGroups.Single().Values.SequenceEqual(new[]{"Alice","Bob","Carol"}),"Imported multiple-value series selection uses whole run");
     var multiOrganizerSelections=multiOrganizerGroups.ToDictionary(g=>g.Key,g=>new[]{"Alice","Carol"});
     Check(LibraryOrganizer.BuildRelativePath(boundFirst,multiOrganizerProfile.Template!,valueSelections:multiOrganizerSelections)=="Bounds - Alice + Carol.cbr","Selected multi-value names use configured separator");
+    File.WriteAllText(legacyOrganizerPath,"""
+        <Profile Name="Dates and automatic padding"><FolderTemplate>{&lt;AddedDate(yyyy-MM)&gt;}</FolderTemplate><FileTemplate>{&lt;series&gt;}{ #&lt;number0&gt;}{ - &lt;read(Started)(&gt;)(20)&gt;}{ - &lt;seriesComplete(Complete)&gt;}</FileTemplate></Profile>
+        """);
+    var autoPadProfile=LegacyOrganizerImport.Import(legacyOrganizerPath).Single();
+    var autoPadBook=new LibraryBook{Path=first,Series="Auto",Number="1.5",LastPage=4};
+    autoPadBook.ApplyFields(new Dictionary<string,string?>{["AddedTime"]="2026-12-01",["PageCount"]="10",["SeriesComplete"]="Yes"},true);
+    var autoPadEnd=new LibraryBook{Path=second,Series="Auto",Number="100"};
+    Check(autoPadProfile.Error==null&&LibraryOrganizer.BuildRelativePath(autoPadBook,autoPadProfile.Template!,seriesBounds:new OrganizerSeriesBounds(autoPadBook,autoPadEnd))==Path.Combine("2026-12","Auto #001.5 - Started - Complete.cbr"),"Legacy automatic decimal padding, dates, greater read and series-complete status");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");

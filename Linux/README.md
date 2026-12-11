@@ -312,3 +312,8 @@ The native C# host now supports detached ReadDatabaseBooks snapshots and a porta
 ### Collection management metadata and date rules
 
 The library supports personal Rating, BookNotes, BookOwner, BookPrice, BookStore, BookAge, BookCondition, BookLocation, ISBN, SeriesComplete, AddedTime and ReleasedTime. These fields are deliberately library-only and are preserved on rescan and import. The metadata editor, native Data Manager, legacy supported rules and portable C# adapter expose them; archive writes and sync explicitly reject local-only fields. Legacy date conditions accept invariant dates and inclusive date-only upper bounds; Published is derived only from a complete valid publication date. Dates retain the available timezone representation rather than emulating all original .NET culture behavior. New regression tests cover persistence, write rejection, rating and date rules. Full original behavior and new CI verification remain outstanding.
+
+
+### Legacy Organizer date and auto-padding transforms
+
+AddedDate/ReleasedDate naming uses explicit invariant .NET date formats on available library-only date metadata; missing dates omit optional tokens. Original number0 uses automatic numeric width from the series endpoint and preserves fractional issue suffixes, with a bounded maximum width. Legacy greater/less reading conditions and SeriesComplete labels are imported. Native fixed padding deliberately preserves existing integer-only semantics; complete reproduction of original localized formatting, automatic selection-as-folder and persistent always-use options remains incomplete. CI required.

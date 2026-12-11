@@ -61,9 +61,9 @@ public static class LegacyOrganizerImport
         ["teams"]="Teams",["scaninfo"]="ScanInformation",["colorist"]="Colorist",["coverartist"]="CoverArtist",
         ["editor"]="Editor",["inker"]="Inker",["letterer"]="Letterer",["locations"]="Locations",
         ["penciller"]="Penciller",["storyarc"]="StoryArc",["seriesgroup"]="SeriesGroup",
-        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["startyear"]="StartYear",["EndYear"]="EndYear",["startmonth"]="StartMonthName",["startmonth#"]="StartMonth",["EndMonth"]="EndMonthName",["EndMonth#"]="EndMonth",["firstissuenumber"]="FirstIssueNumber",["lastissuenumber"]="LastIssueNumber",["CommunityRating"]="CommunityRating"
+        ["maincharacter"]="MainCharacterOrTeam",["Day"]="Day",["month#"]="Month",["month"]="MonthName",["startyear"]="StartYear",["EndYear"]="EndYear",["startmonth"]="StartMonthName",["startmonth#"]="StartMonth",["EndMonth"]="EndMonthName",["EndMonth#"]="EndMonth",["firstissuenumber"]="FirstIssueNumber",["lastissuenumber"]="LastIssueNumber",["CommunityRating"]="CommunityRating",["Rating"]="Rating",["seriesComplete"]="SeriesComplete"
     };
-    private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|(?:\([^{}<>/\\()]*\))+)>([^{}<>]*)\}",
+    private static readonly Regex Token=new(@"\{([^{}<>]*)<([?!]?[A-Za-z#]+)([0-9]*|(?:\([^{}/\\()]*\))+)>([^{}<>]*)\}",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
     private static readonly HashSet<string> ShadowFields=new(StringComparer.Ordinal){"Series","Number","Count","Year","Volume","Title","Format"};
     private static string Translate(string text,IReadOnlyDictionary<string,string> emptyDefaults)
@@ -83,17 +83,22 @@ public static class LegacyOrganizerImport
                 if(parameters.Length!=3)throw new NotSupportedException("Counter requires three arguments.");
                 if(parameters[2].Length==0)parameters[2]="0";
                 field="Counter("+string.Join(",",parameters)+")";args="";
-            }else if(name=="read"||name is "manga" or "blackandwhite" or "BlackAndWhite"){
+            }else if(name is "AddedDate" or "ReleasedDate"){
+                if(condition.Length>0)throw new NotSupportedException("Conditional date formats are unsupported.");
+                var parameters=Regex.Matches(args,@"\(([^()]*)\)",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)).Select(x=>x.Groups[1].Value).ToArray();
+                if(parameters.Length>1||parameters.Any(p=>p.Contains('|')||p.Contains(',')))throw new NotSupportedException("Invalid date format.");
+                field="DateFormat("+(name=="AddedDate"?"AddedTime":"ReleasedTime")+","+(parameters.FirstOrDefault()??"yyyy-MM-dd")+")";args="";
+            }else if(name=="read"||name is "manga" or "blackandwhite" or "BlackAndWhite" or "seriesComplete"){
                 if(condition.Length>0)throw new NotSupportedException("Nested status conditions are unsupported.");
                 var parameters=Regex.Matches(args,@"\(([^()]*)\)",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100)).Select(x=>x.Groups[1].Value).ToArray();
                 if(name=="read"){
-                    if(parameters.Length!=3||parameters[1]!="=")throw new NotSupportedException("Read conditions currently support equality; native ReadStatus supports gt and lt.");
+                    if(parameters.Length!=3||parameters[1] is not ("=" or "<" or ">"))throw new NotSupportedException("Invalid read status comparison.");
                     if(parameters[0].IndexOfAny(new[]{',','|','{','}'})>=0)throw new NotSupportedException("Unsupported read status text.");
-                    field="ReadStatus(eq,"+parameters[2]+","+parameters[0]+")";
+                    field="ReadStatus("+(parameters[1]=="="?"eq":parameters[1]==">"?"gt":"lt")+","+parameters[2]+","+parameters[0]+")";
                 }else if(parameters.Length>0){
                     if(parameters.Length>2||parameters[0].IndexOfAny(new[]{',','|','{','}'})>=0)throw new NotSupportedException("Unsupported yes/no arguments.");
-                    field="YesNoStatus("+(name=="manga"?"Manga":"BlackAndWhite")+","+(parameters.Length==2&&parameters[1]=="!"?"no":"yes")+","+parameters[0]+")";
-                }else field=name=="manga"?"Manga":"BlackAndWhite";
+                    field="YesNoStatus("+(name=="manga"?"Manga":name=="seriesComplete"?"SeriesComplete":"BlackAndWhite")+","+(parameters.Length==2&&parameters[1]=="!"?"no":"yes")+","+parameters[0]+")";
+                }else field=name=="manga"?"Manga":name=="seriesComplete"?"SeriesComplete":"BlackAndWhite";
                 args="";
             }else if(name=="first"&&args.StartsWith('(')&&args.EndsWith(')')){
                 string requested=args[1..^1].Replace(" ","");
@@ -136,10 +141,13 @@ public static class LegacyOrganizerImport
                 if(defaultValue.Length>0)fallback="|"+defaultValue;
             }
             if(args.Length>0){
-                if(!int.TryParse(args,out int pad)||pad<1||pad>8||
+                if(!int.TryParse(args,out int pad)||pad<0||pad>8||
                     field is not ("Number" or "AlternateNumber" or "Volume" or "Count" or "AlternateCount" or "Year" or "Month" or "Day" or "StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber"))
                     throw new NotSupportedException("Unsupported naming token arguments: "+name+args);
-                field+=":"+new string('0',pad);
+                // Preserve the legacy decimal-padding syntax separately from native integer-only padding.
+                // Fixed positive padding is retained in existing templates for compatibility with prior imports.
+                if(pad==0)field="AutoPad("+field+")";
+                else field+=":"+new string('0',pad);
             }
             return "{"+field+"|"+prefix+"|"+suffix+fallback+"}";
         });
