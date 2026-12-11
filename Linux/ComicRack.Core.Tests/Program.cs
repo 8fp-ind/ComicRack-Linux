@@ -17,6 +17,14 @@ static ComicInfoDocument Parse(string xml)
     return ComicInfoDocument.Read(input);
 }
 
+var checkedRule = new ComicRule { Field="Checked", Operator="Equals", Value="Yes" };
+checkedRule.Validate();
+var checkedBook = new LibraryBook();
+Check(!checkedRule.Matches(checkedBook), "Unchecked default");
+checkedBook.ApplyFields(MetadataFields.Validate(new Dictionary<string,string?> { ["Checked"]="Yes" }),true);
+Check(checkedRule.Matches(checkedBook), "Checked smart-list matcher");
+Check(MetadataFields.IsLocalOnlyField("Checked"), "Checked remains library-only");
+
 var parsed = ComicNameInfo.FromFilePath("/comics/Batman 001 (2011).cbz", false);
 Check(parsed.Series == "Batman" && parsed.Number == "1" && parsed.Year == 2011, "Original parser: issue and year");
 Check(ComicNameInfo.FromFilePath("/comics/Batman 002 (2011).cbz", false).Number == "2", "Original parser: consecutive issue");
