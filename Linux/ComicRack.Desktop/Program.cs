@@ -10,9 +10,11 @@ namespace ComicRack.Linux.Desktop;
 
 internal static class Program
 {
+    internal static string Version=>typeof(Program).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="--version"){Console.WriteLine(Version);return 0;}
         if(args.Length>0&&args[0]=="--verify-library")
         {
             if(args.Length!=2){Console.Error.WriteLine("Usage: comicrack-linux --verify-library /path/to/library.json");return 2;}
