@@ -749,7 +749,7 @@ public sealed class MainWindow : Window
         void UpdateRuleHints(){
             string selected=(string?)op.SelectedItem??"";
             bool date=selected.StartsWith("Date ",StringComparison.Ordinal);
-            bool rolling=selected is "Date in last days" or "Date older than days";
+            bool rolling=selected is "Date in last days" or "Date older than days" or "Legacy date since days";
             v1.Watermark=rolling?"Days (e.g. 30)":date?"YYYY-MM-DD":"Value";
             v2.Watermark=date?"YYYY-MM-DD":"Upper bound";
             v2.IsEnabled=selected is "Between" or "Date between";
@@ -763,7 +763,7 @@ public sealed class MainWindow : Window
         var row=new Grid{ColumnDefinitions=new ColumnDefinitions("135,140,*,*,*,60,60"),MinWidth=660};
         Control[] controls=[field,op,v1,v2,custom,neg,cs];
         for(int i=0;i<controls.Length;i++){Grid.SetColumn(controls[i],i);row.Children.Add(controls[i]);}
-        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
+        return new(row,()=>new ComicRule{Field=(string)field.SelectedItem!,Operator=(string)op.SelectedItem!,Value=v1.Text??"",Value2=v2.Text??"",CustomValueName=(string?)field.SelectedItem=="CustomValue"?custom.Text:null,MissingNumericAsMinusOne=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsMinusOne,MissingNumericAsZero=(string?)field.SelectedItem==rule.Field&&rule.MissingNumericAsZero,LegacyDateSemantics=(string?)field.SelectedItem==rule.Field&&rule.LegacyDateSemantics,Negate=neg.IsChecked==true,IgnoreCase=cs.IsChecked!=true});
     }
 
     private async Task ManageScanFolders()
