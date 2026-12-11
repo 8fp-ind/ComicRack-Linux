@@ -8,12 +8,14 @@ A development preview is not a stable release. Do not publish a 1.0 tag until th
 
 ### Group 3 — Feature completion
 
-- Organizer: counters and interactive multi-value choices implemented and core-tested; exact date, auto-padding and remaining original transformation semantics outstanding.
-- Data Manager: safe calculation functions and graphical hierarchy implemented; collection fields, derived file/read fields and date rules added, verification pending; original per-installation settings and remaining field/operator coverage outstanding.
-- Desktop: native customizable browsing, metadata editing, reader and library controls; document missing original behaviors.
-- Archives: resolve or clearly document unsupported in-place archive write operations and codec limitations.
-- Plugins: extend portable host contracts and test representative scripts; document Windows Forms/GDI and original binary ABI gaps.
-- Comic Vine: reliable matching, credential handling, batch review, errors and cancellation. Deferred variant covers and scan whitening are outside the current release scope.
+The native implementation now covers all six functional areas. See [FEATURE-COVERAGE.md](FEATURE-COVERAGE.md) for the concrete acceptance matrix and remaining legacy exceptions. Do not interpret native feature coverage as full original compatibility. Validation of the latest revision is still required.
+
+- Organizer: named profiles, conditional/regex naming, counters, date and month formats, automatic issue padding, series bounds, required fields, issue/series value selection, in-place filename patterns, verified copy/relink/move/finalize, undo and CSV preview. Exact legacy transformation semantics, original folder exclusion mapping, selection-as-folders and saved always-use behavior remain partial.
+- Data Manager: ordered nested profile imports, graphical hierarchy editor, safe calculation functions, collection and date metadata, original supported preferences, batch previews, error reporting and undo. Arbitrary Python Calc and several original host-only metadata fields remain unsupported.
+- Desktop: configurable columns and saved workspaces, facets, natural sorting, list/cover/stack browsers, reader and metadata tools. Windows docking and original workspace file formats are not ported.
+- Archives: native reading, ZIP edits with backups, verified conversion to CBZ with optional supported local metadata, including PDF rendering. In-place non-ZIP writing is not implemented; documented editable-copy workflow is provided.
+- Plugins: all 17 native hook adapters, portable Python/C# and a limited managed binary bridge; representative scripts and GUI adapters tested. Full Windows Forms/GDI, original host ABI and binary parity remain explicit gaps.
+- Comic Vine: multi-run publisher-aware matching, exact-volume verification, credits, review, cancellation, retry and local key handling. Live API validation is a Group 2 requirement. Deferred variant covers and scan whitening remain outside scope.
 
 ### Group 2 — Testing, reliability and optimization
 

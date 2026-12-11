@@ -342,3 +342,8 @@ Original UseFolder=false imports as a filename-only, in-place naming profile. Th
 ### Verified conversion for non-ZIP archive workflows
 
 Convert to CBZ supports PDF rendering to PNG as well as supported ZIP/RAR/7z/TAR entry conversion. Original files remain intact. Source verification for archives, output verification, source stat recheck, symbolic-link destination checks, no-overwrite publication and optional embedding of validated local archive metadata are included. Collection-only fields never enter ComicInfo.xml. This supplies an editable-copy workflow without claiming in-place RAR/7z/TAR/PDF writing. Organizer occupancy checks now skip unlinked/nonabsolute records. New tests require CI verification.
+
+
+### Group 3 handoff
+
+See FEATURE-COVERAGE.md for a consolidated native feature acceptance matrix, actual CI evidence and compatibility exceptions. The branch now includes code covering each native functional area. This is not an exact-parity or stable-release declaration, and recent changes still require full verification. Continue to use the last all-green DEB until the current revision passes.

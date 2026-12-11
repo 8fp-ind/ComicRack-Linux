@@ -1,0 +1,30 @@
+# Native feature coverage — Group 3
+
+This is a concrete feature handoff, not a claim that ComicRack Linux is a finished 1.0 or an exact clone of the Windows application. Code is on the linux-port branch. Verify the exact candidate revision and do not treat an earlier successful build as proof that later commits passed.
+
+| Area | Native workflow | Evidence and limitations |
+| --- | --- | --- |
+| Organizer | Naming templates, profile import and manager, filters, conditions, counter, series boundaries, month/date transforms, read/status tokens, selected multi-values, auto-padding | Core fixtures cover these. Original localized/edge-case formatting, folder-exclusion paths, selection-as-subfolders and automatic reuse preferences are not all equivalent. |
+| Organizer operations | Preview, CSV, no-overwrite copy, SHA-256 verification, relink, park, finalize and reconstructable last-batch undo; in-place naming and required metadata | Tests use disposable comics. No automatic destructive legacy options. Latest in-place feature requires full CI. |
+| Data Manager | XML/text legacy import, named presets, nested graphical editing, comparisons, list actions, regex captures, safe numeric functions, collection/date fields, preferences, CSV, preview and undo | Desktop hierarchy, core rules and preferences verified. Arbitrary executable Calc, remaining original host-only fields and all old settings are not reproduced. |
+| Browser and library | Scan/rescan, import original database and reading lists, smart groups, static order, search/facets, columns, named workspace filters and layouts, fileless records, custom/collection metadata | 50,000 synthetic record tests and desktop smoke tests. Original WinForms docking/workspace format and every matcher remain incomplete. |
+| Reader and pages | ZIP/RAR/7z/TAR/PDF reading, two-page/RTL/zoom/navigation, bookmarks, page reorder/export/edit, cover and stack browsing, cache | Automated fixtures and GUI tests; physical machine and real library validation outstanding. |
+| Archives | Signature detection, verify, ZIP metadata writes with backup, conversion to CBZ, including PDF rendering and selected local metadata | RAR/7z/TAR/PDF in-place writing is not implemented. CBZ output is an explicit alternative, not identical original-format write support. Latest conversion revision requires full CI. |
+| Plugins | Native adapters for 17 hooks, portable Python and C# workers, native panel/overlay, bounded managed binary facade, plugin installation/event trust, detached DB reads and encoded page bytes for portable C# | Representative community scripts and native fixtures tested. No complete WinForms/GDI implementation, original binary ABI, unrestricted mutation APIs or compatibility guarantee for arbitrary third-party plugins. |
+| Comic Vine | Multi-series and publisher-aware matching, verified volume ID, issue pagination, credits, preview, local/ZIP updates, cancellation, retry and read-only key connection probe | HTTP fixtures passed; real credentials and live multi-run workflow still require testing. |
+
+## Group 3 evidence on this handoff
+
+- 48774313333: graphical profile editing and derived metadata rules — all four jobs passed.
+- 48774524754: portable plugin database/page API and graphical editor regression — all four jobs passed.
+- 48774762570: collection metadata and date rules — all four jobs passed.
+- 48774974501: date/auto-padding/status Organizer transforms — all four jobs passed.
+- 48775232773: legacy Data Manager preferences — all four jobs passed.
+- 48775415242: Comic Vine volume verification and publisher grouping — all four jobs passed.
+- 48775600790: saved browser workspaces — all four jobs passed.
+- 48775866634: in-place Organizer and required fields — core passed, remaining jobs pending at handoff.
+- 48776125217: verified archive/PDF conversion and local metadata — pending at handoff.
+
+## Group 2 and 1 gates
+
+Use RELEASE-CHECKLIST.md for the remaining real-world, performance, release and permissions tests. The native functionality is implemented across the group; exact legacy compatibility exceptions are still open, and no 1.0 tag is authorized by this document. No feature omission is silently treated as original parity.
