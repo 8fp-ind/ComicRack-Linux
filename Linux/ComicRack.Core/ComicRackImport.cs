@@ -68,7 +68,7 @@ public static class ComicRackImport
             var book=new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
                 Title = Value(e,"Title"), Publisher = Value(e,"Publisher"), Year = Value(e,"Year"), Volume = Value(e,"Volume"),
                 Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")), FurthestPageRead=int.TryParse(Value(e,"LastPageRead"),out int furthest)?Math.Max(0,furthest):null,
-                OpenedCount=int.TryParse(Value(e,"OpenedCount"),out int opened)&&opened>=0?opened:null,
+                OpenedCount=int.TryParse(e.Element("OpenCount")?.Value??Value(e,"OpenedCount"),out int opened)&&opened>=0?opened:null,
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
