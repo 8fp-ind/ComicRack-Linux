@@ -58,7 +58,7 @@ jobs:
       - name: Publish isolated .NET 8 legacy script worker
         run: dotnet publish Linux/ComicRack.LegacyWorker/ComicRack.LegacyWorker.csproj -c Release -r linux-x64 --self-contained true -o /tmp/comicrack-publish/legacy-worker
       - name: Install GUI smoke test dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1 poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1 poppler-utils p7zip-full
       - name: Launch desktop window
         run: timeout 45s xvfb-run -a /tmp/comicrack-publish/ComicRack.Linux --smoke-ui
       - name: Exercise cover grid and series stack thumbnails
@@ -114,7 +114,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: ComicRack Linux development
-          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu70 | libicu72 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu70 | libicu72 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils, p7zip-full
           Description: Experimental native ComicRack Linux desktop
            Development preview; not feature complete.
           EOF
