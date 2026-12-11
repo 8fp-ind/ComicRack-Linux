@@ -203,7 +203,7 @@ public static class LibraryOrganizer
                     string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
                     if(args.Length!=3||args[0] is not ("eq" or "gt" or "lt")||!int.TryParse(args[1],NumberStyles.None,CultureInfo.InvariantCulture,out int percent)||percent<0||percent>100)
                         throw new ArgumentException("ReadStatus requires eq/gt/lt, percent 0–100, and text.");
-                    int progress=book.Read?100:book.LastPage>0&&int.TryParse(book.Field("PageCount"),out int pages)&&pages>0?(int)Math.Min(99,100L*(book.LastPage+1)/pages):0;
+                    int progress=book.ReadingPercentage;
                     bool match=args[0]=="eq"?progress==percent:args[0]=="gt"?progress>percent:progress<percent;
                     value=match?args[2]:"";
                 }else if(key=="YesNoStatus"&&m.Groups[3].Success){
