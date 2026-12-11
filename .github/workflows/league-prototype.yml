@@ -25,7 +25,9 @@ jobs:
           dotnet publish Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release -r linux-x64 --self-contained true -o /tmp/locg-publish
           dotnet publish Linux/ComicRack.LegacyWorker/ComicRack.LegacyWorker.csproj -c Release -r linux-x64 --self-contained true -o /tmp/locg-publish/legacy-worker
       - name: Smoke test desktop
-        run: timeout 60s xvfb-run -a /tmp/locg-publish/ComicRack.Linux --smoke-ui
+        run: |
+          timeout 60s xvfb-run -a /tmp/locg-publish/ComicRack.Linux --smoke-ui
+          timeout 90s xvfb-run -a /tmp/locg-publish/ComicRack.Linux --smoke-classic
       - name: Build separate Debian package
         run: |
           set -eu
@@ -40,7 +42,7 @@ jobs:
           ln -s /opt/comicrack-linux-locg-prototype/ComicRack.Linux /tmp/locg-deb/usr/bin/comicrack-linux-locg-prototype
           cat > /tmp/locg-deb/DEBIAN/control <<'EOF'
           Package: comicrack-linux-locg-prototype
-          Version: 0.1.0+gitBUILD_NUMBER
+          Version: 0.2.0+gitBUILD_NUMBER
           Section: graphics
           Priority: optional
           Architecture: amd64
@@ -59,12 +61,13 @@ jobs:
           Terminal=false
           EOF
           mkdir -p /tmp/locg-artifacts
-          dpkg-deb --root-owner-group --build /tmp/locg-deb /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.1.0_amd64.deb
+          dpkg-deb --root-owner-group --build /tmp/locg-deb /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.2.0_amd64.deb
           (cd /tmp/locg-artifacts && sha256sum *.deb > SHA256SUMS)
       - name: Install and smoke test experimental package
         run: |
-          sudo apt-get install -y /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.1.0_amd64.deb
+          sudo apt-get install -y /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.2.0_amd64.deb
           timeout 60s xvfb-run -a comicrack-linux-locg-prototype --smoke-ui
+          timeout 90s xvfb-run -a comicrack-linux-locg-prototype --smoke-classic
       - uses: actions/upload-artifact@v4
         with:
           name: comicrack-linux-locg-prototype-x64
