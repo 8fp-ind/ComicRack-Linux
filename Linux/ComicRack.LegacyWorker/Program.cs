@@ -234,7 +234,7 @@ internal static class ScriptWorker
                 """);
             source.AppendLine();
             source.AppendLine("_cr_hook = "+Quote(request.Hook));
-            string version=typeof(Program).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
+            string version=typeof(ScriptWorker).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
             source.AppendLine("ComicRack.App.ProductVersion = "+Quote(version));
             source.AppendLine("ComicRack.CommandPath = "+Quote(request.ScriptPath));
             source.AppendLine("ComicRack.LibraryPaths = ["+string.Join(",",(request.LibraryPaths??Array.Empty<string>()).Select(Quote))+"]");
