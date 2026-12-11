@@ -932,8 +932,10 @@ public sealed class MainWindow : Window
         var plans=books.Select(b=>(Book:b,Destination:Path.Combine(root,Path.GetFileNameWithoutExtension(b.Path)+".cbz"))).ToArray();
         var review=new Window {Title="Convert archives to CBZ copies",Width=850,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel {Margin=new Thickness(12)};
-        var label=new TextBlock {Text="Originals remain unchanged. Existing destinations and unsafe archives will be skipped.",TextWrapping=TextWrapping.Wrap};
-        DockPanel.SetDock(label,Dock.Top);dock.Children.Add(label);
+        var label=new TextBlock {Text="Originals remain unchanged. Existing destinations and unsafe archives will be skipped. PDFs are rendered into PNG pages. Output archives are verified before publishing.",TextWrapping=TextWrapping.Wrap};
+        var includeMetadata=new CheckBox{Content="Embed supported local metadata overrides in new CBZ copies",IsChecked=true};
+        var conversionHeader=new StackPanel{Spacing=6};conversionHeader.Children.Add(label);conversionHeader.Children.Add(includeMetadata);
+        DockPanel.SetDock(conversionHeader,Dock.Top);dock.Children.Add(conversionHeader);
         var go=new Button {Content="Convert copies"};go.Click+=(_,_)=>review.Close(true);
         DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
         dock.Children.Add(new ListBox {ItemsSource=plans.Select(x=>x.Book.Path+" → "+x.Destination).ToArray()});review.Content=dock;
@@ -944,7 +946,8 @@ public sealed class MainWindow : Window
             foreach(var plan in plans){
                 active.Token.ThrowIfCancellationRequested();
                 try{
-                    await Task.Run(()=>ArchiveConverter.ConvertToCbz(plan.Book.Path,plan.Destination,active.Token),active.Token);
+                    var patch=includeMetadata.IsChecked==true?MetadataSync.Prepare(plan.Book):null;
+                    await Task.Run(()=>ArchiveConverter.ConvertToCbz(plan.Book.Path,plan.Destination,active.Token,patch),active.Token);
                     done++;
                 }catch(OperationCanceledException){throw;}
                 catch(Exception ex){errors.Add(Path.GetFileName(plan.Book.Path)+": "+ex.Message);}

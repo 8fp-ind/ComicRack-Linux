@@ -337,3 +337,8 @@ Named browser workspaces persist columns, search text, read/error status, series
 ### Organizer in-place naming and required fields
 
 Original UseFolder=false imports as a filename-only, in-place naming profile. The destination picker is skipped only for this explicit mode; copies, relinks and recoverable moves still use the existing verified workflow with no overwrite. Original FailEmptyValues/FailedFields supported metadata fields now skip entries whose used naming fields expand to empty or the unknown numeric sentinel, before fallback substitution. Unsupported required derived fields reject import. Profiles validate separately from an actual comic preview. Imported Windows folder exclusions and destructive original operations are intentionally not applied automatically. New tests require verification.
+
+
+### Verified conversion for non-ZIP archive workflows
+
+Convert to CBZ supports PDF rendering to PNG as well as supported ZIP/RAR/7z/TAR entry conversion. Original files remain intact. Source verification for archives, output verification, source stat recheck, symbolic-link destination checks, no-overwrite publication and optional embedding of validated local archive metadata are included. Collection-only fields never enter ComicInfo.xml. This supplies an editable-copy workflow without claiming in-place RAR/7z/TAR/PDF writing. Organizer occupancy checks now skip unlinked/nonabsolute records. New tests require CI verification.

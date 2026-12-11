@@ -5,14 +5,25 @@ namespace ComicRack.Linux.Core;
 /// <summary>Copy an archive into a new ZIP-based comic without extracting files onto disk.</summary>
 public static class ArchiveConverter
 {
-    public static void ConvertToCbz(string source,string destination,CancellationToken token=default)
+    public static void ConvertToCbz(string source,string destination,CancellationToken token=default,IReadOnlyDictionary<string,string?>? metadata=null)
     {
         source=Path.GetFullPath(source);destination=Path.GetFullPath(destination);
         if(!destination.EndsWith(".cbz",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Destination must be a CBZ file.");
-        if(File.Exists(destination)||Directory.Exists(destination))throw new IOException("Destination already exists.");
-        string temporary=destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+        if(File.Exists(destination)||Directory.Exists(destination)||new FileInfo(destination).LinkTarget!=null)throw new IOException("Destination already exists.");
+        for(var parent=new DirectoryInfo(Path.GetDirectoryName(destination)!);parent!=null;parent=parent.Parent)
+            if(parent.LinkTarget!=null)throw new IOException("Conversion destination contains a symbolic link.");
+        if(metadata?.Keys.Any(MetadataFields.IsLocalOnlyField)==true)throw new ArgumentException("Collection metadata cannot be embedded.");
+        var patch=metadata==null?null:MetadataFields.Validate(metadata);
+        var original=new FileInfo(source);long length=original.Length,ticks=original.LastWriteTimeUtc.Ticks;
+        string temporary=destination+"."+Guid.NewGuid().ToString("N")+".cbz";
         try
         {
+            if(ArchiveDetector.DetectFile(source)==ArchiveFormat.Pdf){
+                var pages=ComicArchive.ListPages(source,token);
+                PageExport.CreateComic(source,temporary,Enumerable.Range(0,pages.Count).ToArray(),token:token);
+            }else{
+            var sourceCheck=ArchiveVerification.Verify(source,token);
+            if(!sourceCheck.Success)throw new InvalidDataException(sourceCheck.Error??"Source verification failed.");
             using(var archive=ArchiveFactory.OpenArchive(source))
             using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
@@ -45,6 +56,12 @@ public static class ArchiveConverter
                 }
                 output.Flush(true);
             }
+            }
+            if(patch?.Count>0)ZipMetadataWriter.Edit(temporary,patch,keepBackup:false,cancellationToken:token);
+            var verified=ArchiveVerification.Verify(temporary,token);
+            if(!verified.Success)throw new InvalidDataException(verified.Error??"Converted archive failed verification.");
+            original.Refresh();
+            if(original.Length!=length||original.LastWriteTimeUtc.Ticks!=ticks)throw new IOException("Source changed during conversion.");
             token.ThrowIfCancellationRequested();
             File.Move(temporary,destination,overwrite:false);
         }

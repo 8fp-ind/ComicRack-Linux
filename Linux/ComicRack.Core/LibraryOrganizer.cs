@@ -12,7 +12,7 @@ public sealed record OrganizePlan(string Source, string Destination, string? Err
 }
 public sealed record OrganizeResult(OrganizePlan Plan, bool Success, string? Error);
 public sealed record OrganizerSeriesBounds(LibraryBook First,LibraryBook Last);
-public sealed class OrganizerRequiredFieldException(string field):ArgumentException("Required metadata is missing: "+field);
+public sealed class OrganizerRequiredFieldException(string field):ArgumentException("Required metadata is missing: "+field) { }
 public sealed record OrganizerValueKey(string Field,string Mode,string Publisher,string Series,string Volume,string Number)
 {
     public override string ToString()=>Field+" — "+Series+" vol. "+Volume+(Mode=="issue"?" #"+Number:"")+" ("+Publisher+")";
@@ -315,9 +315,9 @@ public static class LibraryOrganizer
     {
         if(!result.Success)throw new InvalidOperationException("Cannot relink an unsuccessful copy.");
         string source=Path.GetFullPath(result.Plan.Source),destination=Path.GetFullPath(result.Plan.Destination);
-        var book=library.Books.SingleOrDefault(b=>Path.GetFullPath(b.Path)==source)
+        var book=library.Books.SingleOrDefault(b=>Path.IsPathFullyQualified(b.Path)&&Path.GetFullPath(b.Path)==source)
             ??throw new InvalidOperationException("Original record is no longer in the library.");
-        if(library.Books.Any(b=>Path.GetFullPath(b.Path)==destination))
+        if(library.Books.Any(b=>Path.IsPathFullyQualified(b.Path)&&Path.GetFullPath(b.Path)==destination))
             throw new InvalidOperationException("Destination is already registered.");
         RejectLinkedParents(destination);
         if(!File.Exists(source)||!File.Exists(destination))throw new IOException("Source or destination is missing.");
@@ -360,7 +360,7 @@ public static class LibraryOrganizer
     public static int ParkOriginals(LocalLibrary library,CancellationToken token=default)
     {
         var books=library.Books.ToDictionary(b=>b.Id);
-        var occupied=library.Books.Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
+        var occupied=library.Books.Where(b=>Path.IsPathFullyQualified(b.Path)).Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
         var actions=new List<(string Source,string Backup,string Copy)>();
         foreach(var entry in library.LastOrganizerRelinks){
             token.ThrowIfCancellationRequested();
@@ -414,7 +414,7 @@ public static class LibraryOrganizer
     {
         var journal=library.LastOrganizerRelinks;
         var books=library.Books.ToDictionary(b=>b.Id);
-        var occupied=library.Books.Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
+        var occupied=library.Books.Where(b=>Path.IsPathFullyQualified(b.Path)).Select(b=>Path.GetFullPath(b.Path)).ToHashSet(StringComparer.Ordinal);
         var prepared=new List<OrganizerRelink>();
         foreach(var entry in journal){
             token.ThrowIfCancellationRequested();

@@ -412,6 +412,10 @@ try
     string convertedMeta=Path.Combine(directory,"metadata-converted.cbz");
     ArchiveConverter.ConvertToCbz(first,convertedMeta);
     Check(ComicArchive.ReadMetadata(convertedMeta)?.Get("Writer")==ComicArchive.ReadMetadata(first)?.Get("Writer"),"Conversion preserves embedded metadata");
+    string convertedWithLocal=Path.Combine(directory,"metadata-local-converted.cbz");
+    byte[] conversionOriginal=File.ReadAllBytes(first);
+    ArchiveConverter.ConvertToCbz(first,convertedWithLocal,metadata:new Dictionary<string,string?>{["Title"]="Converted local title"});
+    Check(ComicArchive.ReadMetadata(convertedWithLocal)?.Get("Title")=="Converted local title"&&File.ReadAllBytes(first).SequenceEqual(conversionOriginal),"Conversion embeds selected local metadata only in new verified copy");
     bool collisionBlocked=false;
     try{ArchiveConverter.ConvertToCbz(first,convertedMeta);}catch(IOException){collisionBlocked=true;}
     Check(collisionBlocked,"Conversion refuses overwrite");
@@ -446,6 +450,10 @@ try
     Check(pdfPages.Count==2 && ComicArchive.ReadMetadata(pdf)?.Get("PageCount")=="2","Real PDF page enumeration and metadata");
     Check(ComicArchive.ReadPage(pdf,pdfPages[1]).AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}),"Real PDF page rendered to PNG");
     Check(LocalLibrary.Inspect(pdf).ScanError==null,"PDF library inspection");
+    string pdfConversion=Path.Combine(directory,"pdf-converted.cbz");
+    var pdfOriginal=File.ReadAllBytes(pdf);
+    ArchiveConverter.ConvertToCbz(pdf,pdfConversion,metadata:new Dictionary<string,string?>{["Series"]="PDF copy"});
+    Check(ComicArchive.ListPages(pdfConversion).Count==2&&ComicArchive.ReadMetadata(pdfConversion)?.Get("Series")=="PDF copy"&&File.ReadAllBytes(pdf).SequenceEqual(pdfOriginal),"PDF conversion produces verified CBZ with metadata and retains source");
 
     var sevenFolder=Path.Combine(directory,"7z-fixture");
     Directory.CreateDirectory(sevenFolder);
