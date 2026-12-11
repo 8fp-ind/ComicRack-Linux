@@ -108,7 +108,7 @@ namespace cYo.Projects.ComicRack.Plugins
         public ComicBook? GetBook(string path)=>books.Concat(created).FirstOrDefault(b=>b.FilePath==path);
         public IEnumerable<ComicBook> ReadDatabaseBooks(string file){
             // Detached read-only-to-host snapshots: edits never flow into the active library.
-            return ComicRackImport.ImportDatabase(file,"","").Books.Select(b=>new ComicBook(new ScriptBook(b.Id,b.Path,MetadataFields.All.ToDictionary(f=>f,f=>b.Field(f)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize))).ToArray();
+            return ComicRackImport.ImportDatabase(file,"","").Books.Select(b=>new ComicBook(new ScriptBook(b.Id,b.Path,MetadataFields.All.ToDictionary(f=>f,f=>b.Field(f)),b.Read,b.LastPage,b.ScannedLength??b.ImportedFileSize,null,b.FurthestPageRead,b.OpenedCount,b.Bookmarks.Count,b.HasRecordedOpen))).ToArray();
         }
         public byte[] GetComicPageBytes(ComicBook cb,int page){
             if(!books.Contains(cb)&&!created.Contains(cb))throw new InvalidOperationException("Page access requires a comic in the current plugin snapshot.");
