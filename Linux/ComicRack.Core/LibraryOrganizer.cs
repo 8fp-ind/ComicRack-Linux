@@ -97,10 +97,10 @@ public static class LibraryOrganizer
         string text=LeadingArticle.Replace(value?.Trim()??"","").TrimStart();
         return text.Length==0?"":StringInfo.GetNextTextElement(text).ToUpperInvariant();
     }
-    private static string MonthName(string? value){
+    private static string MonthName(string? value,CultureInfo culture){
         if(!int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out int month))return "";
         return month switch{
-            >=1 and <=12=>CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month),
+            >=1 and <=12=>culture.DateTimeFormat.GetMonthName(month),
             13=>"Spring",14=>"Summer",15=>"Fall",16=>"Winter",_=>""
         };
     }
@@ -149,6 +149,7 @@ public static class LibraryOrganizer
         if(parts.Any(p=>string.IsNullOrWhiteSpace(p)||p is "." or ".."))
             throw new ArgumentException("Template contains an empty or unsafe path component.");
         formatting?.Validate();
+        var culture=formatting?.Culture??CultureInfo.InvariantCulture;
         string Clean(string value,string fallback){
             if(formatting!=null){
                 foreach(var pair in formatting.Replacements.OrderByDescending(p=>p.Key.Length).ThenBy(p=>p.Key,StringComparer.Ordinal)){
@@ -197,8 +198,8 @@ public static class LibraryOrganizer
                     if(args.Length!=2||args[0] is not ("AddedTime" or "ReleasedTime")||args[1].Length>64)
                         throw new ArgumentException("DateFormat requires AddedTime/ReleasedTime and a date pattern.");
                     // Validate format even for missing dates, as imports validate with an empty fixture.
-                    _=DateTime.UnixEpoch.ToString(args[1],CultureInfo.InvariantCulture);
-                    value=DateTime.TryParse(book.Field(args[0]),CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var date)?date.ToString(args[1],CultureInfo.InvariantCulture):"";
+                    _=DateTimeOffset.UnixEpoch.ToString(args[1],culture);
+                    value=DateTimeOffset.TryParse(book.Field(args[0]),CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out var date)?date.ToString(args[1],culture):"";
                 }else if(key=="ReadStatus"&&m.Groups[3].Success){
                     string[] args=m.Groups[3].Value.Split(',',3,StringSplitOptions.None);
                     if(args.Length!=3||args[0] is not ("eq" or "gt" or "lt")||!int.TryParse(args[1],NumberStyles.None,CultureInfo.InvariantCulture,out int percent)||percent<0||percent>100)
@@ -226,7 +227,7 @@ public static class LibraryOrganizer
                     value=FirstLetter(field=="FileName"?Path.GetFileNameWithoutExtension(book.Path):book.Field(field));
                 }else if(key is ("MonthName" or "StartMonthName" or "EndMonthName")&&!m.Groups[3].Success){
                     string? month=(key=="StartMonthName"?seriesBounds?.First??book:key=="EndMonthName"?seriesBounds?.Last??book:book).Field("Month");
-                    value=formatting!=null&&int.TryParse(month,out int monthNumber)&&formatting.Months.TryGetValue(monthNumber,out string? customMonth)?customMonth:MonthName(month);
+                    value=formatting!=null&&int.TryParse(month,out int monthNumber)&&formatting.Months.TryGetValue(monthNumber,out string? customMonth)?customMonth:MonthName(month,culture);
                 }else if(key is ("StartYear" or "EndYear" or "StartMonth" or "EndMonth" or "FirstIssueNumber" or "LastIssueNumber")&&!m.Groups[3].Success){
                     var endpoint=key is ("StartYear" or "StartMonth" or "FirstIssueNumber")?seriesBounds?.First??book:seriesBounds?.Last??book;
                     value=key switch{"StartYear" or "EndYear"=>endpoint.Year,"StartMonth" or "EndMonth"=>endpoint.Field("Month"),_=>endpoint.Number};
