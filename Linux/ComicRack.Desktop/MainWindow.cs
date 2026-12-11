@@ -175,6 +175,21 @@ public sealed class MainWindow : Window
         RebuildFacets(); Refresh();
     }
 
+    // Installed-package acceptance test: real library loading and browser population,
+    // not the empty in-memory --smoke-ui path. Never saves or edits the library.
+    internal void SmokeLoadedLibrary()
+    {
+        if(loadFailed||lockFailed||session==null)throw new InvalidOperationException("Fixture library did not open normally.");
+        var expected=library.Books.SingleOrDefault(b=>b.Series=="Package acceptance fixture"&&b.Number=="1");
+        if(expected==null||library.Books.Count!=2||!expected.Read||expected.Bookmarks.Count!=1||
+            expected.Field("Title")!="Saved fixture title"||expected.OpenedCount!=4||expected.FurthestPageRead!=2||
+            library.Lists.Count!=1||!library.Lists[0].BookIds.Contains(expected.Id))
+            throw new InvalidOperationException("Fixture reading state, metadata or list was not loaded.");
+        if(list.ItemsSource?.OfType<LibraryBook>().Count()!=2)throw new InvalidOperationException("Loaded library was not populated in the browser.");
+        if(!File.Exists(expected.Path))throw new InvalidOperationException("Fixture comic file not found.");
+        Console.WriteLine("Installed desktop loaded existing library, reading history, metadata and reading list.");
+    }
+
     private static string ColumnLabel(string field)=>field switch{"Number"=>"Issue","PageCount"=>"Pages","FileName"=>"Filename","FileSize"=>"Size","ReadingProgress"=>"Progress","CoverArtist"=>"Cover artist",_=>field};
     private static string ColumnValue(LibraryBook book,string field)=>field switch{
         "Status"=>book.ScanError!=null?"Error":book.Read?"Read":"Unread",
