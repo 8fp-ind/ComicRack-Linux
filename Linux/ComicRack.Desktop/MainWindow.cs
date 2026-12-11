@@ -746,6 +746,15 @@ public sealed class MainWindow : Window
         var op=new ComboBox{ItemsSource=ComicRule.Operators,SelectedItem=rule.Operator};
         var v1=new TextBox{Text=rule.Value,Watermark="Value",MinWidth=90};
         var v2=new TextBox{Text=rule.Value2,Watermark="Upper bound",MinWidth=90};
+        void UpdateRuleHints(){
+            string selected=(string?)op.SelectedItem??"";
+            bool date=selected.StartsWith("Date ",StringComparison.Ordinal);
+            v1.Watermark=date?"YYYY-MM-DD":"Value";
+            v2.Watermark=date?"YYYY-MM-DD":"Upper bound";
+            v2.IsEnabled=selected is "Between" or "Date between";
+        }
+        op.SelectionChanged+=(_,_)=>UpdateRuleHints();
+        UpdateRuleHints();
         var neg=new CheckBox{Content="Not",IsChecked=rule.Negate};
         var cs=new CheckBox{Content="Case",IsChecked=!rule.IgnoreCase};
         var custom=new TextBox{Text=rule.CustomValueName,Watermark="Custom field name",MinWidth=120,IsVisible=rule.Field=="CustomValue"};
