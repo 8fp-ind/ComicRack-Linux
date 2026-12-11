@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public static class MetadataFields
 {
-    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime"];
+    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime","OpenedTime"];
     public static readonly string[] All = [
         "Series", "Number", "Title", "Volume", "Count", "Year", "Month", "Day", "Publisher", "Imprint",
         "Format", "SeriesGroup", "StoryArc", "AlternateSeries", "AlternateNumber", "AlternateCount",
@@ -25,7 +25,7 @@ public static class MetadataFields
         {
             if (!All.Contains(key)) throw new ArgumentException("Unknown metadata field: " + key);
             if(key==CustomMetadata.Field){result[key]=value==null?null:CustomMetadata.Encode(CustomMetadata.Parse(value));continue;}
-            if (string.IsNullOrWhiteSpace(value) && (Integers.Contains(key) || key is "CommunityRating" or "Rating" or "BookPrice" or "BlackAndWhite" or "Manga" or "SeriesComplete" or "AddedTime" or "ReleasedTime"))
+            if (string.IsNullOrWhiteSpace(value) && (Integers.Contains(key) || key is "CommunityRating" or "Rating" or "BookPrice" or "BlackAndWhite" or "Manga" or "SeriesComplete" or "AddedTime" or "ReleasedTime" or "OpenedTime"))
             { result[key] = null; continue; }
             if (value != null && Integers.Contains(key))
             {
@@ -48,7 +48,7 @@ public static class MetadataFields
                     throw new ArgumentException("BookPrice must be a nonnegative decimal.");
                 result[key]=price.ToString(CultureInfo.InvariantCulture);continue;
             }
-            if(value!=null&&key is ("AddedTime" or "ReleasedTime")){
+            if(value!=null&&key is ("AddedTime" or "ReleasedTime" or "OpenedTime")){
                 if(!DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out var date))
                     throw new ArgumentException(key+" must be a valid date or ISO date/time.");
                 result[key]=date.ToString("O",CultureInfo.InvariantCulture);continue;
