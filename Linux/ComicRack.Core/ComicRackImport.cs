@@ -67,7 +67,7 @@ public static class ComicRackImport
             int pages = Number(e,"PageCount"), last = Number(e,"LastPageRead");
             var book=new LibraryBook { Id = id, Path = mapped, Series = Value(e,"Series"), Number = Value(e,"Number"),
                 Title = Value(e,"Title"), Publisher = Value(e,"Publisher"), Year = Value(e,"Year"), Volume = Value(e,"Volume"),
-                Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")),
+                Format = Value(e,"Format"), LastPage = Math.Max(0, Number(e,"CurrentPage")), FurthestPageRead=int.TryParse(Value(e,"LastPageRead"),out int furthest)?Math.Max(0,furthest):null,
                 Read = pages > 0 && last > 0 && (last + 1L) * 100 >= pages * 95L,
                 ScanError = File.Exists(mapped) ? null : "Imported comic path not found",
                 OriginalXml = e.ToString(SaveOptions.DisableFormatting),
@@ -179,7 +179,7 @@ public static class ComicRackImport
                 string field;
                 if(type.StartsWith("SmartListSeries",StringComparison.Ordinal)&&type.EndsWith("Matcher",StringComparison.Ordinal)){
                     string statistic=type[15..^7];
-                    field=statistic switch{"PercentRead"=>"StatsReadPercentage","MinYear"=>"StatsFirstYear","MaxYear"=>"StatsLastYear",_=>"Stats"+statistic};
+                    field=statistic switch{"PercentRead"=>"StatsReadPercentage","PagesRead"=>"StatsPageReadCount","Gaps"=>"StatsGapCount","MinYear"=>"StatsFirstYear","MaxYear"=>"StatsLastYear",_=>"Stats"+statistic};
                     if(!SeriesRuleStatistics.Fields.Contains(field))throw new NotSupportedException("Unsupported series matcher: "+type);
                 }else if(type.StartsWith("ComicBook")&&type.EndsWith("Matcher"))field=type[9..^7];
                 else throw new NotSupportedException("Unsupported matcher: "+type);
@@ -192,20 +192,20 @@ public static class ComicRackImport
                     rule.Value2="";
                 }
                 if(ComicRule.ContainsReferenceExpression(rule.Value)||ComicRule.ContainsReferenceExpression(rule.Value2)){
-                    if(field=="CustomValue"||(ImportedYesNo.Contains(field)||field=="StatsAllComplete")||field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published")
+                    if(field=="CustomValue"||(ImportedYesNo.Contains(field)||SeriesRuleStatistics.YesNoFields.Contains(field))||(field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published"||SeriesRuleStatistics.DateFields.Contains(field)))
                         throw new NotSupportedException("Unsupported dynamic matcher type.");
                     if(ImportedStrings.Contains(field)&&op is not ("" or "0" or "1" or "4" or "5"))
                         throw new NotSupportedException("Dynamic multi-value and regex matchers are unsupported.");
                     rule.UseFieldReferences=true;
                 }
-                if(field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published"){
+                if((field is "AddedTime" or "ReleasedTime" or "OpenedTime" or "Published"||SeriesRuleStatistics.DateFields.Contains(field))){
                     rule.LegacyDateSemantics=true;
                     rule.Operator=op switch{"" or "0"=>"Date is","1"=>"Date after","2"=>"Date before","3"=>"Legacy date since days","4"=>"Date between",_=>throw new NotSupportedException("Unsupported date operator")};
                     if(op!="3"){
                         rule.Value=LegacyDateValue(rule.Value);
                         if(op=="4")rule.Value2=LegacyDateValue(rule.Value2);
                     }
-                }else if((ImportedYesNo.Contains(field)||field=="StatsAllComplete")){
+                }else if((ImportedYesNo.Contains(field)||SeriesRuleStatistics.YesNoFields.Contains(field))){
                     rule.Operator="Equals";
                     rule.Value=field=="Manga"?op switch{"" or "0"=>"Yes","1"=>"YesAndRightToLeft","2"=>"No","3"=>"Unknown",_=>throw new NotSupportedException("Unknown manga operator")}:op switch{"" or "0"=>"Yes","1"=>"No","2"=>"Unknown",_=>throw new NotSupportedException("Unknown Yes/No operator")};
                 }else if(ImportedStrings.Contains(field)){
