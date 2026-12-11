@@ -2242,6 +2242,8 @@ internal sealed class ReaderWindow : Window
         // Opened triggers an asynchronous initial render; wait for that operation to finish.
         for(int i=0;i<200&&busy;i++)await Task.Delay(20);
         if(renderedPage!=0||image.Source==null)throw new InvalidOperationException("Initial reader page failed.");
+        string? openedTime=book.Field("OpenedTime");
+        if(!DateTimeOffset.TryParse(openedTime,out _)||!book.LocalOverrides.ContainsKey("OpenedTime"))throw new InvalidOperationException("Reader did not record a successful open.");
         doublePage.IsChecked=true;
         for(int i=0;i<200&&busy;i++)await Task.Delay(20);
         if(second.Source!=null)throw new InvalidOperationException("Front cover incorrectly paired.");
@@ -2253,7 +2255,8 @@ internal sealed class ReaderWindow : Window
         if(image.Width<=0)throw new InvalidOperationException("Reader zoom failed.");
         await Navigate(PreviousPage);
         if(renderedPage!=0||second.Source!=null||book.LastPage!=0)throw new InvalidOperationException("Previous spread navigation failed.");
-        Console.WriteLine("Reader image rendering, two-page layout, RTL, zoom and navigation passed.");
+        if(book.Field("OpenedTime")!=openedTime)throw new InvalidOperationException("Page navigation changed the session open timestamp.");
+        Console.WriteLine("Reader image rendering, open timestamp, two-page layout, RTL, zoom and navigation passed.");
     }
     private int Step=>ReaderLayout.SpreadSize(page,pages.Count,doublePage.IsChecked==true,annotations);
     private int PreviousPage=>ReaderLayout.Previous(page,pages.Count,doublePage.IsChecked==true,annotations);
@@ -2309,6 +2312,11 @@ internal sealed class ReaderWindow : Window
             DisposeImage(image);DisposeImage(second);
             image.Source=a;a=null;second.Source=b;b=null;
             ArrangePages();scroll.Offset=new Vector(0,0);
+            if(renderedPage<0)
+            {
+                // Record only after an actual image is decoded, once per reader session.
+                book.ApplyFields(new Dictionary<string,string?>{{"OpenedTime",DateTimeOffset.Now.ToString("O",System.Globalization.CultureInfo.InvariantCulture)}},local:true);
+            }
             renderedPage=current;book.LastPage=current;
             if(current+(two?1:0)>=pages.Count-1)book.Read=true;
             jump.Text=(current+1).ToString();
