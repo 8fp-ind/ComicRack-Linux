@@ -26,7 +26,7 @@ public static class LibraryRecovery
         foreach(var book in library.Books){
             if(book==null||book.Id==Guid.Empty||!ids.Add(book.Id)||string.IsNullOrWhiteSpace(book.Path)||!paths.Add(book.Path))
                 throw new InvalidDataException("Missing or duplicate book ID/path.");
-            if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null)
+            if(book.Metadata==null||book.LocalOverrides==null||book.Bookmarks==null||book.FurthestPageRead<0)
                 throw new InvalidDataException("Invalid book metadata collections.");
         }
         if(library.BrowserColumns==null||library.BrowserColumns.Count==0||library.BrowserColumns.Distinct(StringComparer.Ordinal).Count()!=library.BrowserColumns.Count||library.BrowserColumns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c)))
@@ -36,6 +36,8 @@ public static class LibraryRecovery
             throw new InvalidDataException("Invalid browser workspace collection.");
         foreach(var workspace in library.BrowserWorkspaces)workspace.Validate();
         library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
+        if(library.OrganizerExcludedFolders==null)throw new InvalidDataException("Missing Organizer folder exclusions.");
+        _=LibraryOrganizer.NormalizeExcludedFolders(library.OrganizerExcludedFolders);
         if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)
             throw new InvalidDataException("Invalid Organizer profile collection.");
