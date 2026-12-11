@@ -947,6 +947,9 @@ public sealed class MainWindow : Window
         var listFilter=new ComboBox{ItemsSource=new object[]{"All selected comics"}.Concat(eligibleLists.Cast<object>()).ToArray(),SelectedIndex=0};
         var numberCollisions=new CheckBox{Content="Add numbered suffixes to conflicting destinations (never overwrite)",IsChecked=library.OrganizerNumberCollisions};
         var relink=new CheckBox{Content="Point library records at verified new copies (retain originals)",IsChecked=false};
+        var move=new CheckBox{Content="Recoverable move: also park original files after saving verified links",IsChecked=false};
+        move.IsCheckedChanged+=(_,_)=>{if(move.IsChecked==true)relink.IsChecked=true;};
+        relink.IsCheckedChanged+=(_,_)=>{if(relink.IsChecked!=true)move.IsChecked=false;};
         profileChoice.SelectionChanged+=(_,_)=>{
             var profile=profileChoice.SelectedItem as OrganizerProfile;
             template.Text=profile?.Template??library.OrganizerTemplate??LibraryOrganizer.DefaultTemplate;
@@ -961,7 +964,7 @@ public sealed class MainWindow : Window
         var settings=new Window{Title="Library Organizer — naming pattern",Width=760,Height=570,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Spacing=12,Margin=new Thickness(16)};
         form.Children.Add(new TextBlock{Text="Use / between folders and metadata placeholders such as {Publisher}, {Series}, {Volume}, {Number}, {Year}, {Title}, {FileName}, or {Custom(Status)}. Use {Number:000} for zero-padded integer issues; non-integer issue identifiers are preserved. Optional affixes use {Title| - |}; {Title| - ||Untitled} also sets an empty-field fallback. Use {FirstLetter(Series)} to group by initial without articles, or {MonthName} for an English month; {StartYear}, {EndYear}, {FirstIssueNumber} and {LastIssueNumber} use the library series bounds. Imported patterns may contain literal conditions. The original extension is appended automatically.",TextWrapping=TextWrapping.Wrap});
-        form.Children.Add(profileChoice);form.Children.Add(template);form.Children.Add(formatNote);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(next);settings.Content=new ScrollViewer{Content=form};
+        form.Children.Add(profileChoice);form.Children.Add(template);form.Children.Add(formatNote);form.Children.Add(new TextBlock{Text="Optional: restrict selected comics to a saved reading list"});form.Children.Add(listFilter);form.Children.Add(applyImportedFilter);form.Children.Add(numberCollisions);form.Children.Add(relink);form.Children.Add(move);form.Children.Add(next);settings.Content=new ScrollViewer{Content=form};
         next.Click+=(_,_)=>settings.Close(true);
         if(!await settings.ShowDialog<bool>(this))return;
         if(relink.IsChecked==true&&LibraryOrganizer.HasParkedOriginals(library))
@@ -982,12 +985,25 @@ public sealed class MainWindow : Window
                 return LibraryOrganizer.Plan(books,root,selectedTemplate,addSuffix,allowed,importedFormatting,library.Books);
             },active.Token);
         }finally{active.Dispose();active=null;}
-        var preview=new Window{Title="Preview organized copies",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        bool recoverableMove=move.IsChecked==true;
+        var preview=new Window{Title="Preview Organizer operation",Width=850,Height=550,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
-        var header=new TextBlock{Text=relink.IsChecked==true?"Copies will be verified before relinking library records. Originals are retained; existing destinations are not overwritten.":"Copy and verify SHA-256: originals and library links stay unchanged.",TextWrapping=TextWrapping.Wrap};
+        var header=new TextBlock{Text=recoverableMove?"Recoverable move: copy and verify, persist new library links, then park originals in hidden recovery files. Finalize separately to reclaim space.":relink.IsChecked==true?"Copies will be verified before relinking library records. Originals are retained; existing destinations are not overwritten.":"Copy and verify SHA-256: originals and library links stay unchanged.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
-        var go=new Button{Content=$"Copy {plan.Count(p=>p.Error==null):N0} valid entries",IsEnabled=plan.Any(p=>p.Error==null)};go.Click+=(_,_)=>preview.Close(true);
-        DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+        var go=new Button{Content=$"{(recoverableMove?"Move (recoverable)":"Copy")} {plan.Count(p=>p.Error==null):N0} valid entries",IsEnabled=plan.Any(p=>p.Error==null)};go.Click+=(_,_)=>preview.Close(true);
+        var exportPlan=new Button{Content="Export preview CSV"};
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8};buttons.Children.Add(go);buttons.Children.Add(exportPlan);
+        exportPlan.Click+=async(_,_)=>{
+            exportPlan.IsEnabled=false;go.IsEnabled=false;
+            try{
+                var target=await preview.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title="Export Organizer preview",SuggestedFileName="organizer-plan.csv",DefaultExtension="csv",FileTypeChoices=new[]{new FilePickerFileType("CSV"){Patterns=new[]{"*.csv"}}}});
+                if(target==null)return;
+                string output=target.TryGetLocalPath()??throw new IOException("Choose a local file.");
+                await Task.Run(()=>LibraryOrganizer.ExportPlanCsv(output,plan));header.Text="Preview exported. No comic files changed.";
+            }catch(Exception ex){header.Text=ex.Message;}
+            finally{exportPlan.IsEnabled=true;go.IsEnabled=plan.Any(p=>p.Error==null);}
+        };
+        DockPanel.SetDock(buttons,Dock.Bottom);dock.Children.Add(buttons);
         dock.Children.Add(new ListBox{ItemsSource=plan.Select(x=>Path.GetFileName(x.Source)+" → "+x.Destination+(x.Error==null?"":" ["+x.Error+"]")).ToArray()});
         preview.Content=dock;
         if(!await preview.ShowDialog<bool>(this))return;
@@ -1037,7 +1053,13 @@ public sealed class MainWindow : Window
             }
             finally{active.Dispose();active=null;RebuildFacets();Refresh();}
         }
-        status.Text=$"{copied} copied; {linked} relinked; {failed} skipped or failed. Originals retained. "+string.Join(" | ",errors.Take(3));
+        int parked=0;
+        if(recoverableMove&&linked>0){
+            RequireWritable();active=new CancellationTokenSource();
+            try{parked=await Task.Run(()=>LibraryOrganizer.ParkOriginals(library,active.Token),active.Token);}
+            finally{active.Dispose();active=null;Refresh();}
+        }
+        status.Text=$"{copied} copied; {linked} relinked; {parked} originals parked; {failed} skipped or failed. No backups removed. "+string.Join(" | ",errors.Take(3));
     }
 
     private async Task ParkOrganizerOriginals()

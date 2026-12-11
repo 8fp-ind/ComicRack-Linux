@@ -192,6 +192,27 @@ public static class LibraryOrganizer
         }).ToArray();
     }
 
+    public static void ExportPlanCsv(string path,IEnumerable<OrganizePlan> plan,CancellationToken token=default)
+    {
+        static string Cell(string? value){
+            string text=value??"";
+            if(text.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@'||text.StartsWith('\t')||text.StartsWith('\r'))text="'"+text;
+            return "\""+text.Replace("\"","\"\"")+"\"";
+        }
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(stream,new UTF8Encoding(true))){
+                writer.WriteLine("Source,Destination,Status,Source bytes");
+                foreach(var entry in plan){
+                    token.ThrowIfCancellationRequested();
+                    writer.WriteLine(string.Join(",",new[]{entry.Source,entry.Destination,entry.Error??"Ready",entry.SourceLength?.ToString(CultureInfo.InvariantCulture)}.Select(Cell)));
+                }
+            }
+            token.ThrowIfCancellationRequested();File.Move(temp,path,false);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+
     // Relink only a successfully copied archive. Original files are intentionally retained.
     public static OrganizerRelink Relink(LocalLibrary library,OrganizeResult result)
     {

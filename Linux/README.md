@@ -257,3 +257,8 @@ Original IllegalCharacters, Months, EmptyFolder and ReplaceMultipleSpaces settin
 ### Library-wide series boundaries
 
 Organizer naming supports original startyear/EndYear, startmonth/EndMonth (numeric or month name), and firstissuenumber/lastissuenumber with fixed padding. Planning indexes the full library by publisher, series and volume even when a selection is filtered. Earliest known year/month with natural issue-number tie break and highest natural issue number determine the endpoints; this intentionally gives deterministic behavior rather than replicating the original plugin's nonnumeric edge cases. The latest changes require CI verification. Legacy counters, interactive multiple-value selections, date formatting and some derived metadata remain unsupported.
+
+
+### Recoverable move workflow and simulation export
+
+Organizer now offers a single recoverable move operation: copy and verify, relink and persist the journal, then park originals. Finalization remains a distinct explicit action to reclaim disk space. The preview includes a CSV export of source, destination, status and size; it writes no comic files, neutralizes spreadsheet formulas and refuses overwrite. Canceling a batch can leave completed copies or links, which remain recoverable. Newly added code requires CI verification. Exact compatibility with every original plugin option remains incomplete, notably interactive multivalue selection, counters and some legacy derived fields.

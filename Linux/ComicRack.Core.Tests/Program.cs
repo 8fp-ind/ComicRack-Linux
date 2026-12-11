@@ -334,6 +334,13 @@ try
     var boundRoot=Path.Combine(directory,"bounds-organizer");
     var boundsPlan=LibraryOrganizer.Plan(new[]{boundFirst},boundRoot,organizerBoundsProfile.Template!,wholeLibrary:new[]{boundFirst,boundLast,boundDifferent}).Single();
     Check(organizerBoundsProfile.Error==null&&boundsPlan.Destination==Path.Combine(boundRoot,"Bounds","2018-2022","001-012 #001.cbr"),"Original Organizer series bounds use whole library, grouped by publisher series and volume");
+    string organizerReportPath=Path.Combine(directory,"organizer-preview.csv");
+    LibraryOrganizer.ExportPlanCsv(organizerReportPath,new[]{boundsPlan,new OrganizePlan("=formula","", "Excluded")});
+    string organizerReport=File.ReadAllText(organizerReportPath);
+    Check(organizerReport.Contains("Source,Destination,Status,Source bytes")&&organizerReport.Contains("\"'=formula\"")&&organizerReport.Contains("Excluded"),"Organizer preview export includes skipped entries and protects spreadsheet formulas");
+    bool organizerReportCollision=false;
+    try{LibraryOrganizer.ExportPlanCsv(organizerReportPath,new[]{boundsPlan});}catch(IOException){organizerReportCollision=true;}
+    Check(organizerReportCollision&&File.ReadAllText(organizerReportPath)==organizerReport,"Organizer report never overwrites existing files");
     var unsafeName = new LibraryBook {Path=first,Series="../escape",Publisher="../outside",Number="1"};
     var sanitized=LibraryOrganizer.Plan(new[] {unsafeName},organizedRoot).Single();
     Check(Path.GetFullPath(sanitized.Destination).StartsWith(organizedRoot+"/"),"Organizer sanitizes metadata path separators");
