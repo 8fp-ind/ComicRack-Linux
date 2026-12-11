@@ -1,0 +1,72 @@
+name: League metadata prototype
+on:
+  push:
+    branches: [prototype/league-of-comic-geeks]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            8.0.x
+      - name: Install native smoke test tools
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libice6 libsm6 libx11-6 libfontconfig1 libgl1 poppler-utils p7zip-full
+      - name: Run core tests including offline League fixtures
+        run: dotnet run --project Linux/ComicRack.Core.Tests/ComicRack.Core.Tests.csproj -c Release
+      - name: Publish isolated desktop and legacy worker
+        run: |
+          dotnet publish Linux/ComicRack.Desktop/ComicRack.Desktop.csproj -c Release -r linux-x64 --self-contained true -o /tmp/locg-publish
+          dotnet publish Linux/ComicRack.LegacyWorker/ComicRack.LegacyWorker.csproj -c Release -r linux-x64 --self-contained true -o /tmp/locg-publish/legacy-worker
+      - name: Smoke test desktop
+        run: timeout 60s xvfb-run -a /tmp/locg-publish/ComicRack.Linux --smoke-ui
+      - name: Build separate Debian package
+        run: |
+          set -eu
+          mkdir -p /tmp/locg-deb/{DEBIAN,opt/comicrack-linux-locg-prototype,usr/bin,usr/share/applications,usr/share/doc/comicrack-linux-locg-prototype}
+          mkdir -p /tmp/locg-publish/NOTICE
+          cp LICENSE.txt /tmp/locg-publish/NOTICE/Upstream-Source-LICENSE.txt
+          cp ComicRack/Output/License.txt /tmp/locg-publish/NOTICE/Upstream-Application-License.txt
+          cp Linux/RELEASE-CHECKLIST.md Linux/LEAGUE-PROTOTYPE.md /tmp/locg-publish/NOTICE/
+          printf 'Source commit: %s\nSource: https://github.com/%s/tree/%s\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > /tmp/locg-publish/NOTICE/BUILD-INFO.txt
+          cp -a /tmp/locg-publish/. /tmp/locg-deb/opt/comicrack-linux-locg-prototype/
+          cp -a /tmp/locg-publish/NOTICE/. /tmp/locg-deb/usr/share/doc/comicrack-linux-locg-prototype/
+          ln -s /opt/comicrack-linux-locg-prototype/ComicRack.Linux /tmp/locg-deb/usr/bin/comicrack-linux-locg-prototype
+          cat > /tmp/locg-deb/DEBIAN/control <<'EOF'
+          Package: comicrack-linux-locg-prototype
+          Version: 0.1.0+gitBUILD_NUMBER
+          Section: graphics
+          Priority: optional
+          Architecture: amd64
+          Maintainer: ComicRack Linux development
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libgl1, libicu74 | libicu70 | libicu72 | libicu76 | libicu77, libssl3t64 | libssl3, poppler-utils
+          Description: Experimental ComicRack Linux League metadata prototype
+           Development-only isolated package; live provider unverified.
+          EOF
+          sed -i "s/BUILD_NUMBER/$GITHUB_RUN_NUMBER/g" /tmp/locg-deb/DEBIAN/control
+          cat > /tmp/locg-deb/usr/share/applications/comicrack-linux-locg-prototype.desktop <<'EOF'
+          [Desktop Entry]
+          Name=ComicRack League Prototype
+          Exec=comicrack-linux-locg-prototype
+          Type=Application
+          Categories=Graphics;Viewer;
+          Terminal=false
+          EOF
+          mkdir -p /tmp/locg-artifacts
+          dpkg-deb --root-owner-group --build /tmp/locg-deb /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.1.0_amd64.deb
+          (cd /tmp/locg-artifacts && sha256sum *.deb > SHA256SUMS)
+      - name: Install and smoke test experimental package
+        run: |
+          sudo apt-get install -y /tmp/locg-artifacts/comicrack-linux-locg-prototype_0.1.0_amd64.deb
+          timeout 60s xvfb-run -a comicrack-linux-locg-prototype --smoke-ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comicrack-linux-locg-prototype-x64
+          path: /tmp/locg-artifacts/*
+          retention-days: 30
