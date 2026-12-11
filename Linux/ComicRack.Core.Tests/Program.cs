@@ -1344,6 +1344,36 @@ try
     admissionLibrary.Merge(new[]{suppliedDate});
     Check(suppliedDate.Field("AddedTime")=="2001-01-01","Explicit added date preserved");
     
+    // Original XML uses Added/Released aliases; matcher types come from the Windows engine.
+    string legacyDatesPath=Path.Combine(directory,"legacy-dates.xml");
+    File.WriteAllText(legacyDatesPath,"""
+        <ComicDatabase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <Books><Book><Series>Legacy dates</Series><Year>2024</Year><Added>2024-03-01T10:00:00</Added><Released>2024-02-29T00:00:00</Released><BookOwner>Fixture owner</BookOwner></Book></Books>
+          <ComicLists>
+            <Item xsi:type="ComicSmartListItem"><Name>Added</Name><Matchers><ComicBookMatcher xsi:type="ComicBookAddedMatcher" MatchOperator="3"><MatchValue>7</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Released</Name><Matchers><ComicBookMatcher xsi:type="ComicBookReleasedMatcher" MatchOperator="4"><MatchValue>2024-02-01</MatchValue><MatchValue2>2024-02-29</MatchValue2></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Published</Name><Matchers><ComicBookMatcher xsi:type="ComicBookPublishedMatcher"><MatchValue>2024-01-01</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unrated</Name><Matchers><ComicBookMatcher xsi:type="ComicBookRatingMatcher"><MatchValue>0</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Owner</Name><Matchers><ComicBookMatcher xsi:type="ComicBookBookOwnerMatcher"><MatchValue>Fixture owner</MatchValue></ComicBookMatcher></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Unknown completion</Name><Matchers><ComicBookMatcher xsi:type="ComicBookSeriesCompleteMatcher" MatchOperator="2"/></Matchers></Item>
+            <Item xsi:type="ComicSmartListItem"><Name>Ambiguous date</Name><Matchers><ComicBookMatcher xsi:type="ComicBookAddedMatcher"><MatchValue>02/03/2024</MatchValue></ComicBookMatcher></Matchers></Item>
+          </ComicLists>
+        </ComicDatabase>
+        """);
+    var legacyDates=ComicRackImport.ImportDatabase(legacyDatesPath,"","");
+    var legacyDateBook=legacyDates.Books.Single();
+    Check(legacyDateBook.Field("AddedTime")=="2024-03-01T10:00:00"&&legacyDateBook.Field("ReleasedTime")=="2024-02-29T00:00:00","Original date element aliases survive import");
+    Check(legacyDates.Lists.Take(6).All(l=>l.UnsupportedReason==null),"Import six original date and collection matcher types");
+    var legacyRolling=legacyDates.Lists[0].Rules.Single();
+    Check(legacyRolling.Matches(legacyDateBook,new DateOnly(2024,3,8))&&!legacyRolling.Matches(legacyDateBook,new DateOnly(2024,3,9)),"Legacy rolling filter includes cutoff date");
+    Check(legacyRolling.Matches(legacyDateBook,new DateOnly(2024,2,29)),"Legacy rolling filter preserves future-date behavior");
+    Check(legacyDates.Lists.Skip(1).Take(5).All(l=>l.Resolve(legacyDates.Books).Single().Id==legacyDateBook.Id),"Legacy date range, partial publication, zero rating, owner and unknown completion");
+    Check(legacyDates.Lists.Last().UnsupportedReason!=null,"Ambiguous localized date is flagged rather than guessed");
+    var legacyDateSnapshot=new LocalLibrary{Books=legacyDates.Books,Lists=legacyDates.Lists};
+    string legacyDateJson=Path.Combine(directory,"legacy-dates.json");legacyDateSnapshot.Save(legacyDateJson);
+    var legacyDateReload=LibraryRecovery.ReadValidated(legacyDateJson);
+    Check(legacyDateReload.Lists[0].Rules.Single().LegacyDateSemantics&&legacyDateReload.Lists[3].Rules.Single().MissingNumericAsZero,"Legacy matcher semantics persist in native library");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
