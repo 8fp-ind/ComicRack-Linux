@@ -138,6 +138,7 @@ public sealed class ComicRule
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>b.ReadingPercentage.ToString(CultureInfo.InvariantCulture),
             "OpenedCount"=>(b.OpenedCount??(b.HasRecordedOpen?1:0)).ToString(CultureInfo.InvariantCulture),
+            "Checked"=>b.Field("Checked")=="Yes"?"Yes":"No",
             "BlackAndWhite" or "Manga" or "SeriesComplete"=>b.Field(Field)??"Unknown",
             _ when SeriesRuleStatistics.Fields.Contains(Field)=>(statistics??throw new InvalidOperationException("Series rule requires library context.")).Value.Get(b,Field),
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
