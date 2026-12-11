@@ -1325,7 +1325,7 @@ public sealed class MainWindow : Window
         if(selected.Length==0)throw new InvalidOperationException("Select comics with library-only metadata changes.");
         var dialog=new Window{Title="Synchronize library metadata to files",Width=800,Height=500,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
-        var header=new TextBlock{Text="ZIP and ordinary uncompressed TAR archives are writable. A backup is kept for every changed file. Successful writes clear the corresponding library overrides; unsupported files retain them.",TextWrapping=TextWrapping.Wrap};
+        var header=new TextBlock{Text="ZIP, 7z and ordinary uncompressed TAR archives are writable. A backup is kept for every changed file. Successful writes clear the corresponding library overrides; unsupported files retain them.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
         var commit=new Button{Content="Write overrides with backups"};commit.Click+=(_,_)=>dialog.Close(true);
         DockPanel.SetDock(commit,Dock.Bottom);dock.Children.Add(commit);
@@ -1750,7 +1750,7 @@ public sealed class MainWindow : Window
         if (books.Length == 0) throw new InvalidOperationException("Select one or more comics first.");
         var dialog = new Window { Title = $"Edit metadata — {books.Length} selected", Width = 780, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var form = new StackPanel { Margin = new Thickness(16), Spacing = 8 };
-        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP or ordinary uncompressed TAR archives.", TextWrapping = TextWrapping.Wrap });
+        form.Children.Add(new TextBlock { Text = "Edit any field or check it explicitly to apply. Unchecked fields remain untouched. Local-only edits work with all formats. Collection fields are library-only; embedded edits require ZIP, 7z or ordinary uncompressed TAR archives.", TextWrapping = TextWrapping.Wrap });
         var local = new CheckBox { Content = "Save in library only (do not change comic files)",IsChecked=true };
         form.Children.Add(local);
         var fields = new Dictionary<string,(CheckBox Enabled, TextBox Value)>();
@@ -2094,12 +2094,12 @@ public sealed class MainWindow : Window
     {
         RequireWritable();
         var selected=Selected();
-        if(selected.Length!=1)throw new InvalidOperationException("Select one ZIP or TAR-based comic.");
+        if(selected.Length!=1)throw new InvalidOperationException("Select one ZIP, 7z or TAR-based comic.");
         var book=selected[0];
         active=new CancellationTokenSource();
         try{
             var snapshot=await Task.Run(()=>{
-                if(ArchiveDetector.DetectFile(book.Path) is not (ArchiveFormat.Zip or ArchiveFormat.Tar))throw new NotSupportedException("Page metadata editing requires ZIP or ordinary uncompressed TAR.");
+                if(ArchiveDetector.DetectFile(book.Path) is not (ArchiveFormat.Zip or ArchiveFormat.Tar or ArchiveFormat.SevenZip))throw new NotSupportedException("Page metadata editing requires ZIP, 7z or ordinary uncompressed TAR.");
                 var file=new FileInfo(book.Path);long length=file.Length,ticks=file.LastWriteTimeUtc.Ticks;
                 var pages=ComicArchive.ListPages(book.Path,active.Token);
                 var metadata=ComicArchive.ReadMetadata(book.Path,active.Token)?.GetPages()??[];
