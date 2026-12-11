@@ -106,6 +106,10 @@ internal static class Program
             var snapshot=new ScriptBook(Guid.NewGuid(),portableArchive,new Dictionary<string,string?>{{"Series","Portable"}});
             var portableBook=new cYo.Projects.ComicRack.Engine.ComicBook(snapshot);
             var portableHost=new cYo.Projects.ComicRack.Plugins.LegacyApplication(new[]{portableBook},"Library",new(){snapshot});
+            var historySnapshot=new ScriptBook(Guid.NewGuid(),portableArchive,new Dictionary<string,string?>{{"PageCount","20"}},LastPage:1,FurthestPageRead:9,OpenedCount:4,BookmarkCount:2,RecordedOpen:true);
+            var historyAdapter=new ScriptComicBook(historySnapshot);
+            if(historyAdapter.CurrentPage!=1||historyAdapter.LastPageRead!=9||historyAdapter.OpenedCount!=4||historyAdapter.BookmarkCount!=2||historyAdapter.ReadPercentage!=50||!historyAdapter.HasBeenOpened)throw new InvalidOperationException("C# reading history adapter failed.");
+
             if(portableBook.FileIsMissing||portableBook.FileFormat!="CBZ"||!portableHost.GetComicPageBytes(portableBook,0).SequenceEqual(new byte[]{1,2,3,4}))
                 throw new InvalidOperationException("Portable page API failed.");
             string portableDatabase=Path.Combine(directory,"portable-db.xml");
@@ -393,6 +397,22 @@ internal static class Program
             if(book.Publisher!="Test Publisher"||book.Year!="2020")throw new InvalidOperationException("Script apply failed.");
             DataManager.UndoLocal(book,plans.Single());
             if(book.Publisher!="Original"||book.Year!="2000")throw new InvalidOperationException("Script undo failed.");
+            var historyBook=new LibraryBook{Series="History",Path=Path.Combine(directory,"history.cbz"),LastPage=1,FurthestPageRead=9,OpenedCount=4,Bookmarks=new(){2,5}};
+            historyBook.ApplyFields(new Dictionary<string,string?>{{"PageCount","20"},{"Rating","4.5"},{"BookPrice","12.5"}},false);
+            string historyScript=Path.Combine(directory,"history.py");
+            File.WriteAllText(historyScript,"""
+                #@Hook Books
+                def inspect(books):
+                    b=books[0]
+                    assert b.CurrentPage == 1 and b.LastPageRead == 9 and b.OpenedCount == 4
+                    assert b.BookmarkCount == 2 and b.ReadPercentage == 50 and b.HasBeenOpened
+                    assert b.IsLinked and b.FileIsMissing and b.FileFormat == 'CBZ'
+                    assert b.Rating == 4.5 and b.BookPrice == 12.5
+                    b.BookCollectionStatus = 'Owned'
+                """);
+            var historyRequest=ScriptPlans.Snapshot(PluginCatalog.Discover(historyScript).Single(),new[]{historyBook});
+            var historyPlans=ScriptPlans.Preview(historyRequest,await ScriptWorker.RunAsync(historyRequest),new[]{historyBook});
+            if(historyPlans.Single().Changes.Single().Field!="BookCollectionStatus")throw new InvalidOperationException("Python reading and collection fields failed.");
             string scopes=Path.Combine(directory,"scopes.py");
             File.WriteAllText(scopes,"#@Name Scoped command\n#@Hook Books, Library, Editor\ndef run(books):\n    assert ComicRack.Localize('x','y','Label') == 'Label'\n    for book in ComicRack.App.GetLibraryBooks():\n        assert ComicRack.App.GetBook(book.FilePath) is book\n        book.Title = book.ShadowSeries + ' #' + book.ShadowNumber\n        if book.HasBeenRead:\n            book.Publisher = 'Read publisher'\n");
             var scoped=PluginCatalog.Discover(scopes);
