@@ -140,7 +140,7 @@ public static class ComicRackImport
     private static List<Guid> ReadIds(XElement? parent)=>parent?.Elements().Select(x=>Guid.TryParse(x.Value,out var id)?id:Guid.Empty).Where(id=>id!=Guid.Empty).Distinct().ToList()??[];
 
     private static readonly HashSet<string> ImportedStrings=new(StringComparer.Ordinal){
-        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookLocation","BookStore","ISBN"};
+        "Series","Title","Publisher","Format","Writer","Genre","SeriesGroup","StoryArc","Imprint","Characters","Teams","Tags","AlternateSeries","AgeRating","Penciller","Inker","Colorist","CoverArtist","Editor","Translator","Letterer","Locations","MainCharacterOrTeam","Notes","Summary","Review","ScanInformation","Web","File","Directory","Path","CustomValue","BookAge","BookNotes","BookOwner","BookCondition","BookCollectionStatus","BookLocation","BookStore","ISBN"};
     private static readonly HashSet<string> ImportedNumbers=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","BookmarkCount","FileSizeMB","ReadPercentage","Rating","BookPrice"};
     private static readonly HashSet<string> ImportedYesNo=new(StringComparer.Ordinal){"BlackAndWhite","Manga","IsLinked","IsMissing","HasCustomValues","SeriesComplete"};
     private static string LegacyDateValue(string value)
