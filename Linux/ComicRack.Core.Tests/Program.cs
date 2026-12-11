@@ -1527,6 +1527,34 @@ try
         new ComicRule{Field="LastPageRead",Operator="Numeric equals",Value="10"}
     }){rule.Validate();Check(rule.Matches(gapA),"Reading and file state condition: "+rule.Field);}
     
+    // TAR metadata updates retain the original archive format, page payloads and backup.
+    string tarEditPath=Path.Combine(directory,"tar-edit.cbt");
+    File.Copy(tarPath,tarEditPath);
+    byte[] originalTarBytes=File.ReadAllBytes(tarEditPath);
+    string? tarEditBackup=MetadataSync.Write(tarEditPath,new Dictionary<string,string?>{{"Series","TAR fixture"},{"Number","7"}});
+    Check(tarEditBackup!=null&&File.ReadAllBytes(tarEditBackup).SequenceEqual(originalTarBytes),"TAR metadata edit retains exact original backup");
+    Check(ArchiveDetector.DetectFile(tarEditPath)==ArchiveFormat.Tar&&ComicArchive.ReadMetadata(tarEditPath)?.Get("Series")=="TAR fixture","TAR metadata remains in original archive format");
+    Check(Encoding.UTF8.GetString(ComicArchive.ReadPage(tarEditPath,ComicArchive.ListPages(tarEditPath).Single()))=="sample page","TAR edit retains page payload");
+    _=MetadataSync.WritePages(tarEditPath,new[]{new PageMetadata(0,"FrontCover","TAR cover",false)});
+    Check(ComicArchive.ReadMetadata(tarEditPath)!.GetPages().Single().Bookmark=="TAR cover","TAR page metadata is writable");
+    byte[] editedTarBytes=File.ReadAllBytes(tarEditPath);
+    bool tarCancelled=false;
+    using(var cancelTar=new CancellationTokenSource()){
+        cancelTar.Cancel();
+        try{MetadataSync.Write(tarEditPath,new Dictionary<string,string?>{{"Title","Cancelled"}},cancelTar.Token);}catch(OperationCanceledException){tarCancelled=true;}
+    }
+    Check(tarCancelled&&File.ReadAllBytes(tarEditPath).SequenceEqual(editedTarBytes),"Cancelled TAR edit leaves original intact");
+    string unsafeTarPath=Path.Combine(directory,"unsafe-tar.cbt");
+    using(var unsafeTarStream=File.Create(unsafeTarPath))
+    using(var unsafeTarWriter=new System.Formats.Tar.TarWriter(unsafeTarStream)){
+        unsafeTarWriter.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.SymbolicLink,"link"){LinkName="elsewhere"});
+    }
+    byte[] unsafeTarBytes=File.ReadAllBytes(unsafeTarPath);
+    bool blockedTarLink=false;
+    try{MetadataSync.Write(unsafeTarPath,new Dictionary<string,string?>{{"Title","Blocked"}});}catch(NotSupportedException){blockedTarLink=true;}
+    Check(blockedTarLink&&File.ReadAllBytes(unsafeTarPath).SequenceEqual(unsafeTarBytes),"TAR special entries fail closed without file modification");
+    Check(!Directory.EnumerateFiles(directory,"*.tmp").Any(),"TAR edits leave no temporary archives");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
