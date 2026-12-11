@@ -2139,7 +2139,7 @@ public sealed class MainWindow : Window
     }
     private async Task ReadBook(LibraryBook book,bool persist)
     {
-        if(!persist)book=new LibraryBook{Id=book.Id,Path=book.Path,Series=book.Series,Number=book.Number,Title=book.Title,Volume=book.Volume,Year=book.Year,LastPage=book.LastPage,Read=book.Read,RightToLeft=book.RightToLeft,Bookmarks=book.Bookmarks.ToList(),Metadata=new(book.Metadata)};
+        if(!persist)book=new LibraryBook{Id=book.Id,Path=book.Path,Series=book.Series,Number=book.Number,Title=book.Title,Volume=book.Volume,Year=book.Year,LastPage=book.LastPage,FurthestPageRead=book.FurthestPageRead,Read=book.Read,RightToLeft=book.RightToLeft,Bookmarks=book.Bookmarks.ToList(),Metadata=new(book.Metadata)};
         var snapshot=await Task.Run(()=>{
             var pages=ComicArchive.ListPages(book.Path);
             IReadOnlyList<PageMetadata> annotations=[];
@@ -2319,7 +2319,7 @@ internal sealed class ReaderWindow : Window
                 // Record only after an actual image is decoded, once per reader session.
                 book.ApplyFields(new Dictionary<string,string?>{{"OpenedTime",DateTimeOffset.Now.ToString("O",System.Globalization.CultureInfo.InvariantCulture)}},local:true);
             }
-            renderedPage=current;book.LastPage=current;
+            renderedPage=current;book.FurthestPageRead=Math.Max(book.FurthestPageRead??book.LastPage,current+(two?1:0));book.LastPage=current;
             if(current+(two?1:0)>=pages.Count-1)book.Read=true;
             jump.Text=(current+1).ToString();
             caption.Text=two?$"{current+1}–{current+2} / {pages.Count}":$"{current+1} / {pages.Count}";
