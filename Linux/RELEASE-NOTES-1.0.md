@@ -1,6 +1,6 @@
-# ComicRack Linux 1.0 — release candidate notes
+# ComicRack Linux 1.0 — final qualification notes
 
-**Status: RC1, not a stable public release.** Essential features are frozen. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for release blockers and [FEATURE-COVERAGE.md](FEATURE-COVERAGE.md) for detailed implementation history.
+**Status: final-numbered 1.0.0 qualification build.** The owner reported successful RC1 testing on December 11, 2026. Public stable release approval is pending. Essential features are frozen. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for release blockers and [FEATURE-COVERAGE.md](FEATURE-COVERAGE.md) for detailed implementation history.
 
 ## What's included
 
@@ -14,17 +14,17 @@
 
 ## Install and upgrade
 
-Target: x86-64 Linux Mint 21.3 or 22.3. Automated userspace tests are not a substitute for actual desktop validation. Download the successful RC1 package artifact from GitHub Actions, extract its ZIP and verify the checksum:
+Target: x86-64 Linux Mint 21.3 or 22.3. Automated userspace tests are not a substitute for actual desktop validation. Download the successful 1.0 qualification package artifact from GitHub Actions, extract its ZIP and verify the checksum:
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo apt install ./comicrack-linux-preview_1.0.0~rc1_amd64.deb
+sudo apt install ./comicrack-linux-preview_1.0.0_amd64.deb
 comicrack-linux --version
 ```
 
-The expected application version is `1.0.0-rc.1`. The DEB retains the `comicrack-linux-preview` package identity for an in-place upgrade from 0.1.0; no parallel installation or library migration is intended. The normal data directory is `${XDG_DATA_HOME:-$HOME/.local/share}/comicrack-linux`. Back it up with the application closed before upgrading. The DEB installs required system dependencies; AppImage users need system PDF and 7z tools for those functions.
+The expected application version is `1.0.0`. The DEB retains the `comicrack-linux-preview` package identity for an in-place upgrade from 0.1.0 or RC1; no parallel installation or library migration is intended. The normal data directory is `${XDG_DATA_HOME:-$HOME/.local/share}/comicrack-linux`. Back it up with the application closed before upgrading. The DEB installs required system dependencies; AppImage users need system PDF and 7z tools for those functions.
 
-To remove the candidate without intentionally removing your library:
+To remove the qualification build without intentionally removing your library:
 
 ```sh
 sudo apt remove comicrack-linux-preview
@@ -35,7 +35,7 @@ sudo apt remove comicrack-linux-preview
 - Full Windows Forms/GDI plugin and legacy binary ABI compatibility is not included; execute only trusted scripts. Plugin workers are not a security sandbox.
 - Some original smart-list matchers, workspace settings and Organizer/Data Manager semantics are unsupported. Arbitrary executable Python Calc is not automatically evaluated by Data Manager.
 - RAR/PDF embedded metadata editing is not supported. Use library-only edits or explicit CBZ conversion. Special/encrypted archives may be unsupported.
-- Comic Vine requires a valid personal API key and is subject to provider availability and rate limits. Live service acceptance is still pending.
+- Comic Vine requires a valid personal API key and is subject to provider availability and rate limits. The owner reported overall acceptance; individual live-service results were not supplied.
 - League of Comic Geeks, variant-cover retrieval and scan whitening are deferred until after 1.0.
 
 ## Release verification
