@@ -13,12 +13,27 @@ namespace ComicRack.Linux.Desktop;
 
 public sealed class MainWindow : Window
 {
-    private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
+    private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple,HorizontalContentAlignment=HorizontalAlignment.Stretch };
     private readonly ContentControl columnHeader=new();
+    private readonly ComboBox classicMode=new(){ItemsSource=new[]{"Thumbnails","Details","Series stacks"},SelectedIndex=0,MinWidth=120};
+    private readonly WrapPanel classicTiles=new(){Orientation=Orientation.Horizontal};
+    private readonly DockPanel classicCoverPane=new();
+    private readonly TextBlock classicPageLabel=new(){VerticalAlignment=VerticalAlignment.Center};
+    private readonly Button classicPrevious=new(){Content="‹ Previous"};
+    private readonly Button classicNext=new(){Content="Next ›"};
+    private readonly SemaphoreSlim classicWorkers=new(3);
+    private readonly List<(BrowserGroup Group,CheckBox Check,Image Image)> classicVisible=new();
+    private readonly TextBlock classicSelection=new(){VerticalAlignment=VerticalAlignment.Center};
+    private CancellationTokenSource? classicRequest;
+    private Task classicPending=Task.CompletedTask;
+    private IReadOnlyList<BrowserGroup> classicGroups=[];
+    private int classicPage;
+    private bool classicSync,classicClosed;
+    private const int ClassicPageSize=48;
     private readonly ComboBox workspaceChoice=new(){MinWidth=150,PlaceholderText="Saved workspace"};
     private bool switchingWorkspace;
     private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
-    private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=260};
+    private readonly ListBox savedLists = new(){MinHeight=110};
     private readonly HashSet<Guid> collapsedFolders=new();
     private readonly Dictionary<Guid,int> listDepths=new();
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
@@ -45,7 +60,7 @@ public sealed class MainWindow : Window
 
     public MainWindow(bool smoke = false,IEnumerable<string>? launchPaths=null)
     {
-        Title = "ComicRack Linux — League of Comic Geeks prototype";
+        Title = "ComicRack Linux — League of Comic Geeks · Classic interface";
         Width = 1200; Height = 800; MinWidth = 760; MinHeight = 450;
         var config = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (string.IsNullOrWhiteSpace(config)) config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
@@ -77,46 +92,59 @@ public sealed class MainWindow : Window
         Group("_Tools",Item("Fetch League of Comic Geeks metadata…",ScrapeLeague),Item("Fetch Comic Vine metadata…",Scrape),Item("Test Comic Vine connection…",TestComicVineConnection),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
             Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Finalize verified moves / reclaim disk space…",FinalizeOrganizerMoves),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
-        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
-        toolbar.Children.Add(ActionButton("Add folders",Scan));
-        toolbar.Children.Add(ActionButton("Rescan",()=>Rescan(false)));
-        toolbar.Children.Add(ActionButton("Read",Read));
-        toolbar.Children.Add(ActionButton("Metadata",Edit));
-        toolbar.Children.Add(ActionButton("League of Comic Geeks",ScrapeLeague));
-        toolbar.Children.Add(ActionButton("Comic Vine",Scrape));
-        toolbar.Children.Add(ActionButton("Covers / stacks",BrowseCovers));
-        toolbar.Children.Add(ActionButton("Data Manager",ManageData));
-        toolbar.Children.Add(ActionButton("Organizer",Organize));
-        toolbar.Children.Add(ActionButton("Cancel",()=>{active?.Cancel();return Task.CompletedTask;}));
+        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal,Margin=new Thickness(3,1) };
+        Button Tool(string label,string help,Func<Task> action){
+            var b=ActionButton(label,action);b.Padding=new Thickness(8,3);b.FontSize=12;ToolTip.SetTip(b,help);return b;
+        }
+        toolbar.Children.Add(Tool("＋ Add","Add library folders",Scan));
+        toolbar.Children.Add(Tool("↻ Refresh","Rescan library (F5)",()=>Rescan(false)));
+        toolbar.Children.Add(Tool("▸ Read","Open selected comic",Read));
+        toolbar.Children.Add(Tool("Info","Edit selected comics (F2)",Edit));
+        toolbar.Children.Add(Tool("Comic Geeks","Fetch League of Comic Geeks metadata",ScrapeLeague));
+        toolbar.Children.Add(Tool("Comic Vine","Fetch Comic Vine metadata",Scrape));
+        toolbar.Children.Add(Tool("Data Manager","Apply metadata rules",ManageData));
+        toolbar.Children.Add(Tool("Organizer","Organize comic files",Organize));
+        toolbar.Children.Add(Tool("Cancel","Cancel active operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         toolbar.Children.Add(workspaceChoice);ReloadWorkspaces(null);
         workspaceChoice.SelectionChanged+=async(_,_)=>{
             if(!switchingWorkspace&&workspaceChoice.SelectedItem is BrowserWorkspace selected)
                 await Guard(()=>ActivateWorkspace(selected));
         };
-        var sidebar = new StackPanel { Spacing = 8, Margin = new Thickness(10) };
-        sidebar.Children.Add(new TextBlock { Text = "Library", FontSize = 20 });
-        sidebar.Children.Add(filter);
-        sidebar.Children.Add(new TextBlock { Text = "Saved lists" });
+        Border Section(string label)=>new(){Padding=new Thickness(7,4),Background=new SolidColorBrush(Color.FromArgb(35,110,130,155)),Child=new TextBlock{Text=label,FontSize=12,FontWeight=FontWeight.SemiBold}};
+        Border Frame(Control child)=>new(){BorderBrush=new SolidColorBrush(Color.FromArgb(100,120,130,145)),BorderThickness=new Thickness(1),Child=child};
+        var sidebar=new DockPanel{Margin=new Thickness(2)};
+        void SidebarTop(Control child){DockPanel.SetDock(child,Dock.Top);sidebar.Children.Add(child);}
+        SidebarTop(Section("LIBRARY / LISTS"));
+        filter.Margin=new Thickness(3);SidebarTop(filter);
+        var listBar=new WrapPanel();
+        listBar.Children.Add(Tool("＋ List","Create reading list",()=>NewList(false)));
+        listBar.Children.Add(Tool("＋ Smart","Create smart list",()=>NewList(true)));
+        listBar.Children.Add(Tool("▸","Expand / collapse selected folder",ToggleListFolder));
+        SidebarTop(listBar);
         savedLists.ItemTemplate=new FuncDataTemplate<object>((item,_)=>{
-            if(item is not SavedComicList saved)return new TextBlock{Text=item?.ToString()??""};
+            if(item is not SavedComicList saved)return new TextBlock{Text="▤  "+(item?.ToString()??""),FontSize=12};
             int depth=listDepths.GetValueOrDefault(saved.Id);
-            var label=new TextBlock{Text=(saved.FolderMode!=null?(collapsedFolders.Contains(saved.Id)?"▸ ":"▾ "):"")+saved.ToString(),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(depth*12,0,0,0)};
-            return label;
+            string prefix=saved.FolderMode!=null?(collapsedFolders.Contains(saved.Id)?"▸  ":"▾  "):saved.IsStatic?"▤  ":"◇  ";
+            return new TextBlock{Text=prefix+saved.ToString(),TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12,Margin=new Thickness(depth*12,0,0,0)};
         });
+        var listMenu=new ContextMenu();
+        listMenu.Items.Add(Item("Expand / collapse folder",ToggleListFolder));
+        listMenu.Items.Add(Item("Add selected comics",AddToList));
+        listMenu.Items.Add(Item("Remove selected comics",RemoveFromList));
+        listMenu.Items.Add(Item("Move issue up",()=>MoveInList(-1)));
+        listMenu.Items.Add(Item("Move issue down",()=>MoveInList(1)));
+        listMenu.Items.Add(Item("Delete selected list",DeleteList));
+        savedLists.ContextMenu=listMenu;
         sidebar.Children.Add(savedLists);
-        sidebar.Children.Add(ActionButton("Expand / collapse selected folder",ToggleListFolder));
-        sidebar.Children.Add(ActionButton("Add selected to list", AddToList));
-        sidebar.Children.Add(ActionButton("Remove from list", RemoveFromList));
-        sidebar.Children.Add(ActionButton("Move selected up", () => MoveInList(-1)));
-        sidebar.Children.Add(ActionButton("Move selected down", () => MoveInList(1)));
-        sidebar.Children.Add(ActionButton("Delete saved list", DeleteList));
         ReloadLists();
         savedLists.SelectionChanged += (_, _) => {if(!switchingWorkspace)Refresh();};
-        sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
-        sidebar.Children.Add(details);
-        sidebar.Children.Add(cover);
-        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
-        center.Children.Add(new ScrollViewer { Content = sidebar });
+        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("230,5,*") };
+        center.ColumnDefinitions[0].MinWidth=150;center.ColumnDefinitions[2].MinWidth=300;
+        center.Children.Add(Frame(sidebar));
+        var splitter=new GridSplitter{Width=5,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,Background=new SolidColorBrush(Color.FromArgb(70,120,130,145))};
+        Grid.SetColumn(splitter,1);center.Children.Add(splitter);
+        var right=new Grid{RowDefinitions=new RowDefinitions("*,5,180")};
+        right.RowDefinitions[0].MinHeight=150;right.RowDefinitions[2].MinHeight=100;
         var browser = new DockPanel();
         var facets = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,Auto") };
         seriesFilter.PlaceholderText = "All series"; publisherFilter.PlaceholderText = "All publishers";
@@ -124,11 +152,48 @@ public sealed class MainWindow : Window
         Grid.SetColumn(publisherFilter,1); facets.Children.Add(publisherFilter);
         Grid.SetColumn(sort,2); facets.Children.Add(sort);
         Grid.SetColumn(descendingSort,3);facets.Children.Add(descendingSort);
-        DockPanel.SetDock(facets,Dock.Top); browser.Children.Add(facets);
-        DockPanel.SetDock(columnHeader,Dock.Top);browser.Children.Add(columnHeader);
+        var browserBar=new DockPanel{Margin=new Thickness(4,2)};
+        var modeBar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
+        modeBar.Children.Add(new TextBlock{Text="View:",VerticalAlignment=VerticalAlignment.Center});
+        modeBar.Children.Add(classicMode);
+        modeBar.Children.Add(Tool("Clear","Clear search and filters",ClearBrowserFilters));
+        DockPanel.SetDock(modeBar,Dock.Right);browserBar.Children.Add(modeBar);
+        search.Margin=new Thickness(0,0,6,0);browserBar.Children.Add(search);
+        DockPanel.SetDock(browserBar,Dock.Top);browser.Children.Add(browserBar);
+        DockPanel.SetDock(facets,Dock.Top);browser.Children.Add(facets);
+        var body=new Grid();
+        var detailPane=new DockPanel();
+        DockPanel.SetDock(columnHeader,Dock.Top);detailPane.Children.Add(columnHeader);
         RebuildBrowserColumns();
-        browser.Children.Add(list);
-        Grid.SetColumn(browser,1); center.Children.Add(browser);
+        detailPane.Children.Add(list);body.Children.Add(detailPane);
+        var pageBar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new Thickness(5)};
+        pageBar.Children.Add(classicPrevious);pageBar.Children.Add(classicNext);pageBar.Children.Add(classicPageLabel);pageBar.Children.Add(classicSelection);
+        DockPanel.SetDock(pageBar,Dock.Top);classicCoverPane.Children.Add(pageBar);
+        classicCoverPane.Children.Add(new ScrollViewer{Content=classicTiles,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        body.Children.Add(classicCoverPane);browser.Children.Add(body);
+        void SwitchView(){
+            detailPane.IsVisible=classicMode.SelectedIndex==1;classicCoverPane.IsVisible=!detailPane.IsVisible;
+            RebuildClassicGroups();
+        }
+        classicMode.SelectionChanged+=(_,_)=>SwitchView();
+        classicPrevious.Click+=(_,_)=>{if(classicPage>0){classicPage--;RenderClassicPage();}};
+        classicNext.Click+=(_,_)=>{if((classicPage+1)*ClassicPageSize<classicGroups.Count){classicPage++;RenderClassicPage();}};
+        SwitchView();
+        right.Children.Add(Frame(browser));
+        var rowSplitter=new GridSplitter{Height=5,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,ResizeDirection=GridResizeDirection.Rows,Background=new SolidColorBrush(Color.FromArgb(70,120,130,145))};
+        Grid.SetRow(rowSplitter,1);right.Children.Add(rowSplitter);
+        var infoDock=new DockPanel();
+        var infoHeader=Section("COMIC INFORMATION");
+        DockPanel.SetDock(infoHeader,Dock.Top);infoDock.Children.Add(infoHeader);
+        cover.Height=138;cover.Width=105;cover.Margin=new Thickness(8,4);
+        DockPanel.SetDock(cover,Dock.Left);infoDock.Children.Add(cover);
+        var infoContent=new DockPanel{Margin=new Thickness(5)};
+        var infoActions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
+        infoActions.Children.Add(Tool("Edit info","Edit comic metadata",Edit));infoActions.Children.Add(Tool("Read","Read selected comic",Read));
+        DockPanel.SetDock(infoActions,Dock.Bottom);infoContent.Children.Add(infoActions);
+        infoContent.Children.Add(new ScrollViewer{Content=details});infoDock.Children.Add(infoContent);
+        var infoFrame=Frame(infoDock);Grid.SetRow(infoFrame,2);right.Children.Add(infoFrame);
+        Grid.SetColumn(right,2);center.Children.Add(right);
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => {if(!switchingWorkspace)Refresh();};
@@ -147,12 +212,11 @@ public sealed class MainWindow : Window
             if(!loadFailed&&!lockFailed)await Guard(async()=>{await RunPluginEvents("Startup",null);});
             if(launchPaths!=null)foreach(string path in launchPaths.Take(100))await Guard(()=>OpenExternal(path));
         };
-        Closed += (_,_) => { coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); session?.Dispose(); };
-        var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
+        Closed += (_,_) => { classicClosed=true;CancelClassicPage();coverRequest?.Cancel(); (cover.Source as IDisposable)?.Dispose(); session?.Dispose(); };
+        var root = new DockPanel { Margin = new Thickness(3), LastChildFill = true };
         DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
-        DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
-        DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
+        status.FontSize=12;status.Margin=new Thickness(5,3);DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
         root.Children.Add(center); Content = root;
         searchDelay.Tick+=(_,_)=>{searchDelay.Stop();Refresh();};
         search.TextChanged+=(_,_)=>{searchDelay.Stop();searchDelay.Start();};
@@ -163,6 +227,7 @@ public sealed class MainWindow : Window
         var bookMenu=new ContextMenu();
         bookMenu.Items.Add(Item("Read comic",Read));
         bookMenu.Items.Add(Item("Edit metadata",Edit));
+        bookMenu.Items.Add(Item("Fetch League of Comic Geeks metadata",ScrapeLeague));
         bookMenu.Items.Add(Item("Fetch Comic Vine metadata",Scrape));
         bookMenu.Items.Add(Item("Add selected to list",AddToList));
         bookMenu.Items.Add(Item("Mark read",()=>Mark(true)));
@@ -183,17 +248,17 @@ public sealed class MainWindow : Window
     };
     private static Grid MakeBrowserRow(string[] columns,LibraryBook? book)
     {
-        var row=new Grid{ColumnDefinitions=new ColumnDefinitions(string.Join(",",columns.Select(c=>c is "Series" or "Title"?"2*":c is "Number" or "Volume" or "Year" or "PageCount"?"65":c is "Status" or "FileSize" or "ReadingProgress"?"85":"*"))),Margin=new Thickness(4,3)};
+        var row=new Grid{ColumnDefinitions=new ColumnDefinitions(string.Join(",",columns.Select(c=>c is "Series" or "Title"?"2*":c is "Number" or "Volume" or "Year" or "PageCount"?"65":c is "Status" or "FileSize" or "ReadingProgress"?"85":"*"))),Margin=new Thickness(3,1)};
         for(int i=0;i<columns.Length;i++){
             string value=book==null?ColumnLabel(columns[i]):ColumnValue(book,columns[i]);
-            var cell=new TextBlock{Text=value,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(4,2),FontWeight=book==null?FontWeight.SemiBold:FontWeight.Normal};
+            var cell=new TextBlock{Text=value,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(3,1),FontSize=12,FontWeight=book==null?FontWeight.SemiBold:FontWeight.Normal};
             ToolTip.SetTip(cell,value);Grid.SetColumn(cell,i);row.Children.Add(cell);
         }
         return row;
     }
     private void RebuildBrowserColumns(){
         var columns=library.BrowserColumns.ToArray();
-        columnHeader.Content=MakeBrowserRow(columns,null);
+        columnHeader.Content=new Border{Background=new SolidColorBrush(Color.FromArgb(35,110,130,155)),Padding=new Thickness(0,2),Child=MakeBrowserRow(columns,null)};
         list.ItemTemplate=new FuncDataTemplate<LibraryBook>((book,_)=>MakeBrowserRow(columns,book));
     }
     private async Task CustomizeColumns(){
@@ -357,7 +422,7 @@ public sealed class MainWindow : Window
         }finally{restoringSelection=false;}
         if(lockFailed)status.Text="Library is read-only: another session or lock error. Close other instances and restart.";
         else if (!loadFailed && active == null) status.Text = $"{displayed.Length:N0} shown / {library.Books.Count:N0} comics in library";
-        ShowDetails();
+        RebuildClassicGroups();ShowDetails();
         if (savedLists.SelectedItem is SavedComicList { UnsupportedReason: not null } unsupported)
             status.Text = unsupported.UnsupportedReason;
     }
@@ -401,11 +466,101 @@ public sealed class MainWindow : Window
     private void ShowDetails()
     {
         var selected = Selected();
-        details.Text = selected.Length == 1 ? selected[0].ToString() + "\n\n" + selected[0].Path +
-            (selected[0].ScanError == null ? "" : "\n\n" + selected[0].ScanError) :
-            $"{selected.Length} selected";
+        if(selected.Length==1){
+            var book=selected[0];
+            var facts=new[]{"Publisher","Year","Volume","Writer","Penciller","CoverArtist","Genre"}.Select(k=>(Key:k,Value:book.Field(k))).Where(p=>!string.IsNullOrWhiteSpace(p.Value)&&p.Value!="-1").Select(p=>p.Key+": "+p.Value);
+            details.Text=book.Series+" #"+book.Number+(string.IsNullOrWhiteSpace(book.Title)?"":" — "+book.Title)+"\n"+string.Join("  •  ",facts)+"\n"+(book.Field("Summary")??"")+"\n"+book.Path+(book.ScanError==null?"":"\n"+book.ScanError);
+        }else details.Text=selected.Length==0?"Select a comic to preview its information.":$"{selected.Length:N0} comics selected — use Info or a metadata provider for batch edits.";
+        SyncClassicSelection();
         _ = ShowCover(selected.Length == 1 ? selected[0] : null);
     }
+    private void CancelClassicPage()
+    {
+        classicRequest?.Cancel();classicRequest?.Dispose();classicRequest=null;
+        foreach(var tile in classicVisible){var old=tile.Image.Source as IDisposable;tile.Image.Source=null;old?.Dispose();}
+        classicVisible.Clear();classicTiles.Children.Clear();
+    }
+    private void RebuildClassicGroups()
+    {
+        if(classicClosed)return;
+        if(classicMode.SelectedIndex==1){CancelClassicPage();return;}
+        classicGroups=BrowserGroups.Create(list.ItemsSource?.OfType<LibraryBook>()??Enumerable.Empty<LibraryBook>(),classicMode.SelectedIndex==2);
+        classicPage=0;RenderClassicPage();
+    }
+    private void RenderClassicPage()
+    {
+        CancelClassicPage();if(classicClosed)return;
+        classicRequest=new CancellationTokenSource();var token=classicRequest.Token;
+        var visible=classicGroups.Skip(classicPage*ClassicPageSize).Take(ClassicPageSize).ToArray();
+        classicPageLabel.Text=classicGroups.Count==0?"No matching comics":$"{classicPage*ClassicPageSize+1}–{classicPage*ClassicPageSize+visible.Length} of {classicGroups.Count:N0}";
+        classicPrevious.IsEnabled=classicPage>0;classicNext.IsEnabled=(classicPage+1)*ClassicPageSize<classicGroups.Count;
+        var tasks=new List<Task>();
+        foreach(var group in visible){
+            var img=new Image{Height=155,Width=108,Stretch=Stretch.Uniform};
+            var caption=new TextBlock{Text=group.Label,Width=116,MaxHeight=42,TextWrapping=TextWrapping.Wrap,FontSize=12};
+            var tileContent=new StackPanel{Spacing=3,Width=120};tileContent.Children.Add(img);tileContent.Children.Add(caption);
+            var button=new Button{Content=tileContent,Padding=new Thickness(4),HorizontalAlignment=HorizontalAlignment.Stretch};
+            ToolTip.SetTip(button,group.Label+" — click to select; checkbox adds to selection.");
+            var check=new CheckBox{Content=group.Books.Count==1?"Select":$"Select {group.Books.Count}",FontSize=11,IsThreeState=false};
+            var panel=new StackPanel{Width=132,Margin=new Thickness(3),Spacing=1};panel.Children.Add(button);panel.Children.Add(check);
+            classicTiles.Children.Add(panel);classicVisible.Add((group,check,img));
+            button.Click+=(_,_)=>SelectClassicGroup(group,true,true);
+            button.DoubleTapped+=async(_,_)=>{if(group.Books.Count==1){SelectClassicGroup(group,true,true);await Guard(Read);}};
+            check.IsCheckedChanged+=(_,_)=>{if(!classicSync)SelectClassicGroup(group,false,check.IsChecked==true);};
+            var context=new ContextMenu();
+            void Add(string label,Func<Task> action){var item=new MenuItem{Header=label};item.Click+=async(_,_)=>{if(!group.Books.Any(b=>Selected().Any(s=>s.Id==b.Id)))SelectClassicGroup(group,true,true);await Guard(action);};context.Items.Add(item);}
+            Add("Read comic",Read);Add("Edit metadata",Edit);Add("Fetch League of Comic Geeks metadata",ScrapeLeague);Add("Fetch Comic Vine metadata",Scrape);Add("Add to list",AddToList);Add("Mark read",()=>Mark(true));panel.ContextMenu=context;
+            tasks.Add(LoadClassicCover(group.Cover,img,token));
+        }
+        classicPending=Task.WhenAll(tasks);SyncClassicSelection();
+    }
+    private void SelectClassicGroup(BrowserGroup group,bool exclusive,bool include)
+    {
+        if(list.SelectedItems==null)return;
+        restoringSelection=true;
+        try{
+            if(exclusive)list.SelectedItems.Clear();
+            foreach(var book in group.Books){
+                if(include){if(!list.SelectedItems.Contains(book))list.SelectedItems.Add(book);}
+                else list.SelectedItems.Remove(book);
+            }
+        }finally{restoringSelection=false;}
+        ShowDetails();
+    }
+    private void SyncClassicSelection()
+    {
+        var ids=Selected().Select(b=>b.Id).ToHashSet();
+        classicSelection.Text=$"{ids.Count:N0} selected";classicSync=true;
+        try{foreach(var tile in classicVisible)tile.Check.IsChecked=tile.Group.Books.All(b=>ids.Contains(b.Id));}
+        finally{classicSync=false;}
+    }
+    private async Task LoadClassicCover(LibraryBook book,Image img,CancellationToken token)
+    {
+        try{
+            await classicWorkers.WaitAsync(token);
+            try{
+                var bytes=await Task.Run(()=>CoverCache.Shared.Load(book.Path,160,token),token);
+                if(bytes==null||token.IsCancellationRequested||classicClosed)return;
+                using var stream=new MemoryStream(bytes);img.Source=Bitmap.DecodeToWidth(stream,160);
+            }finally{classicWorkers.Release();}
+        }catch(OperationCanceledException){}catch(Exception){/* Unreadable covers remain placeholders. */}
+    }
+    internal async Task SmokeClassic(string archive)
+    {
+        library.Books=new(){new LibraryBook{Path=archive,Series="Fixture",Volume="1",Number="1"},new LibraryBook{Path=archive,Series="Fixture",Volume="1",Number="2"}};
+        RebuildFacets();Refresh();
+        await classicPending;
+        if(classicVisible.Count!=2||classicVisible.Any(t=>t.Image.Source==null))throw new InvalidOperationException("Classic thumbnail view did not load.");
+        SelectClassicGroup(classicVisible[0].Group,true,true);
+        classicVisible[1].Check.IsChecked=true;
+        if(Selected().Length!=2)throw new InvalidOperationException("Classic cover multi-select failed.");
+        classicMode.SelectedIndex=1;
+        if(!list.IsVisible||Selected().Length!=2)throw new InvalidOperationException("Classic detail mode lost selection.");
+        classicMode.SelectedIndex=2;await classicPending;
+        if(classicVisible.Count!=1||classicVisible[0].Group.Books.Count!=2||classicVisible[0].Check.IsChecked!=true)throw new InvalidOperationException("Classic series stacks lost selection.");
+        Console.WriteLine("Classic thumbnail, detail, stack and multi-selection tests passed.");
+    }
+
     private async Task ShowCover(LibraryBook? book)
     {
         coverRequest?.Cancel();
