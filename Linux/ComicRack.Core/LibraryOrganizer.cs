@@ -98,10 +98,11 @@ public static class LibraryOrganizer
             throw new ArgumentException("MultiValue requires a supported list field, issue/series, and separator.");
         return(args[0],args[1],args[2]);
     }
+    private static (string Field,string Mode,string Separator) FolderArgs(string value)=>MultiArgs(value+",");
     private static OrganizerValueKey ValueKey(LibraryBook book,string field,string mode)=>new(field,mode,book.Publisher,book.Series,book.Volume,mode=="issue"?book.Number:"");
     private static IEnumerable<string> FieldValues(LibraryBook book,string field)=>(book.Field(field)??"").Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
     public static IReadOnlyList<OrganizerValueGroup> ValueGroups(string template,IEnumerable<LibraryBook> selected,IEnumerable<LibraryBook> wholeLibrary,CancellationToken token=default){
-        var fields=Placeholder.Matches(template).Where(m=>m.Groups[2].Value=="MultiValue").Select(m=>MultiArgs(m.Groups[3].Value)).Select(x=>(x.Field,x.Mode)).Distinct().ToArray();
+        var fields=Placeholder.Matches(template).Where(m=>m.Groups[2].Value is "MultiValue" or "ValueFolders").Select(m=>m.Groups[2].Value=="ValueFolders"?FolderArgs(m.Groups[3].Value):MultiArgs(m.Groups[3].Value)).Select(x=>(x.Field,x.Mode)).Distinct().ToArray();
         if(fields.Length==0)return Array.Empty<OrganizerValueGroup>();
         var books=selected.ToArray();var all=wholeLibrary.ToArray();
         var output=new List<OrganizerValueGroup>();
@@ -250,7 +251,24 @@ public static class LibraryOrganizer
             string fallback=folder&&formatting!=null?Component(formatting.EmptyFolder,"Unknown"):"Unknown";
             return Clean(expanded,fallback);
         }
-        var names=parts.Select((part,i)=>Expand(part,i<parts.Length-1)).ToArray();
+        var expandedNames=new List<string>();
+        for(int i=0;i<parts.Length;i++){
+            string part=parts[i];
+            var match=Placeholder.Match(part);
+            if(match.Success&&match.Groups[2].Value=="ValueFolders"){
+                if(i==parts.Length-1||match.Value!=part||!match.Groups[3].Success||match.Groups[1].Success||match.Groups[4].Success||match.Groups[5].Success||match.Groups[6].Success)
+                    throw new ArgumentException("ValueFolders must occupy an entire folder component, not a filename or conditional token.");
+                var args=FolderArgs(match.Groups[3].Value);
+                var selectionKey=ValueKey(book,args.Field,args.Mode);
+                var values=valueSelections!=null&&valueSelections.TryGetValue(selectionKey,out var chosen)?chosen:FieldValues(book,args.Field).ToArray();
+                if(values.Length>32)throw new ArgumentException("ValueFolders supports at most 32 nested folders per selection.");
+                if(!validateOnly&&formatting?.RequiredFields.Contains(args.Field,StringComparer.Ordinal)==true&&values.Length==0)
+                    throw new OrganizerRequiredFieldException(args.Field);
+                if(values.Length==0)expandedNames.Add(Clean(formatting?.EmptyFolder??"","Unknown"));
+                else foreach(var value in values)expandedNames.Add(Clean(value,"Unknown"));
+            }else expandedNames.Add(Expand(part,i<parts.Length-1));
+        }
+        var names=expandedNames.ToArray();
         string extension=Path.GetExtension(book.Path);
         if(extension.Length>16||extension.Any(c=>char.IsControl(c)||c is '/' or '\\' or ':'))
             throw new ArgumentException("Unsupported original extension.");
