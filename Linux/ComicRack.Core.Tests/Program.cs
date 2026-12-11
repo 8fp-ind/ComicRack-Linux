@@ -1555,6 +1555,19 @@ try
     Check(blockedTarLink&&File.ReadAllBytes(unsafeTarPath).SequenceEqual(unsafeTarBytes),"TAR special entries fail closed without file modification");
     Check(!Directory.EnumerateFiles(directory,"*.tmp").Any(),"TAR edits leave no temporary archives");
     
+    var folderValueBook=new LibraryBook{Path="/fixture/folder-values.cbz",Publisher="Fixture",Series="Folders",Volume="1",Number="1"};
+    folderValueBook.ApplyFields(new Dictionary<string,string?>{{"Genre","Action, Adventure"}},false);
+    var folderValueGroups=LibraryOrganizer.ValueGroups("{ValueFolders(Genre,series)}/{Series}",new[]{folderValueBook},new[]{folderValueBook});
+    Check(folderValueGroups.Count==1&&folderValueGroups[0].Values.Length==2,"Nested folders use existing metadata selection workflow");
+    var folderValueSelection=new Dictionary<OrganizerValueKey,string[]>{{folderValueGroups[0].Key,new[]{"Adventure","Action"}}};
+    Check(LibraryOrganizer.BuildRelativePath(folderValueBook,"{ValueFolders(Genre,series)}/{Series}",valueSelections:folderValueSelection)==Path.Combine("Adventure","Action","Folders.cbz"),"Selected metadata values become separate sanitized folder components");
+    folderValueSelection[folderValueGroups[0].Key]=new[]{"../outside","A/B"};
+    string safeValueFolders=LibraryOrganizer.BuildRelativePath(folderValueBook,"{ValueFolders(Genre,series)}/{Series}",valueSelections:folderValueSelection);
+    Check(!safeValueFolders.Split(Path.DirectorySeparatorChar).Contains("..")&&safeValueFolders.Split(Path.DirectorySeparatorChar).Length==3,"Folder values cannot inject path traversal or extra components");
+    bool folderFilenameRejected=false;
+    try{LibraryOrganizer.BuildRelativePath(folderValueBook,"{ValueFolders(Genre,series)}");}catch(ArgumentException){folderFilenameRejected=true;}
+    Check(folderFilenameRejected,"Nested folder token cannot be used as filename");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
