@@ -1505,6 +1505,18 @@ try
     gapLibrary.Merge(new[]{new LibraryBook{Path=gapA.Path}});
     Check(gapLibrary.Books.Single(b=>b.Path==gapA.Path).FurthestPageRead==10,"Rescan preserves furthest reading position");
     
+    var folderExclusions=LibraryOrganizer.NormalizeExcludedFolders(new[]{"/fixture/keep-out/","/fixture/keep-out","/fixture/elsewhere/../other"});
+    Check(folderExclusions.Length==2,"Normalize and deduplicate excluded source folders");
+    Check(LibraryOrganizer.IsExcludedSource(new LibraryBook{Path="/fixture/keep-out/nested/one.cbz"},folderExclusions),"Excluded source subfolder matches");
+    Check(!LibraryOrganizer.IsExcludedSource(new LibraryBook{Path="/fixture/keep-outside/one.cbz"},folderExclusions),"Folder exclusions respect path boundaries");
+    Check(!LibraryOrganizer.IsExcludedSource(new LibraryBook{Path="/fixture/Keep-Out/one.cbz"},folderExclusions),"Folder exclusion preserves Linux case semantics");
+    bool rejectedRelativeFolder=false;
+    try{LibraryOrganizer.NormalizeExcludedFolders(new[]{"relative/folder"});}catch(ArgumentException){rejectedRelativeFolder=true;}
+    Check(rejectedRelativeFolder,"Reject relative exclusion paths");
+    var folderPreferences=new LocalLibrary{OrganizerExcludedFolders=folderExclusions.ToList()};
+    string folderJson=Path.Combine(directory,"excluded-folders.json");folderPreferences.Save(folderJson);
+    Check(LibraryRecovery.ReadValidated(folderJson).OrganizerExcludedFolders.SequenceEqual(folderExclusions),"Organizer exclusions persist in validated library backups");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
