@@ -1048,14 +1048,18 @@ public sealed class MainWindow : Window
 
     private async Task<Dictionary<OrganizerValueKey,string[]>?> ChooseOrganizerValues(IReadOnlyList<OrganizerValueGroup> groups)
     {
-        var selections=groups.ToDictionary(g=>g.Key,g=>g.Values.ToArray());
-        if(groups.All(g=>g.Values.Length<=1))return selections;
+        var selections=OrganizerValuePreference.InitialSelections(groups,library.OrganizerValuePreferences);
+        if(groups.Count==0)return selections;
+        if(groups.All(g=>g.Values.Length<=1)&&groups.All(g=>selections[g.Key].Length==g.Values.Length))return selections;
         var dialog=new Window{Title="Organizer — choose metadata values",Width=870,Height=620,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var dock=new DockPanel{Margin=new Thickness(12)};
-        var header=new TextBlock{Text="All values are initially selected. Choose a group to exclude individual values. Selections apply only to this preview; no metadata is changed.",TextWrapping=TextWrapping.Wrap};
+        var header=new TextBlock{Text="Choose values for this preview. Saved selections are preselected, but you can change them; no comic metadata is changed.",TextWrapping=TextWrapping.Wrap};
         DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);
         var go=new Button{Content="Use selections and preview"};go.Click+=(_,_)=>dialog.Close(true);
-        DockPanel.SetDock(go,Dock.Bottom);dock.Children.Add(go);
+        var remember=new CheckBox{Content="Remember these selections for future previews"};
+        var reset=new Button{Content="Select all current values"};
+        var footer=new StackPanel{Spacing=6};footer.Children.Add(remember);footer.Children.Add(reset);footer.Children.Add(go);
+        DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);
         var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("*,*")};
         var groupList=new ListBox{ItemsSource=groups};grid.Children.Add(groupList);
         var values=new StackPanel{Spacing=5,Margin=new Thickness(12)};
@@ -1073,9 +1077,16 @@ public sealed class MainWindow : Window
                 values.Children.Add(check);
             }
         }
+        reset.Click+=(_,_)=>{foreach(var group in groups)selections[group.Key]=group.Values.ToArray();Load();};
         groupList.SelectionChanged+=(_,_)=>Load();groupList.SelectedIndex=0;
         dock.Children.Add(grid);dialog.Content=dock;
-        return await dialog.ShowDialog<bool>(this)?selections:null;
+        if(!await dialog.ShowDialog<bool>(this))return null;
+        if(remember.IsChecked==true){
+            RequireWritable();var previous=library.OrganizerValuePreferences;
+            library.OrganizerValuePreferences=OrganizerValuePreference.Remember(previous,selections);
+            try{Persist();}catch{library.OrganizerValuePreferences=previous;throw;}
+        }
+        return selections;
     }
 
     private async Task Organize()
