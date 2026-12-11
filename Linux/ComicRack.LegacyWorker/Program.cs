@@ -183,7 +183,7 @@ internal static class ScriptWorker
                             return data.decode("utf-8","replace")
                         finally:
                             response.close()
-                    ProductVersion = '0.1.0-linux-preview'
+                    ProductVersion = 'unknown'
                 class _CRDisplay:
                     def __setattr__(self,name,value):
                         if name != "TwoPageDisplay":
@@ -234,6 +234,8 @@ internal static class ScriptWorker
                 """);
             source.AppendLine();
             source.AppendLine("_cr_hook = "+Quote(request.Hook));
+            string version=typeof(Program).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
+            source.AppendLine("ComicRack.App.ProductVersion = "+Quote(version));
             source.AppendLine("ComicRack.CommandPath = "+Quote(request.ScriptPath));
             source.AppendLine("ComicRack.LibraryPaths = ["+string.Join(",",(request.LibraryPaths??Array.Empty<string>()).Select(Quote))+"]");
             source.AppendLine("ComicRack.ComicDisplay.TwoPageDisplay = "+(request.TwoPageDisplay?"True":"False"));
