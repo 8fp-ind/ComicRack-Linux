@@ -17,6 +17,9 @@ public sealed class MainWindow : Window
     private readonly ContentControl columnHeader=new();
     private readonly ComboBox workspaceChoice=new(){MinWidth=150,PlaceholderText="Saved workspace"};
     private bool switchingWorkspace;
+    private readonly Grid browserLayoutGrid=new();
+    private readonly ScrollViewer browserSidebar=new();
+    private readonly DockPanel browserMain=new();
     private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
     private readonly ListBox savedLists = new(){MinHeight=110,MaxHeight=260};
     private readonly HashSet<Guid> collapsedFolders=new();
@@ -69,7 +72,7 @@ public sealed class MainWindow : Window
             Item("Import ComicRack database…",ImportDatabase),Item("Import reading list…",ImportList),Item("Export reading list…",ExportList),Item("Backup library…",BackupLibrary),Item("Restore library…",RestoreLibrary),Item("Exit without plugin hooks",()=>{closingApproved=true;Close();return Task.CompletedTask;}));
         Group("_Edit",Item("Edit metadata…",Edit),Item("Edit custom metadata…",EditCustomMetadata),Item("Autonumber wizard…",Renumber),Item("Commit proposed filename metadata…",CommitProposed),Item("Search and replace metadata…",ManageData),Item("Edit comic pages…",EditPages),Item("Reorder / export pages…",ExportPages),Item("Mark read",()=>Mark(true)),Item("Mark unread",()=>Mark(false)),
             Item("Select all visible",SelectAllVisible),Item("Remove selected records…",RemoveSelectedRecords));
-        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Customize library columns…",CustomizeColumns),Item("Save current workspace…",SaveWorkspace),Item("Manage workspaces…",ManageWorkspaces),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
+        Group("_View",Item("Refresh view",()=>{RebuildFacets();Refresh();return Task.CompletedTask;}),Item("Clear browser filters",ClearBrowserFilters),Item("Customize library columns…",CustomizeColumns),Item("Library pane layout…",CustomizePaneLayout),Item("Save current workspace…",SaveWorkspace),Item("Manage workspaces…",ManageWorkspaces),Item("Browse covers / stacks…",BrowseCovers),Item("Read comic…",Read),Item("Library statistics…",ShowStatistics));
         Group("_Lists",Item("New reading list…",()=>NewList(false)),Item("New smart list…",()=>NewList(true)),Item("Refresh script reading list…",RefreshScriptList),Item("New list folder…",()=>EditListFolder(null)),Item("Edit list folder…",()=>EditListFolder(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a list folder."))),
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
@@ -114,9 +117,9 @@ public sealed class MainWindow : Window
         sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
         sidebar.Children.Add(details);
         sidebar.Children.Add(cover);
-        var center = new Grid { ColumnDefinitions = new ColumnDefinitions("250,*") };
-        center.Children.Add(new ScrollViewer { Content = sidebar });
-        var browser = new DockPanel();
+        var center=browserLayoutGrid;
+        browserSidebar.Content=sidebar;center.Children.Add(browserSidebar);
+        var browser=browserMain;
         var facets = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,Auto") };
         seriesFilter.PlaceholderText = "All series"; publisherFilter.PlaceholderText = "All publishers";
         facets.Children.Add(seriesFilter);
@@ -127,7 +130,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(columnHeader,Dock.Top);browser.Children.Add(columnHeader);
         RebuildBrowserColumns();
         browser.Children.Add(list);
-        Grid.SetColumn(browser,1); center.Children.Add(browser);
+        center.Children.Add(browser);ApplyPaneLayout(library.BrowserLayout);
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => {if(!switchingWorkspace)Refresh();};
@@ -220,19 +223,43 @@ public sealed class MainWindow : Window
         RebuildBrowserColumns();Refresh();
     }
 
+    private void ApplyPaneLayout(BrowserPaneLayout layout)
+    {
+        layout.Validate();
+        browserSidebar.IsVisible=layout.Dock!="Hidden";
+        browserLayoutGrid.ColumnDefinitions=new ColumnDefinitions(layout.Dock=="Hidden"?"0,*":layout.Dock=="Right"?"*,"+layout.Width:layout.Width+",*");
+        Grid.SetColumn(browserSidebar,layout.Dock=="Right"?1:0);
+        Grid.SetColumn(browserMain,layout.Dock=="Right"?0:1);
+    }
+    private async Task CustomizePaneLayout()
+    {
+        RequireWritable();
+        var dialog=new Window{Title="Library pane layout",Width=490,Height=280,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        var dock=new ComboBox{ItemsSource=new[]{"Left","Right","Hidden"},SelectedItem=library.BrowserLayout.Dock};
+        var width=new NumericUpDown{Minimum=180,Maximum=500,Increment=10,Value=library.BrowserLayout.Width};
+        form.Children.Add(new TextBlock{Text="Position the library lists and details pane"});form.Children.Add(dock);
+        form.Children.Add(new TextBlock{Text="Pane width (pixels)"});form.Children.Add(width);
+        var apply=new Button{Content="Apply layout"};apply.Click+=(_,_)=>dialog.Close(true);form.Children.Add(apply);dialog.Content=form;
+        if(!await dialog.ShowDialog<bool>(this))return;
+        var layout=new BrowserPaneLayout((string)dock.SelectedItem!,decimal.ToInt32(width.Value??250));layout.Validate();
+        RequireWritable();var prior=library.BrowserLayout;library.BrowserLayout=layout;
+        try{Persist();}catch{library.BrowserLayout=prior;throw;}
+        ApplyPaneLayout(layout);
+    }
     private void ReloadWorkspaces(BrowserWorkspace? selected){
         bool was=switchingWorkspace;switchingWorkspace=true;
         try{workspaceChoice.ItemsSource=library.BrowserWorkspaces.OrderBy(w=>w.Name,StringComparer.OrdinalIgnoreCase).ToArray();workspaceChoice.SelectedItem=selected;}
         finally{switchingWorkspace=was;}
     }
-    private BrowserWorkspace CaptureWorkspace(string name)=>new(name,library.BrowserColumns.ToArray(),search.Text??"",filter.SelectedItem as string??"All",seriesFilter.SelectedIndex>0?seriesFilter.SelectedItem as string:null,publisherFilter.SelectedIndex>0?publisherFilter.SelectedItem as string:null,Math.Max(0,sort.SelectedIndex),descendingSort.IsChecked==true,(savedLists.SelectedItem as SavedComicList)?.Id);
+    private BrowserWorkspace CaptureWorkspace(string name)=>new(name,library.BrowserColumns.ToArray(),search.Text??"",filter.SelectedItem as string??"All",seriesFilter.SelectedIndex>0?seriesFilter.SelectedItem as string:null,publisherFilter.SelectedIndex>0?publisherFilter.SelectedItem as string:null,Math.Max(0,sort.SelectedIndex),descendingSort.IsChecked==true,(savedLists.SelectedItem as SavedComicList)?.Id){PaneLayout=library.BrowserLayout};
     private async Task SaveWorkspace(){
         RequireWritable();
         var dialog=new Window{Title="Save current workspace",Width=580,Height=230,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
         var name=new TextBox{Text=(workspaceChoice.SelectedItem as BrowserWorkspace)?.Name??"",Watermark="Workspace name"};
         var replace=new CheckBox{Content="Replace an existing workspace with this name"};
-        form.Children.Add(new TextBlock{Text="Save columns, search, filters, sort order and selected reading list.",TextWrapping=TextWrapping.Wrap});
+        form.Children.Add(new TextBlock{Text="Save pane layout, columns, search, filters, sort order and selected reading list.",TextWrapping=TextWrapping.Wrap});
         form.Children.Add(name);form.Children.Add(replace);
         var save=new Button{Content="Save workspace"};save.Click+=(_,_)=>dialog.Close(true);form.Children.Add(save);dialog.Content=form;
         if(!await dialog.ShowDialog<bool>(this))return;
@@ -245,9 +272,10 @@ public sealed class MainWindow : Window
     }
     private Task ActivateWorkspace(BrowserWorkspace workspace){
         RequireWritable();workspace.Validate();
-        var old=library.BrowserColumns;
-        library.BrowserColumns=workspace.Columns.ToList();
-        try{Persist();}catch{library.BrowserColumns=old;throw;}
+        var old=library.BrowserColumns;var oldLayout=library.BrowserLayout;
+        library.BrowserColumns=workspace.Columns.ToList();library.BrowserLayout=workspace.PaneLayout;
+        try{Persist();}catch{library.BrowserColumns=old;library.BrowserLayout=oldLayout;throw;}
+        ApplyPaneLayout(workspace.PaneLayout);
         switchingWorkspace=true;rebuildingFacets=true;
         try{
             RebuildBrowserColumns();
@@ -465,7 +493,7 @@ public sealed class MainWindow : Window
             panel.Children.Add(go);confirm.Content=panel;
             if(!await confirm.ShowDialog<bool>(this))return;
             library=await Task.Run(()=>LibraryRecovery.Restore(candidate,libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery")));
-            loadFailed=false;ReloadLists();ReloadWorkspaces(null);RebuildBrowserColumns();RebuildFacets();Refresh();
+            loadFailed=false;ReloadLists();ReloadWorkspaces(null);ApplyPaneLayout(library.BrowserLayout);RebuildBrowserColumns();RebuildFacets();Refresh();
             status.Text=$"Restored {library.Books.Count:N0} comics. Previous database preserved in recovery folder.";
         }finally{active.Dispose();active=null;}
     }
