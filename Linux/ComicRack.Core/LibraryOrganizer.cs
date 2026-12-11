@@ -21,6 +21,27 @@ public sealed record OrganizerValueGroup(OrganizerValueKey Key,string[] Values)
 {
     public override string ToString()=>Key+" — "+Values.Length+" values";
 }
+public sealed record OrganizerValuePreference(OrganizerValueKey Key,string[] Values)
+{
+    public void Validate(){
+        if(Key==null||!LegacyDataOperations.Multi.Contains(Key.Field)||Key.Mode is not ("series" or "issue")||
+           new[]{Key.Publisher,Key.Series,Key.Volume,Key.Number}.Any(s=>s==null||s.Length>4096)||
+           Values==null||Values.Length>1000||Values.Any(v=>v==null||v.Length>4096)||Values.Distinct(StringComparer.Ordinal).Count()!=Values.Length)
+            throw new InvalidDataException("Invalid Organizer value preference.");
+    }
+    public static Dictionary<OrganizerValueKey,string[]> InitialSelections(IEnumerable<OrganizerValueGroup> groups,IEnumerable<OrganizerValuePreference> saved)
+    {
+        var prior=saved.ToDictionary(p=>p.Key,p=>p.Values.ToHashSet(StringComparer.Ordinal));
+        return groups.ToDictionary(g=>g.Key,g=>prior.TryGetValue(g.Key,out var chosen)?g.Values.Where(chosen.Contains).ToArray():g.Values.ToArray());
+    }
+    public static List<OrganizerValuePreference> Remember(IEnumerable<OrganizerValuePreference> saved,IReadOnlyDictionary<OrganizerValueKey,string[]> selections)
+    {
+        var result=saved.ToDictionary(p=>p.Key);
+        foreach(var pair in selections){var preference=new OrganizerValuePreference(pair.Key,pair.Value.ToArray());preference.Validate();result[pair.Key]=preference;}
+        if(result.Count>10000)throw new InvalidOperationException("Organizer value preference limit reached.");
+        return result.Values.ToList();
+    }
+}
 public sealed record OrganizerRelink(Guid BookId,string OriginalPath,string CopyPath,string? OriginalScanError)
 {
     public string? FinalizationHash {get;init;}
