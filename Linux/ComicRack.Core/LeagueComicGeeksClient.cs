@@ -28,6 +28,8 @@ public sealed class LeagueComicGeeksClient : IDisposable
         if(cache.TryGetValue(uri.AbsoluteUri,out var found))return found;
         var wait=next-DateTimeOffset.UtcNow;if(wait>TimeSpan.Zero)await Task.Delay(wait,token);
         next=DateTimeOffset.UtcNow.AddSeconds(3);
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));token=deadline.Token;
         using var request=new HttpRequestMessage(HttpMethod.Get,uri);
         request.Headers.UserAgent.ParseAdd("ComicRackLinux-Experimental/0.1");
         request.Headers.Accept.ParseAdd("text/html");
@@ -99,6 +101,7 @@ public sealed class LeagueComicGeeksClient : IDisposable
             if(!m.Success)throw new InvalidDataException("No recognizable issue identity; page layout or access may have changed.");
             series=m.Groups["series"].Value.Trim();number=m.Groups["number"].Value;
         }
+        if(!fields.ContainsKey("Summary"))Add("Summary",meta.GetValueOrDefault("og:description",""));
         return new LeagueIssue(Clean(series),Clean(number),uri.AbsoluteUri,fields);
     }
     public static bool Matches(LeagueIssue issue,LibraryBook book)=>
