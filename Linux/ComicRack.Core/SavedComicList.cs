@@ -14,15 +14,17 @@ public sealed class ComicRule
     public string? LegacyModifier {get;set;}
     public string? CustomValueName {get;set;}
     public bool MissingNumericAsMinusOne {get;set;}
+    public bool MissingNumericAsZero {get;set;}
+    public bool LegacyDateSemantics {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
     public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).ToArray();
-    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days"];
+    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
-    private static bool RelativeDateOperator(string op)=>op is "Date in last days" or "Date older than days";
+    private static bool RelativeDateOperator(string op)=>op is "Date in last days" or "Date older than days" or "Legacy date since days";
     private static bool IsDateOperator(string op)=>RelativeDateOperator(op)||op is "Date is" or "Date before" or "Date after" or "Date between";
-    private static bool RuleDays(string value,out int days)=>int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out days)&&days>=1&&days<=365000;
+    private bool RuleDays(string value,out int days)=>int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out days)&&days>=(Operator=="Legacy date since days"?0:1)&&days<=365000;
     private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "Published";
     private static bool RuleDate(string value,out DateOnly date)=>DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date);
     private static bool BookDate(string value,out DateOnly date)
@@ -33,10 +35,12 @@ public sealed class ComicRule
         if(value.Length!=10&&!DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out _))return false;
         date=parsed;return true;
     }
-    private static string PublishedDate(LibraryBook book)
+    private string PublishedDate(LibraryBook book)
     {
-        if(!int.TryParse(book.Year,out int y)||!int.TryParse(book.Field("Month"),out int m)||!int.TryParse(book.Field("Day"),out int d)||
-           y<1||y>9999||m<1||m>12||d<1||d>DateTime.DaysInMonth(y,m))return "";
+        if(!int.TryParse(book.Year,out int y)||y<1||y>9999)return "";
+        bool hasMonth=int.TryParse(book.Field("Month"),out int m),hasDay=int.TryParse(book.Field("Day"),out int d);
+        if(LegacyDateSemantics){m=Math.Clamp(m,1,12);d=Math.Clamp(d,1,DateTime.DaysInMonth(y,m));}
+        else if(!hasMonth||!hasDay||m<1||m>12||d<1||d>DateTime.DaysInMonth(y,m))return "";
         return new DateOnly(y,m,d).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
     }
     public void Validate(int depth = 0)
@@ -90,23 +94,25 @@ public sealed class ComicRule
             "BookmarkCount"=>b.Bookmarks.Count.ToString(CultureInfo.InvariantCulture),
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>(b.Read?100:b.LastPage>0&&int.TryParse(b.Field("PageCount"),out int pages)&&pages>0?Math.Min(99,100L*(b.LastPage+1)/pages):0).ToString(CultureInfo.InvariantCulture),
-            "BlackAndWhite" or "Manga"=>b.Field(Field)??"Unknown",
+            "BlackAndWhite" or "Manga" or "SeriesComplete"=>b.Field(Field)??"Unknown",
             _ => Fields.Contains(Field) ? b.Field(Field) ?? "" : throw new NotSupportedException("Unknown rule field: " + Field)
         };
         if(IsDateOperator(Operator))
         {
             bool matched=false;
+            if(LegacyDateSemantics&&!BookDate(actual,out _))actual="0001-01-01";
             if(BookDate(actual,out var date)&&RelativeDateOperator(Operator)&&RuleDays(Value,out int days)){
                 int age=today.DayNumber-date.DayNumber;
                 // Last N days includes today and the preceding N-1 dates, not future dates.
-                matched=Operator=="Date in last days"?age>=0&&age<days:age>=days;
+                matched=Operator switch {"Date in last days"=>age>=0&&age<days,"Legacy date since days"=>age<=days,_=>age>=days};
             }
             else if(BookDate(actual,out date)&&RuleDate(Value,out var start))matched=Operator switch {
                 "Date is"=>date==start,"Date before"=>date<start,"Date after"=>date>start,
                 "Date between"=>RuleDate(Value2,out var end)&&date>=start&&date<=end,_=>false};
             return Negate?!matched:matched;
         }
-        if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
+        if(MissingNumericAsZero&&!Numeric(actual,out _))actual="0";
+        else if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
         bool match = Operator switch {
