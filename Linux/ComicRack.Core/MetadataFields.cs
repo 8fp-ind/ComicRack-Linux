@@ -4,7 +4,7 @@ namespace ComicRack.Linux.Core;
 
 public static class MetadataFields
 {
-    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime","OpenedTime"];
+    public static readonly string[] CollectionFields=["BookNotes","BookOwner","BookPrice","BookStore","BookAge","BookCondition","BookCollectionStatus","BookLocation","ISBN","Rating","SeriesComplete","AddedTime","ReleasedTime","OpenedTime"];
     public static readonly string[] All = [
         "Series", "Number", "Title", "Volume", "Count", "Year", "Month", "Day", "Publisher", "Imprint",
         "Format", "SeriesGroup", "StoryArc", "AlternateSeries", "AlternateNumber", "AlternateCount",
