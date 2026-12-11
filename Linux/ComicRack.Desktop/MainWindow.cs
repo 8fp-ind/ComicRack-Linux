@@ -72,7 +72,7 @@ public sealed class MainWindow : Window
             Item("Hide selected from smart list",()=>SetSmartExclusions(true)),Item("Clear smart-list exclusions",()=>SetSmartExclusions(false)),
             Item("Edit smart list…",()=>EditSmartList(savedLists.SelectedItem as SavedComicList??throw new InvalidOperationException("Select a smart list."))),
             Item("Add selected to list…",AddToList),Item("Remove from list",RemoveFromList),Item("Delete saved list…",DeleteList));
-        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
+        Group("_Tools",Item("Fetch Comic Vine metadata…",Scrape),Item("Test Comic Vine connection…",TestComicVineConnection),Item("Data Manager…",ManageData),Item("Run Python script…",RunScript),Item("Run native C# script…",RunCSharpScript),Item("Install plugin package…",InstallPlugin),Item("Run installed plugin…",RunInstalledPlugin),Item("Manage installed plugins…",ManagePlugins),Item("Authorize automatic plugin events…",ManageEventTrust),
             Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Finalize verified moves / reclaim disk space…",FinalizeOrganizerMoves),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -398,7 +398,7 @@ public sealed class MainWindow : Window
             panel.Children.Add(go);confirm.Content=panel;
             if(!await confirm.ShowDialog<bool>(this))return;
             library=await Task.Run(()=>LibraryRecovery.Restore(candidate,libraryPath,Path.Combine(Path.GetDirectoryName(libraryPath)!,"recovery")));
-            loadFailed=false;ReloadLists();RebuildFacets();Refresh();
+            loadFailed=false;ReloadLists();RebuildBrowserColumns();RebuildFacets();Refresh();
             status.Text=$"Restored {library.Books.Count:N0} comics. Previous database preserved in recovery folder.";
         }finally{active.Dispose();active=null;}
     }
@@ -1750,6 +1750,38 @@ public sealed class MainWindow : Window
         searchButton.Click+=async(_,_)=>await Search();
         dialog.Opened+=async(_,_)=>{if(!string.IsNullOrWhiteSpace(query.Text))await Search();};
         return await dialog.ShowDialog<OnlineVolume?>(this);
+    }
+
+    private async Task TestComicVineConnection()
+    {
+        RequireWritable();
+        string keyPath=Path.Combine(Path.GetDirectoryName(libraryPath)!,"comicvine.key");
+        var key=new TextBox{Text=LocalApiKey.Load(keyPath),PasswordChar='●',Watermark="Comic Vine API key"};
+        var remember=new CheckBox{Content="Save key after successful test (owner-only plaintext)",IsChecked=false};
+        var note=new TextBlock{Text="Test a read-only volume search with Comic Vine. No comic records or archives are changed.",TextWrapping=TextWrapping.Wrap};
+        var test=new Button{Content="Test connection"};
+        var dialog=new Window{Title="Comic Vine connection test",Width=660,Height=330,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
+        foreach(var control in new Control[]{note,key,remember,test})form.Children.Add(control);
+        dialog.Content=form;
+        bool testing=false;
+        dialog.Closing+=(_,e)=>{if(testing){e.Cancel=true;active?.Cancel();}};
+        test.Click+=async(_,_)=>{
+            if(testing)return;
+            if(string.IsNullOrWhiteSpace(key.Text)){note.Text="Enter an API key.";return;}
+            testing=true;test.IsEnabled=false;key.IsEnabled=false;remember.IsEnabled=false;
+            active=new CancellationTokenSource();
+            try{
+                note.Text="Testing Comic Vine connection…";
+                await new ComicVineClient().TestConnectionAsync(key.Text!,active.Token);
+                if(remember.IsChecked==true)LocalApiKey.Save(keyPath,key.Text!);
+                note.Text="Connection successful. Comic Vine returned a valid volume. No comic metadata changed.";
+                status.Text="Comic Vine connection verified.";
+            }catch(OperationCanceledException){note.Text="Connection test cancelled.";}
+            catch(Exception ex){note.Text="Connection test failed: "+ex.Message;}
+            finally{active.Dispose();active=null;testing=false;test.IsEnabled=true;key.IsEnabled=true;remember.IsEnabled=true;}
+        };
+        await dialog.ShowDialog(this);
     }
 
     private async Task Scrape()

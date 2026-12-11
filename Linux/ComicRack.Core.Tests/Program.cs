@@ -1172,6 +1172,8 @@ try
         var patch=ComicVineClient.Patch(detailed);
         Check(patch["Writer"]=="Writer A"&&patch["Penciller"]=="Artist B"&&patch["Characters"]=="Batman"&&patch["StoryArc"]=="Arc A","Map detailed Comic Vine credits to metadata");
         Check(mock.Requests.Count==4&&mock.Requests[0].Contains("Batman%20%26%20Robin")&&mock.Requests[2].Contains("offset=1"),"Encode search and request next page");
+        await cv.TestConnectionAsync("fixture-key");
+        Check(mock.Requests.Count==5&&mock.Requests[4].Contains("limit=1"),"Read-only Comic Vine connection probe");
     }
 
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();

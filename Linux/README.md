@@ -272,3 +272,8 @@ All six Organizer development builds 48711557732 through 48712257679 passed core
 ## Release readiness improvements
 
 Build 48713723883 passed all jobs. Data Manager now supports editing complete nested profiles through a validated advanced structured editor that saves a separate copy, preserving the original. Native graphical editing of arbitrary legacy hierarchies remains incomplete. Library columns can be selected and reordered, with persistent settings and defaults. Comic Vine retries temporary HTTP 429/502/503/504 and transport failures twice, respects Retry-After up to 60 seconds, and reports incomplete pagination. Fixture tests exercise these changes; no live API credentials are available in CI. The new commit requires full verification. Original Windows-specific plugin parity, real-library/desktop tests and upstream distribution permission are still release gates. No version 1.0 claim is made.
+
+
+## Release validation and provenance
+
+A read-only Comic Vine connection test is available in Tools, with optional saving only after a successful probe. This helps validate a real credential without touching comic metadata. The latest workflow copies the original root and application notices, release checklist and exact build/source identifier into both portable payload and DEB documentation. Mint container tests now verify reinstall and removal preserve a user-data marker. Library restore also reapplies saved column settings. See RELEASE-CHECKLIST.md for real-world validation and rights-holder review. These changes do not resolve conflicting upstream license notices or prove a live API/physical desktop test. New CI verification is required.

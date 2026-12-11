@@ -98,7 +98,14 @@ jobs:
         run: |
           set -eu
           mkdir -p /tmp/cr-package/DEBIAN /tmp/cr-package/opt/comicrack-linux /tmp/cr-package/usr/bin /tmp/cr-package/usr/share/applications /tmp/cr-package/usr/share/icons/hicolor/scalable/apps
+          mkdir -p /tmp/comicrack-publish/NOTICE
+          cp LICENSE.txt /tmp/comicrack-publish/NOTICE/Upstream-Source-LICENSE.txt
+          cp ComicRack/Output/License.txt /tmp/comicrack-publish/NOTICE/Upstream-Application-License.txt
+          cp Linux/RELEASE-CHECKLIST.md /tmp/comicrack-publish/NOTICE/
+          printf 'Source commit: %s\nSource: https://github.com/%s/tree/%s\nBuild: https://github.com/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > /tmp/comicrack-publish/NOTICE/BUILD-INFO.txt
           cp -a /tmp/comicrack-publish/. /tmp/cr-package/opt/comicrack-linux/
+          mkdir -p /tmp/cr-package/usr/share/doc/comicrack-linux-preview
+          cp -a /tmp/comicrack-publish/NOTICE/. /tmp/cr-package/usr/share/doc/comicrack-linux-preview/
           ln -s /opt/comicrack-linux/ComicRack.Linux /tmp/cr-package/usr/bin/comicrack-linux
           cat > /tmp/cr-package/DEBIAN/control <<'EOF'
           Package: comicrack-linux-preview
@@ -186,6 +193,15 @@ jobs:
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-covers
               runuser -u cr-test -- timeout 90s xvfb-run -a comicrack-linux --smoke-reader
               runuser -u cr-test -- timeout 120s comicrack-linux --smoke-cache
+              test -f /usr/share/doc/comicrack-linux-preview/BUILD-INFO.txt
+              test -f /usr/share/doc/comicrack-linux-preview/Upstream-Source-LICENSE.txt
+              test -f /usr/share/doc/comicrack-linux-preview/Upstream-Application-License.txt
+              runuser -u cr-test -- mkdir -p /home/cr-test/.local/share/comicrack-linux
+              runuser -u cr-test -- sh -c "printf preserved > /home/cr-test/.local/share/comicrack-linux/upgrade-marker"
+              apt-get install -y --reinstall /packages/comicrack-linux-preview_0.1.0_amd64.deb
+              test "$(cat /home/cr-test/.local/share/comicrack-linux/upgrade-marker)" = preserved
+              runuser -u cr-test -- timeout 60s xvfb-run -a comicrack-linux --smoke-ui
               apt-get remove -y comicrack-linux-preview
               test ! -e /usr/bin/comicrack-linux
+              test "$(cat /home/cr-test/.local/share/comicrack-linux/upgrade-marker)" = preserved
             '

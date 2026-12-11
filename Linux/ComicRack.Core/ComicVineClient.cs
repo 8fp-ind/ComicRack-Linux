@@ -93,6 +93,13 @@ public sealed class ComicVineClient
         catch(OperationCanceledException) when(!token.IsCancellationRequested){throw new IOException("Comic Vine request timed out.");}
         finally{gate.Release();}
     }
+    public async Task TestConnectionAsync(string key,CancellationToken token=default)
+    {
+        using var json=await Request(key,"search/",new Dictionary<string,string>{
+            ["query"]="Batman",["resources"]="volume",["limit"]="1",["field_list"]="id"},token);
+        if(!json.RootElement.TryGetProperty("results",out var results)||results.ValueKind!=JsonValueKind.Array||!results.EnumerateArray().Any(v=>Int(v,"id")>0))
+            throw new IOException("Comic Vine returned no valid volume for the connection test.");
+    }
     public async Task<IReadOnlyList<OnlineVolume>> SearchVolumesAsync(string key,string query,CancellationToken token=default)
     {
         if(string.IsNullOrWhiteSpace(query))throw new ArgumentException("Enter a series title.");
