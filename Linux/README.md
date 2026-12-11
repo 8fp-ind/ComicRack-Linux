@@ -327,3 +327,8 @@ The graphical profile editor can import selected original user.ini settings or c
 ### Comic Vine volume matching
 
 Series/volume batches now separate different publishers, and online volume suggestions are ranked by exact title, publisher and earliest available publication year without automatic selection. Explicit volume IDs are fetched from the provider, validated and presented for user confirmation instead of being accepted unverified. All requests, including retries, observe the configured request interval. Fixture tests cover verification, distinct publisher grouping and ranking. A live credential and actual multi-run validation are still required for release; new CI verification is pending.
+
+
+### Desktop workspace management
+
+Named browser workspaces persist columns, search text, read/error status, series/publisher facets, selected list and sort/direction. Save or explicitly replace a workspace from View, switch from the toolbar, and remove unwanted presets in Manage workspaces. Missing facets and deleted lists fall back to the unfiltered library rather than blocking the UI. This is native saved browser state, not import of original Windows docking-panel/workspace files. New regression tests require CI verification.

@@ -51,6 +51,23 @@ public sealed class LibraryBook
         (Read ? "  [Read]" : "") + (ScanError == null ? "" : "  [Error]");
 }
 
+public sealed record BrowserWorkspace(string Name,string[] Columns,string Search,string Filter,string? Series,string? Publisher,int SortIndex,bool Descending,Guid? ListId)
+{
+    public override string ToString()=>Name;
+    public void Validate(){
+        if(string.IsNullOrWhiteSpace(Name)||Name.Length>100||Name.Any(char.IsControl)||Columns==null||Columns.Length is <1 or >10||
+           Columns.Distinct(StringComparer.Ordinal).Count()!=Columns.Length||Columns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c))||
+           Search==null||Search.Length>4096||Filter is not ("All" or "Unread" or "Read" or "Errors")||SortIndex<0||SortIndex>11)
+            throw new InvalidDataException("Invalid browser workspace.");
+    }
+    public static List<BrowserWorkspace> Upsert(IEnumerable<BrowserWorkspace> existing,BrowserWorkspace workspace){
+        workspace.Validate();var list=existing.ToList();
+        int index=list.FindIndex(w=>w.Name.Equals(workspace.Name,StringComparison.OrdinalIgnoreCase));
+        if(index>=0)list[index]=workspace;
+        else{if(list.Count>=128)throw new InvalidOperationException("Workspace limit reached.");list.Add(workspace);}
+        return list;
+    }
+}
 public sealed class LocalLibrary
 {
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
@@ -58,6 +75,7 @@ public sealed class LocalLibrary
     public static readonly string[] DefaultBrowserColumns=["Series","Number","Volume","Title","Year","Publisher","Status"];
     public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress","Rating","BookOwner","BookCondition","BookLocation","ISBN"}).ToArray();
     public List<string> BrowserColumns {get;set;}=DefaultBrowserColumns.ToList();
+    public List<BrowserWorkspace> BrowserWorkspaces {get;set;}=new();
     public List<LibraryBook> Books { get; set; } = new();
     public List<SavedComicList> Lists { get; set; } = new();
     public List<DataRuleSet> DataRules { get; set; } = new();

@@ -31,6 +31,10 @@ public static class LibraryRecovery
         }
         if(library.BrowserColumns==null||library.BrowserColumns.Count==0||library.BrowserColumns.Distinct(StringComparer.Ordinal).Count()!=library.BrowserColumns.Count||library.BrowserColumns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c)))
             throw new InvalidDataException("Invalid browser column configuration.");
+        if(library.BrowserWorkspaces==null||library.BrowserWorkspaces.Count>128||library.BrowserWorkspaces.Any(w=>w==null)||
+           library.BrowserWorkspaces.Select(w=>w.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.BrowserWorkspaces.Count)
+            throw new InvalidDataException("Invalid browser workspace collection.");
+        foreach(var workspace in library.BrowserWorkspaces)workspace.Validate();
         library.OrganizerImportedFilter?.Validate();library.OrganizerFormatting?.Validate();
         if(library.OrganizerProfiles==null||library.OrganizerProfiles.Count>256||library.OrganizerProfiles.Any(p=>p==null)||
            library.OrganizerProfiles.Select(p=>p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=library.OrganizerProfiles.Count)

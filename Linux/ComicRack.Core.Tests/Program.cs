@@ -1196,6 +1196,14 @@ try
     Check(dataPreviewExists&&File.ReadAllText(dataPreviewCsv)==dataPreviewText,"Data Manager preview report refuses overwrite");
     var editedStageSix=DataPresetExchange.ParseEdited(DataPresetExchange.EditableJson(LegacyDataManagerImport.Import(stageSixFixture)).Replace("12 / {Volume}","24 / {Volume}"));
     Check(DataManager.Preview(new[]{stageSixNonzero},editedStageSix).Single().Changes.Single().After=="8","Editable hierarchical profile validates and changes nested actions");
+    var workspace=new BrowserWorkspace("Unread run",new[]{"Series","Number","Rating"},"Batman","Unread","Batman","DC",8,true,Guid.NewGuid());
+    var workspaceList=BrowserWorkspace.Upsert(Array.Empty<BrowserWorkspace>(),workspace);
+    workspaceList=BrowserWorkspace.Upsert(workspaceList,workspace with{Name="unread run",Search="Detective"});
+    Check(workspaceList.Count==1&&workspaceList[0].Search=="Detective","Workspace names are case-insensitive and replaceable");
+    var workspaceLibrary=new LocalLibrary{BrowserWorkspaces=workspaceList};
+    workspaceLibrary.Save(libraryFile);
+    var workspaceReload=LibraryRecovery.ReadValidated(libraryFile).BrowserWorkspaces.Single();
+    Check(workspaceReload.Columns.SequenceEqual(workspace.Columns)&&workspaceReload.ListId==workspace.ListId&&workspaceReload.Descending,"Workspace layout, list and sort settings persist");
     var columnLibrary=new LocalLibrary{BrowserColumns=new(){"Series","Writer","ReadingProgress"}};
     columnLibrary.Save(libraryFile);
     Check(LibraryRecovery.ReadValidated(libraryFile).BrowserColumns.SequenceEqual(columnLibrary.BrowserColumns),"Custom browser columns persist in order");
