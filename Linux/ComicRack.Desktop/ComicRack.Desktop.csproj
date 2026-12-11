@@ -3,7 +3,6 @@
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <AssemblyName>ComicRack.Linux</AssemblyName>
-    <Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ComicRack.Core/ComicRack.Core.csproj" />
