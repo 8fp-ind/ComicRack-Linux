@@ -32,3 +32,7 @@ Use RELEASE-CHECKLIST.md for the remaining real-world, performance, release and 
 ## Group 3 continuation — calendar smart lists
 
 The native smart-list editor now offers Date is, Date before, Date after and Date between for Published, AddedTime and ReleasedTime. Dates use YYYY-MM-DD and compare the stored calendar date without host timezone conversion. Published requires a complete valid year/month/day; absent or invalid dates do not match positive date rules. This does not import original date matcher operator codes. Regression coverage includes timezone boundaries, leap days, invalid ranges and JSON reload. The current revision must pass CI before it is promoted.
+
+## Group 3 continuation — rolling dates and collection admission
+
+The previous calendar rule and package preflight builds passed all four jobs (48790322193 and 48789784175). Native rolling date rules now support the last N calendar dates (including today, excluding future dates) and dates at least N days old. A single local reference date is used throughout each resolved list and its nested groups. Newly scanned native records receive their actual admission timestamp as library-only metadata; historical records lacking dates are left unknown and explicit or imported dates are preserved. This does not implement the original Windows relative-date matcher serialization. New tests cover boundaries, nested rules and rescans; current CI verification is required.
