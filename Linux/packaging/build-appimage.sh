@@ -14,7 +14,7 @@ EOF
 chmod 755 "$work/AppDir/AppRun"
 cat > "$work/AppDir/comicrack-linux.desktop" <<'EOF'
 [Desktop Entry]
-Name=ComicRack Linux (1.0 RC)
+Name=ComicRack Linux
 Exec=ComicRack.Linux %F
 MimeType=application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cbz;application/x-cbr;application/x-cb7;application/x-cbt;
 Icon=comicrack-linux
