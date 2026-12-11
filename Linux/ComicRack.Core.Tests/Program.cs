@@ -1601,6 +1601,25 @@ try
     try{new BrowserPaneLayout("Top",20).Validate();}catch(InvalidDataException){invalidPane=true;}
     Check(invalidPane,"Unsupported pane positions and sizes fail validation");
     
+    string legacyWorkspacePath=Path.Combine(directory,"legacy-workspace.xml");
+    File.WriteAllText(legacyWorkspacePath,"""
+        <DisplayWorkspace>
+          <Name>Original layout</Name>
+          <DatabaseView BrowserSplit="320" ShowBrowser="false">
+            <ItemViewConfig SortKey="20,1" ItemSortOrder="Descending">
+              <Columns><Column Id="20"/><Column Id="1"/><Column Id="7" Visible="false"/><Column Id="999"/></Columns>
+            </ItemViewConfig>
+          </DatabaseView>
+        </DisplayWorkspace>
+        """);
+    var legacyWorkspace=LegacyWorkspaceImport.Read(legacyWorkspacePath);
+    Check(legacyWorkspace.Workspace.Name=="Original layout"&&legacyWorkspace.Workspace.Columns.SequenceEqual(new[]{"Publisher","Series"})&&legacyWorkspace.Workspace.SortIndex==1&&legacyWorkspace.Workspace.Descending,"Original Windows workspace columns and sort migrate");
+    Check(legacyWorkspace.Workspace.PaneLayout==new BrowserPaneLayout("Hidden",320)&&legacyWorkspace.Warnings.Any(w=>w.Contains("999"))&&legacyWorkspace.Warnings.Any(w=>w.Contains("Secondary")),"Workspace import reports unsupported configuration");
+    File.WriteAllText(legacyWorkspacePath,"<!DOCTYPE DisplayWorkspace [<!ENTITY forbidden SYSTEM 'file:///etc/passwd'>]><DisplayWorkspace><Name>&forbidden;</Name></DisplayWorkspace>");
+    bool blockedWorkspaceEntity=false;
+    try{LegacyWorkspaceImport.Read(legacyWorkspacePath);}catch(System.Xml.XmlException){blockedWorkspaceEntity=true;}
+    Check(blockedWorkspaceEntity,"Workspace import prohibits XML external entities");
+    
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
     var large = new LocalLibrary();
     large.Merge(Enumerable.Range(0, 50000).Select(n => new LibraryBook {
