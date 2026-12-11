@@ -84,7 +84,7 @@ public sealed class LocalLibrary
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
         { ".cbz", ".cbr", ".cb7", ".cbt", ".zip", ".rar", ".7z", ".tar", ".pdf" };
     public static readonly string[] DefaultBrowserColumns=["Series","Number","Volume","Title","Year","Publisher","Status"];
-    public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress","Rating","BookOwner","BookCondition","BookLocation","ISBN"}).ToArray();
+    public static readonly string[] AvailableBrowserColumns=DefaultBrowserColumns.Concat(new[]{"Writer","Penciller","CoverArtist","Genre","Tags","Format","PageCount","FileName","FileSize","ReadingProgress","Rating","BookOwner","BookCondition","BookCollectionStatus","BookLocation","ISBN","AddedTime","ReleasedTime","OpenedTime","Imprint","Count","AlternateSeries","AlternateNumber","AlternateCount","Month","Day","Inker","Colorist","Letterer","Editor","Translator","LanguageISO","AgeRating","BlackAndWhite","Manga","CommunityRating","BookPrice","BookAge","BookStore","SeriesComplete","Characters","Teams","Locations","Web","ScanInformation","StoryArc","SeriesGroup","MainCharacterOrTeam","Review"}).ToArray();
     public List<string> BrowserColumns {get;set;}=DefaultBrowserColumns.ToList();
     public List<BrowserWorkspace> BrowserWorkspaces {get;set;}=new();
     public BrowserPaneLayout BrowserLayout {get;set;}=BrowserPaneLayout.Default;
