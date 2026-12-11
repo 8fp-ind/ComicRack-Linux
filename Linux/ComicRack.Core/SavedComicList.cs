@@ -17,10 +17,12 @@ public sealed class ComicRule
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
     public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published"}).ToArray();
-    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between"];
+    public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days"];
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
-    private static bool IsDateOperator(string op)=>op is "Date is" or "Date before" or "Date after" or "Date between";
+    private static bool RelativeDateOperator(string op)=>op is "Date in last days" or "Date older than days";
+    private static bool IsDateOperator(string op)=>RelativeDateOperator(op)||op is "Date is" or "Date before" or "Date after" or "Date between";
+    private static bool RuleDays(string value,out int days)=>int.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out days)&&days>=1&&days<=365000;
     private static bool DateField(string field)=>field is "AddedTime" or "ReleasedTime" or "Published";
     private static bool RuleDate(string value,out DateOnly date)=>DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date);
     private static bool BookDate(string value,out DateOnly date)
@@ -51,8 +53,13 @@ public sealed class ComicRule
         if(Field=="CustomValue"&&string.IsNullOrWhiteSpace(CustomValueName))throw new ArgumentException("Custom rule requires a named custom field.");
         if(IsDateOperator(Operator))
         {
-            if(!DateField(Field)||!RuleDate(Value,out var start))throw new ArgumentException("Date rules require AddedTime, ReleasedTime or Published and a YYYY-MM-DD date.");
-            if(Operator=="Date between"&&(!RuleDate(Value2,out var end)||end<start))throw new ArgumentException("Enter an inclusive YYYY-MM-DD date range.");
+            if(!DateField(Field))throw new ArgumentException("Date rules require AddedTime, ReleasedTime or Published.");
+            if(RelativeDateOperator(Operator)){
+                if(!RuleDays(Value,out _))throw new ArgumentException("Enter a whole number of days from 1 to 365000.");
+            }else{
+                if(!RuleDate(Value,out var start))throw new ArgumentException("Enter a YYYY-MM-DD date.");
+                if(Operator=="Date between"&&(!RuleDate(Value2,out var end)||end<start))throw new ArgumentException("Enter an inclusive YYYY-MM-DD date range.");
+            }
         }
         if(Operator=="Regex") _=new Regex(Value,IgnoreCase?RegexOptions.IgnoreCase:RegexOptions.None,TimeSpan.FromMilliseconds(100));
         if(Operator is "Numeric equals" or "Greater than" or "Less than" or "Between")
@@ -61,11 +68,12 @@ public sealed class ComicRule
             if(Operator=="Between" && (!Numeric(Value2,out var max)||max<min)) throw new ArgumentException("Enter a valid numeric range.");
         }
     }
-    public bool Matches(LibraryBook b)
+    public bool Matches(LibraryBook b)=>Matches(b,DateOnly.FromDateTime(DateTime.Today));
+    public bool Matches(LibraryBook b,DateOnly today)
     {
         if(Children != null)
         {
-            bool grouped = MatchAny ? Children.Any(r=>r.Matches(b)) : Children.All(r=>r.Matches(b));
+            bool grouped = MatchAny ? Children.Any(r=>r.Matches(b,today)) : Children.All(r=>r.Matches(b,today));
             return Negate ? !grouped : grouped;
         }
         if(LegacyModifier!=null){bool legacy=LegacyDataOperations.Match(Field,LegacyModifier,Value,b,CustomValueName);return Negate?!legacy:legacy;}
@@ -88,7 +96,12 @@ public sealed class ComicRule
         if(IsDateOperator(Operator))
         {
             bool matched=false;
-            if(BookDate(actual,out var date)&&RuleDate(Value,out var start))matched=Operator switch {
+            if(BookDate(actual,out var date)&&RelativeDateOperator(Operator)&&RuleDays(Value,out int days)){
+                int age=today.DayNumber-date.DayNumber;
+                // Last N days includes today and the preceding N-1 dates, not future dates.
+                matched=Operator=="Date in last days"?age>=0&&age<days:age>=days;
+            }
+            else if(BookDate(actual,out date)&&RuleDate(Value,out var start))matched=Operator switch {
                 "Date is"=>date==start,"Date before"=>date<start,"Date after"=>date>start,
                 "Date between"=>RuleDate(Value2,out var end)&&date>=start&&date<=end,_=>false};
             return Negate?!matched:matched;
@@ -144,6 +157,7 @@ public sealed class SavedComicList
     public override string ToString() => Name + (UnsupportedReason != null ? " [unsupported]" : FolderMode!=null?" [folder]":ScriptSource!=null?" [script snapshot]":Smart ? " [smart]" : "");
     public IEnumerable<LibraryBook> Resolve(IEnumerable<LibraryBook> books,IEnumerable<SavedComicList>? lists=null)
     {
+        var today=DateOnly.FromDateTime(DateTime.Today);
         var all=books.ToArray();
         var index=(lists??[]).ToDictionary(l=>l.Id);
         var visiting=new HashSet<Guid>();
@@ -176,7 +190,7 @@ public sealed class SavedComicList
                         if(list.NotInBaseList){var ids=dependency.Select(b=>b.Id).ToHashSet();candidates=all.Where(b=>!ids.Contains(b.Id));}
                         else candidates=dependency;
                     }else if(list.NotInBaseList)candidates=[];
-                    result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b)):list.Rules.All(r=>r.Matches(b)));
+                    result=candidates.Where(b=>list.MatchAny?list.Rules.Any(r=>r.Matches(b,today)):list.Rules.All(r=>r.Matches(b,today)));
                     if(list.MaxResults>0&&list.LimitRandom){
                         var randomized=result.OrderBy(b=>b.Id).ToArray();
                         // Match the original ListExtensions.Randomize algorithm, including its final-index behavior.
