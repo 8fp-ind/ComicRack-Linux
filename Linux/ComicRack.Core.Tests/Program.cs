@@ -1248,6 +1248,12 @@ try
         Check(mock.Requests.Count==4&&mock.Requests[0].Contains("Batman%20%26%20Robin")&&mock.Requests[2].Contains("offset=1"),"Encode search and request next page");
         await cv.TestConnectionAsync("fixture-key");
         Check(mock.Requests.Count==5&&mock.Requests[4].Contains("limit=1"),"Read-only Comic Vine connection probe");
+        var verifiedVolume=await cv.GetVolumeAsync("fixture-key",123);
+        Check(verifiedVolume.Id==123&&verifiedVolume.Publisher=="DC","Explicit volume ID is verified against provider response");
+        var sameNames=ComicVineBatch.Group(new[]{new LibraryBook{Series="Batman",Volume="1",Publisher="DC",Year="2020"},new LibraryBook{Series="Batman",Volume="1",Publisher="Other",Year="2020"}});
+        Check(sameNames.Count==2,"Identically named series from different publishers remain distinct");
+        var ranked=ComicVineBatch.RankVolumes(sameNames.Single(r=>r.Publisher=="DC"),new[]{new OnlineVolume(999,"Batman","2020","Other",5),new OnlineVolume(123,"Batman","2020","DC",5)});
+        Check(ranked[0].Id==123,"Volume suggestions prioritize matching publisher and title");
     }
 
     var scaleTimer=System.Diagnostics.Stopwatch.StartNew();
@@ -1278,6 +1284,7 @@ sealed class FixtureComicVineHandler : HttpMessageHandler
         string body=request.RequestUri.AbsolutePath switch
         {
             "/api/search/"=>"""{"status_code":1,"results":[{"id":123,"name":"Batman & Robin","start_year":2020,"publisher":{"name":"DC"},"count_of_issues":2}]}""",
+            "/api/volume/4050-123/"=>"""{"status_code":1,"results":{"id":123,"name":"Batman & Robin","start_year":2020,"publisher":{"name":"DC"},"count_of_issues":2}}""",
             "/api/issues/" when url.Contains("offset=0")=>"""{"status_code":1,"number_of_total_results":2,"results":[{"id":201,"issue_number":"1","name":"One"}]}""",
             "/api/issues/"=>"""{"status_code":1,"number_of_total_results":2,"results":[{"id":202,"issue_number":"2","name":"Two"}]}""",
             "/api/issue/4000-202/"=>"""{"status_code":1,"results":{"id":202,"issue_number":"2","name":"Two","person_credits":[{"name":"Writer A","role":"writer"},{"name":"Artist B","role":"penciler, cover"}],"character_credits":[{"name":"Batman"}],"story_arc_credits":[{"name":"Arc A"}],"volume":{"name":"Batman & Robin"}}}""",

@@ -322,3 +322,8 @@ AddedDate/ReleasedDate naming uses explicit invariant .NET date formats on avail
 ### Legacy Data Manager preferences
 
 The graphical profile editor can import selected original user.ini settings or configure them directly. SortLists sorts legacy list actions and captures; CaseSensitive maps to the original implementation's inverted Replace comparison; BreakAfterFirstError stops the preview after the first per-book error (no metadata is changed until separate apply). Root preferences persist with native JSON profiles and inherit through nested groups. Only these three behavior settings are imported; original logging, time stamps and UI preferences are not. New CI verification is required.
+
+
+### Comic Vine volume matching
+
+Series/volume batches now separate different publishers, and online volume suggestions are ranked by exact title, publisher and earliest available publication year without automatic selection. Explicit volume IDs are fetched from the provider, validated and presented for user confirmation instead of being accepted unverified. All requests, including retries, observe the configured request interval. Fixture tests cover verification, distinct publisher grouping and ranking. A live credential and actual multi-run validation are still required for release; new CI verification is pending.

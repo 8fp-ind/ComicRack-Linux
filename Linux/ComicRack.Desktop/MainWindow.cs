@@ -1765,24 +1765,32 @@ public sealed class MainWindow : Window
         var skip=new Button{Content="Skip run"};
         choices.SelectionChanged+=(_,_)=>choose.IsEnabled=choices.SelectedItem is OnlineVolume;
         choose.Click+=(_,_)=>dialog.Close(choices.SelectedItem as OnlineVolume);
-        exact.Click+=(_,_)=>{
-            if(int.TryParse(id.Text,out var parsed)&&parsed>0)dialog.Close(new OnlineVolume(parsed,"","", "",0));
-            else statusText.Text="Enter a positive volume ID.";
-        };
-        skip.Click+=(_,_)=>dialog.Close(null);
+         skip.Click+=(_,_)=>dialog.Close(null);
         bottom.Children.Add(choose);bottom.Children.Add(exact);bottom.Children.Add(skip);DockPanel.SetDock(bottom,Dock.Bottom);dock.Children.Add(bottom);dock.Children.Add(choices);dialog.Content=dock;
         bool searching=false,closed=false;
         using var searchLifetime=CancellationTokenSource.CreateLinkedTokenSource(token);
         async Task Search()
         {
-            if(searching||closed)return;searching=true;searchButton.IsEnabled=false;statusText.Text="Searching Comic Vine…";
+            if(searching||closed)return;searching=true;searchButton.IsEnabled=false;exact.IsEnabled=false;choose.IsEnabled=false;statusText.Text="Searching Comic Vine…";
             try{
                 var volumes=await client.SearchVolumesAsync(key,query.Text??"",searchLifetime.Token);
-                if(!closed){choices.ItemsSource=volumes;statusText.Text=volumes.Count==0?"No matches; change the title or enter the exact ID.":$"{volumes.Count} possible volumes.";}
+                if(!closed){choices.ItemsSource=ComicVineBatch.RankVolumes(run,volumes);statusText.Text=volumes.Count==0?"No matches; change the title or enter the exact ID.":$"{volumes.Count} possible volumes.";}
             }catch(OperationCanceledException){if(!closed)dialog.Close(null);}
             catch(Exception ex){if(!closed)statusText.Text=ex.Message;}
-            finally{searching=false;if(!closed)searchButton.IsEnabled=true;}
+            finally{searching=false;if(!closed){searchButton.IsEnabled=true;exact.IsEnabled=true;choose.IsEnabled=choices.SelectedItem is OnlineVolume;}}
         }
+        exact.Click+=async(_,_)=>{
+            if(searching||closed)return;
+            if(!int.TryParse(id.Text,out int parsed)||parsed<=0){statusText.Text="Enter a positive volume ID.";return;}
+            searching=true;exact.IsEnabled=false;searchButton.IsEnabled=false;choose.IsEnabled=false;
+            try{
+                statusText.Text="Verifying volume ID…";
+                var found=await client.GetVolumeAsync(key,parsed,searchLifetime.Token);
+                if(!closed){choices.ItemsSource=new[]{found};choices.SelectedIndex=0;statusText.Text="Verified volume. Review the details, then select Use selected volume.";}
+            }catch(OperationCanceledException){if(!closed)dialog.Close(null);}
+            catch(Exception ex){if(!closed)statusText.Text=ex.Message;}
+            finally{searching=false;if(!closed){exact.IsEnabled=true;searchButton.IsEnabled=true;choose.IsEnabled=choices.SelectedItem is OnlineVolume;}}
+        };
         using var cancellation=token.Register(()=>Avalonia.Threading.Dispatcher.UIThread.Post(()=>{if(!closed)dialog.Close(null);}));
         dialog.Closed+=(_,_)=>{closed=true;searchLifetime.Cancel();};
         searchButton.Click+=async(_,_)=>await Search();
