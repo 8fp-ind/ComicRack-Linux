@@ -40,6 +40,7 @@ public sealed class LibraryBook
     public string Publisher { get; set; } = "";
     public string Year { get; set; } = "";
     public int LastPage { get; set; }
+    public int? FurthestPageRead { get; set; }
     public List<int> Bookmarks { get; set; } = new();
     public bool RightToLeft { get; set; }
     public bool Read { get; set; }
@@ -174,6 +175,7 @@ public sealed class LocalLibrary
                 book.OriginalXml ??= old.OriginalXml;
                 book.ImportedFileSize ??=old.ImportedFileSize;
                 book.LastPage = old.LastPage;
+                book.FurthestPageRead = old.FurthestPageRead;
                 book.Bookmarks = old.Bookmarks.ToList();
                 book.RightToLeft = old.RightToLeft;
                 book.Read = old.Read;
