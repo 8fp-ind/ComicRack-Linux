@@ -354,7 +354,7 @@ try
     var statusBook=new LibraryBook{Path=first,Series="Status",Read=true};
     statusBook.ApplyFields(new Dictionary<string,string?>{["Manga"]="YesAndRightToLeft",["BlackAndWhite"]="No"},true);
     Check(statusProfile.Error==null&&LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status - Finished - Manga - Color.cbr","Imported read and yes/no naming conditions");
-    statusBook.Read=false;statusBook.LastPage=4;statusBook.ApplyFields(new Dictionary<string,string?>{["PageCount"]="10",["Manga"]="Unknown","BlackAndWhite"]="Unknown"},true);
+    statusBook.Read=false;statusBook.LastPage=4;statusBook.ApplyFields(new Dictionary<string,string?>{["PageCount"]="10",["Manga"]="Unknown",["BlackAndWhite"]="Unknown"},true);
     Check(LibraryOrganizer.BuildRelativePath(statusBook,statusProfile.Template!)=="Status.cbr"&&LibraryOrganizer.BuildRelativePath(statusBook,"{Series}{ReadStatus(gt,40,In progress)| - |}")=="Status - In progress.cbr","Native read status and missing enum handling");
     File.WriteAllText(legacyOrganizerPath,"""
         <Profile Name="Multiple values"><FileTemplate>{&lt;series&gt;}{ - &lt;writer( + )(series)&gt;}</FileTemplate></Profile>
