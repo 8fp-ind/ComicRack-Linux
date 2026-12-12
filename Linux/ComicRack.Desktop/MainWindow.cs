@@ -18,6 +18,12 @@ public sealed class MainWindow : Window
     private readonly ComboBox workspaceChoice=new(){MinWidth=150,PlaceholderText="Saved workspace"};
     private bool switchingWorkspace;
     private readonly Grid browserLayoutGrid=new();
+    private readonly DockPanel independentDock=new();
+    private readonly ScrollViewer detailsPane=new();
+    private readonly StackPanel detailsContent=new(){Spacing=8,Margin=new Thickness(10)};
+    private Window? floatingLists,floatingDetails;
+    private bool changingDock;
+    private bool windowOpened;
     private readonly ScrollViewer browserSidebar=new();
     private readonly DockPanel browserMain=new();
     private readonly TextBox search = new() { Watermark = "Search titles, creators, characters, tags…" };
@@ -114,9 +120,10 @@ public sealed class MainWindow : Window
         sidebar.Children.Add(ActionButton("Delete saved list", DeleteList));
         ReloadLists();
         savedLists.SelectionChanged += (_, _) => {if(!switchingWorkspace)Refresh();};
-        sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
-        sidebar.Children.Add(details);
-        sidebar.Children.Add(cover);
+        detailsContent.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
+        detailsContent.Children.Add(details);
+        detailsContent.Children.Add(cover);
+        detailsPane.Content=detailsContent;
         var center=browserLayoutGrid;
         browserSidebar.Content=sidebar;center.Children.Add(browserSidebar);
         var browser=browserMain;
@@ -130,7 +137,10 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(columnHeader,Dock.Top);browser.Children.Add(columnHeader);
         RebuildBrowserColumns();
         browser.Children.Add(list);
-        center.Children.Add(browser);ApplyPaneLayout(library.BrowserLayout);
+        center.Children.Add(browser);
+        independentDock.Children.Add(center);
+        ApplyPaneLayout(library.BrowserLayout);
+        Opened+=(_,_)=>{windowOpened=true;ApplyPaneLayout(library.BrowserLayout);};
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         sort.SelectionChanged += (_,_) => {if(!switchingWorkspace)Refresh();};
@@ -155,7 +165,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
         DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
         DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
-        root.Children.Add(center); Content = root;
+        root.Children.Add(independentDock); Content = root;
         searchDelay.Tick+=(_,_)=>{searchDelay.Stop();Refresh();};
         search.TextChanged+=(_,_)=>{searchDelay.Stop();searchDelay.Start();};
         Closed+=(_,_)=>searchDelay.Stop();
@@ -242,27 +252,62 @@ public sealed class MainWindow : Window
     private void ApplyPaneLayout(BrowserPaneLayout layout)
     {
         layout.Validate();
-        browserSidebar.IsVisible=layout.Dock!="Hidden";
-        bool vertical=layout.Dock is "Top" or "Bottom";
-        browserLayoutGrid.ColumnDefinitions=new ColumnDefinitions(vertical?"*":layout.Dock=="Hidden"?"0,*":layout.Dock=="Right"?"*,"+layout.Width:layout.Width+",*");
-        browserLayoutGrid.RowDefinitions=new RowDefinitions(vertical?(layout.Dock=="Top"?layout.Width+",*":"*,"+layout.Width):"*");
-        Grid.SetColumn(browserSidebar,!vertical&&layout.Dock=="Right"?1:0);
-        Grid.SetColumn(browserMain,vertical||layout.Dock=="Right"?0:1);
-        Grid.SetRow(browserSidebar,layout.Dock=="Bottom"?1:0);
-        Grid.SetRow(browserMain,layout.Dock=="Top"?1:0);
+        changingDock=true;
+        try{
+            if(floatingLists!=null){floatingLists.Content=null;floatingLists.Close();floatingLists=null;}
+            if(floatingDetails!=null){floatingDetails.Content=null;floatingDetails.Close();floatingDetails=null;}
+            var sidebar=(StackPanel)browserSidebar.Content!;
+            sidebar.Children.Remove(detailsPane);
+            independentDock.Children.Remove(detailsPane);
+            browserLayoutGrid.Children.Remove(browserSidebar);
+            browserSidebar.IsVisible=layout.Dock!="Hidden";
+            bool vertical=layout.Dock is "Top" or "Bottom";
+            bool detached=layout.Dock is "Hidden" or "Floating";
+            browserLayoutGrid.ColumnDefinitions=new ColumnDefinitions(vertical||detached?"*":layout.Dock=="Right"?"*,"+layout.Width:layout.Width+",*");
+            browserLayoutGrid.RowDefinitions=new RowDefinitions(vertical?(layout.Dock=="Top"?layout.Width+",*":"*,"+layout.Width):"*");
+            Grid.SetColumn(browserSidebar,!vertical&&layout.Dock=="Right"?1:0);
+            Grid.SetColumn(browserMain,vertical||detached||layout.Dock=="Right"?0:1);
+            Grid.SetRow(browserSidebar,layout.Dock=="Bottom"?1:0);
+            Grid.SetRow(browserMain,layout.Dock=="Top"?1:0);
+            if(!detached)browserLayoutGrid.Children.Add(browserSidebar);
+            else if(layout.Dock=="Floating"&&windowOpened)floatingLists=FloatPane(browserSidebar,"Library lists",layout.Width);
+            detailsPane.Width=double.NaN;detailsPane.Height=double.NaN;
+            if(layout.DetailsDock=="Together")sidebar.Children.Add(detailsPane);
+            else if(layout.DetailsDock=="Floating"&&windowOpened)floatingDetails=FloatPane(detailsPane,"Comic details",layout.DetailsSize);
+            else if(layout.DetailsDock is "Left" or "Right" or "Top" or "Bottom"){
+                var dock=Enum.Parse<Dock>(layout.DetailsDock);
+                DockPanel.SetDock(detailsPane,dock);
+                if(dock is Dock.Left or Dock.Right)detailsPane.Width=layout.DetailsSize;else detailsPane.Height=layout.DetailsSize;
+                independentDock.Children.Insert(0,detailsPane);
+            }
+        }finally{changingDock=false;}
+    }
+    private Window FloatPane(Control pane,string title,int size)
+    {
+        var window=new Window{Title=title,Width=size,Height=520,MinWidth=180,MinHeight=180,Content=pane,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        window.Closing+=(_,e)=>{
+            if(changingDock)return;
+            e.Cancel=true;window.Hide();
+        };
+        window.Show(this);
+        return window;
     }
     private async Task CustomizePaneLayout()
     {
         RequireWritable();
-        var dialog=new Window{Title="Library pane layout",Width=490,Height=280,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window{Title="Library pane layout",Width=490,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
-        var dock=new ComboBox{ItemsSource=new[]{"Left","Right","Top","Bottom","Hidden"},SelectedItem=library.BrowserLayout.Dock};
+        var dock=new ComboBox{ItemsSource=new[]{"Left","Right","Top","Bottom","Hidden","Floating"},SelectedItem=library.BrowserLayout.Dock};
         var width=new NumericUpDown{Minimum=180,Maximum=500,Increment=10,Value=library.BrowserLayout.Width};
-        form.Children.Add(new TextBlock{Text="Position the library lists and details pane"});form.Children.Add(dock);
+        form.Children.Add(new TextBlock{Text="Position the library lists pane"});form.Children.Add(dock);
         form.Children.Add(new TextBlock{Text="Pane size (pixels)"});form.Children.Add(width);
+        var detailsDock=new ComboBox{ItemsSource=new[]{"Together","Left","Right","Top","Bottom","Hidden","Floating"},SelectedItem=library.BrowserLayout.DetailsDock};
+        var detailsSize=new NumericUpDown{Minimum=180,Maximum=500,Increment=10,Value=library.BrowserLayout.DetailsSize};
+        form.Children.Add(new TextBlock{Text="Comic details and cover position"});form.Children.Add(detailsDock);
+        form.Children.Add(new TextBlock{Text="Details pane size (pixels)"});form.Children.Add(detailsSize);
         var apply=new Button{Content="Apply layout"};apply.Click+=(_,_)=>dialog.Close(true);form.Children.Add(apply);dialog.Content=form;
         if(!await dialog.ShowDialog<bool>(this))return;
-        var layout=new BrowserPaneLayout((string)dock.SelectedItem!,decimal.ToInt32(width.Value??250));layout.Validate();
+        var layout=new BrowserPaneLayout((string)dock.SelectedItem!,decimal.ToInt32(width.Value??250)){DetailsDock=(string)detailsDock.SelectedItem!,DetailsSize=decimal.ToInt32(detailsSize.Value??250)};layout.Validate();
         RequireWritable();var prior=library.BrowserLayout;library.BrowserLayout=layout;
         try{Persist();}catch{library.BrowserLayout=prior;throw;}
         ApplyPaneLayout(layout);
