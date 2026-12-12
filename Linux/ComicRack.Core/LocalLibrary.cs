@@ -59,7 +59,7 @@ public sealed record BrowserPaneLayout(string Dock,int Width)
 {
     public static BrowserPaneLayout Default {get;}=new("Left",250);
     public void Validate(){
-        if(Dock is not ("Left" or "Right" or "Hidden")||Width<180||Width>500)throw new InvalidDataException("Invalid library pane layout.");
+        if(Dock is not ("Left" or "Right" or "Top" or "Bottom" or "Hidden")||Width<180||Width>500)throw new InvalidDataException("Invalid library pane layout.");
     }
 }
 public sealed record BrowserWorkspace(string Name,string[] Columns,string Search,string Filter,string? Series,string? Publisher,int SortIndex,bool Descending,Guid? ListId)
