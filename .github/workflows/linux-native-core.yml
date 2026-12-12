@@ -1,7 +1,7 @@
 name: Linux native core
 on:
   push:
-    branches: [linux-port]
+    branches: [linux-port, v1.1-library]
     paths:
       - 'Linux/**'
       - 'ComicRack.Engine/ComicNameInfo.cs'
