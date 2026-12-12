@@ -71,7 +71,7 @@ public sealed record BrowserWorkspace(string Name,string[] Columns,string Search
         PaneLayout.Validate();
         if(string.IsNullOrWhiteSpace(Name)||Name.Length>100||Name.Any(char.IsControl)||Columns==null||Columns.Length is <1 or >10||
            Columns.Distinct(StringComparer.Ordinal).Count()!=Columns.Length||Columns.Any(c=>!LocalLibrary.AvailableBrowserColumns.Contains(c))||
-           Search==null||Search.Length>4096||Filter is not ("All" or "Unread" or "Read" or "Errors")||SortIndex<0||SortIndex>11)
+           Search==null||Search.Length>4096||Filter is not ("All" or "Unread" or "Read" or "Errors")||SortIndex<0||SortIndex>18)
             throw new InvalidDataException("Invalid browser workspace.");
     }
     public static List<BrowserWorkspace> Upsert(IEnumerable<BrowserWorkspace> existing,BrowserWorkspace workspace){
