@@ -32,6 +32,13 @@ weekBook.ApplyFields(new Dictionary<string,string?> { ["Month"]="1", ["Day"]="8"
 Check(weekRule.Matches(weekBook), "Publication week matcher");
 Check(!weekRule.Matches(new LibraryBook()), "Unknown publication week");
 
+foreach (var dock in new[]{"Left","Right","Top","Bottom","Hidden"}) {
+    var layout = new BrowserPaneLayout(dock,250);
+    layout.Validate();
+    var roundTrip = System.Text.Json.JsonSerializer.Deserialize<BrowserPaneLayout>(System.Text.Json.JsonSerializer.Serialize(layout));
+    Check(roundTrip==layout, "Dock layout round trip: "+dock);
+}
+
 var parsed = ComicNameInfo.FromFilePath("/comics/Batman 001 (2011).cbz", false);
 Check(parsed.Series == "Batman" && parsed.Number == "1" && parsed.Year == 2011, "Original parser: issue and year");
 Check(ComicNameInfo.FromFilePath("/comics/Batman 002 (2011).cbz", false).Number == "2", "Original parser: consecutive issue");
