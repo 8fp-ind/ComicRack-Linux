@@ -243,19 +243,23 @@ public sealed class MainWindow : Window
     {
         layout.Validate();
         browserSidebar.IsVisible=layout.Dock!="Hidden";
-        browserLayoutGrid.ColumnDefinitions=new ColumnDefinitions(layout.Dock=="Hidden"?"0,*":layout.Dock=="Right"?"*,"+layout.Width:layout.Width+",*");
-        Grid.SetColumn(browserSidebar,layout.Dock=="Right"?1:0);
-        Grid.SetColumn(browserMain,layout.Dock=="Right"?0:1);
+        bool vertical=layout.Dock is "Top" or "Bottom";
+        browserLayoutGrid.ColumnDefinitions=new ColumnDefinitions(vertical?"*":layout.Dock=="Hidden"?"0,*":layout.Dock=="Right"?"*,"+layout.Width:layout.Width+",*");
+        browserLayoutGrid.RowDefinitions=new RowDefinitions(vertical?(layout.Dock=="Top"?layout.Width+",*":"*,"+layout.Width):"*");
+        Grid.SetColumn(browserSidebar,!vertical&&layout.Dock=="Right"?1:0);
+        Grid.SetColumn(browserMain,vertical||layout.Dock=="Right"?0:1);
+        Grid.SetRow(browserSidebar,layout.Dock=="Bottom"?1:0);
+        Grid.SetRow(browserMain,layout.Dock=="Top"?1:0);
     }
     private async Task CustomizePaneLayout()
     {
         RequireWritable();
         var dialog=new Window{Title="Library pane layout",Width=490,Height=280,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var form=new StackPanel{Margin=new Thickness(16),Spacing=10};
-        var dock=new ComboBox{ItemsSource=new[]{"Left","Right","Hidden"},SelectedItem=library.BrowserLayout.Dock};
+        var dock=new ComboBox{ItemsSource=new[]{"Left","Right","Top","Bottom","Hidden"},SelectedItem=library.BrowserLayout.Dock};
         var width=new NumericUpDown{Minimum=180,Maximum=500,Increment=10,Value=library.BrowserLayout.Width};
         form.Children.Add(new TextBlock{Text="Position the library lists and details pane"});form.Children.Add(dock);
-        form.Children.Add(new TextBlock{Text="Pane width (pixels)"});form.Children.Add(width);
+        form.Children.Add(new TextBlock{Text="Pane size (pixels)"});form.Children.Add(width);
         var apply=new Button{Content="Apply layout"};apply.Click+=(_,_)=>dialog.Close(true);form.Children.Add(apply);dialog.Content=form;
         if(!await dialog.ShowDialog<bool>(this))return;
         var layout=new BrowserPaneLayout((string)dock.SelectedItem!,decimal.ToInt32(width.Value??250));layout.Validate();
