@@ -21,7 +21,7 @@ public static class LegacyWorkspaceImport
         [64]="StoryArc",[65]="SeriesGroup",[66]="MainCharacterOrTeam",[67]="Review",[68]="Day",[70]="ReleasedTime",[72]="Translator"
     };
     private static readonly Dictionary<int,int> Sorts=new(){
-        [1]=0,[20]=1,[8]=2,[4]=3,[9]=4,[11]=5,[19]=6,[7]=7,[2]=8,[3]=9,[17]=10,[25]=11
+        [1]=0,[20]=1,[8]=2,[4]=3,[9]=4,[11]=5,[19]=6,[7]=7,[2]=8,[3]=9,[17]=10,[25]=11,[15]=12,[6]=13,[5]=14,[70]=15,[23]=16,[34]=17,[33]=18
     };
     public static LegacyWorkspaceResult Read(string path)
     {
