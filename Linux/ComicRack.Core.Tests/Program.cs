@@ -1614,6 +1614,13 @@ try
     new LocalLibrary{OrganizerValuePreferences=rememberedFolders}.Save(organizerChoicesJson);
     Check(LibraryRecovery.ReadValidated(organizerChoicesJson).OrganizerValuePreferences.Single().Values.SequenceEqual(new[]{"Adventure"}),"Remembered Organizer values survive validated library reload");
     
+    foreach(var dock in new[]{"Left","Right","Top","Bottom","Hidden","Floating"})
+    foreach(var detailDock in new[]{"Together","Left","Right","Top","Bottom","Hidden","Floating"}){
+        var independent=new BrowserPaneLayout(dock,250){DetailsDock=detailDock,DetailsSize=320};
+        independent.Validate();
+        var restored=System.Text.Json.JsonSerializer.Deserialize<BrowserPaneLayout>(System.Text.Json.JsonSerializer.Serialize(independent));
+        Check(restored==independent,"Independent docking round trip: "+dock+"/"+detailDock);
+    }
     var paneWorkspace=new BrowserWorkspace("Right pane",new[]{"Series","Number"},"","All",null,null,0,false,null){PaneLayout=new BrowserPaneLayout("Right",360)};
     var paneLibrary=new LocalLibrary{BrowserLayout=new BrowserPaneLayout("Hidden",250),BrowserWorkspaces=new(){paneWorkspace}};
     string panePath=Path.Combine(directory,"pane-workspace.json");paneLibrary.Save(panePath);
