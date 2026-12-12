@@ -27,7 +27,7 @@ public sealed class MainWindow : Window
     private readonly DispatcherTimer searchDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     private bool restoringSelection;
     private bool detailsDeferred;
-    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count", "Issue number", "Volume", "Read progress", "File size" }, SelectedIndex = 0 };
+    private readonly ComboBox sort = new() { ItemsSource = new[] { "Series / issue", "Publisher", "Year", "Title", "File path", "Writer", "Genre", "Page count", "Issue number", "Volume", "Read progress", "File size", "Rating", "Date added", "Date opened", "Date released", "Cover artist", "Format", "Language" }, SelectedIndex = 0 };
     private readonly CheckBox descendingSort=new(){Content="Descending"};
     private readonly ComboBox seriesFilter = new();
     private readonly ComboBox publisherFilter = new();
@@ -196,6 +196,7 @@ public sealed class MainWindow : Window
         "FileName"=>Path.GetFileName(book.Path),
         "FileSize"=>(book.ScannedLength??book.ImportedFileSize) is long bytes?$"{bytes/1048576d:0.0} MB":"",
         "ReadingProgress"=>book.ReadingPercentage+"%",
+        "Checked"=>book.Field("Checked")=="Yes"?"Yes":"No",
         _=>book.Field(field)??""
     };
     private static Grid MakeBrowserRow(string[] columns,LibraryBook? book)
@@ -409,6 +410,13 @@ public sealed class MainWindow : Window
                 9 => items.OrderBy(x=>int.TryParse(x.Volume,out var volume)?volume:-1).ThenBy(x=>x.Series).ThenBy(x=>x.Number,LocalLibrary.IssueNumberComparer),
                 10 => items.OrderBy(x=>x.ReadingPercentage).ThenBy(x=>x.Series),
                 11 => items.OrderBy(x=>x.ScannedLength??x.ImportedFileSize??-1).ThenBy(x=>x.Series),
+                12 => items.OrderBy(x=>decimal.TryParse(x.Field("Rating"),System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out var rating)?rating:-1).ThenBy(x=>x.Series),
+                13 => items.OrderBy(x=>x.Field("AddedTime"),StringComparer.Ordinal).ThenBy(x=>x.Series),
+                14 => items.OrderBy(x=>x.Field("OpenedTime"),StringComparer.Ordinal).ThenBy(x=>x.Series),
+                15 => items.OrderBy(x=>x.Field("ReleasedTime"),StringComparer.Ordinal).ThenBy(x=>x.Series),
+                16 => items.OrderBy(x=>x.Field("CoverArtist"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
+                17 => items.OrderBy(x=>x.Format,StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
+                18 => items.OrderBy(x=>x.Field("LanguageISO"),StringComparer.OrdinalIgnoreCase).ThenBy(x=>x.Series),
                 _ => LocalLibrary.SortDefault(items)
             };
             if(descendingSort.IsChecked==true)items=items.Reverse();
