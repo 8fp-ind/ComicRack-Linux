@@ -19,7 +19,7 @@ public sealed class ComicRule
     public bool UseFieldReferences {get;set;}
     public List<ComicRule>? Children { get; set; }
     public bool MatchAny { get; set; }
-    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead","OpenedCount","Week"}).Concat(SeriesRuleStatistics.Fields).ToArray();
+    public static readonly string[] Fields = MetadataFields.All.Concat(new[] {"Read","Path","File","Directory","IsLinked","IsMissing","HasCustomValues","BookmarkCount","FileSizeMB","ReadPercentage","CustomValue","Published","CurrentPage","LastPageRead","OpenedCount","Week","Language","FileFormat","AllProperties"}).Concat(SeriesRuleStatistics.Fields).ToArray();
     public static readonly string[] Operators = ["Equals","Contains","Starts with","Ends with","Contains any","Contains all","List contains","Regex","Numeric equals","Greater than","Less than","Between","Is empty","Date is","Date before","Date after","Date between","Date in last days","Date older than days","Legacy date since days"];
     private static readonly HashSet<string> NumericReferenceFields=new(StringComparer.Ordinal){"Year","Volume","Count","PageCount","AlternateCount","Day","Month","CommunityRating","Number","AlternateNumber","Rating","BookPrice","PreferredFrontCover"};
     internal static bool ContainsReferenceExpression(string value)=>Regex.IsMatch(value,@"\{[a-zA-Z]+\}",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
@@ -44,6 +44,11 @@ public sealed class ComicRule
         if(numeric&&(MissingNumericAsMinusOne||MissingNumericAsZero)&&!Numeric(actual,out _))
             return field=="Rating"?"0":"-1";
         return actual;
+    }
+    private static string LanguageName(string value)
+    {
+        if(string.IsNullOrWhiteSpace(value))return "";
+        try{return CultureInfo.GetCultureInfo(value).EnglishName;}catch(CultureNotFoundException){return value;}
     }
     private static bool Numeric(string value,out decimal n) =>
         decimal.TryParse(value,NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out n);
@@ -139,6 +144,9 @@ public sealed class ComicRule
             "FileSizeMB"=>((b.ScannedLength??b.ImportedFileSize??-1)/1048576m).ToString(CultureInfo.InvariantCulture),
             "ReadPercentage"=>b.ReadingPercentage.ToString(CultureInfo.InvariantCulture),
             "OpenedCount"=>(b.OpenedCount??(b.HasRecordedOpen?1:0)).ToString(CultureInfo.InvariantCulture),
+            "Language"=>LanguageName(b.Field("LanguageISO")??""),
+            "FileFormat"=>b.Format,
+            "AllProperties"=>string.Join("\n",MetadataFields.All.Select(f=>b.Field(f)??"")),
             "Checked"=>b.Field("Checked")=="Yes"?"Yes":"No",
             "BlackAndWhite" or "Manga" or "SeriesComplete"=>b.Field(Field)??"Unknown",
             _ when SeriesRuleStatistics.Fields.Contains(Field)=>(statistics??throw new InvalidOperationException("Series rule requires library context.")).Value.Get(b,Field),
@@ -162,6 +170,7 @@ public sealed class ComicRule
         else if(MissingNumericAsMinusOne&&!Numeric(actual,out _))actual="-1";
         bool numeric=Operator is "Numeric equals" or "Greater than" or "Less than" or "Between";
         string expected=Expected(Value,b,numeric,statistics),expected2=Expected(Value2,b,numeric,statistics);
+        if(Field=="Language"&&expected.Length==2)expected=LanguageName(expected);
         var comparison = IgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string[] tokens = Value.Split(new[]{',',';'},StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries);
         bool match = Operator switch {
