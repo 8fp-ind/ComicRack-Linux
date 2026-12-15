@@ -11,7 +11,7 @@ using ComicRack.Linux.Core;
 
 namespace ComicRack.Linux.Desktop;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly ListBox list = new() { SelectionMode = SelectionMode.Multiple };
     private readonly ContentControl columnHeader=new();
@@ -81,15 +81,15 @@ public sealed class MainWindow : Window
             Item("Write local metadata to files…",SyncMetadata),Item("Import Organizer naming profile…",ImportOrganizerProfile),Item("Manage Organizer profiles…",ManageOrganizerProfiles),Item("Organize copies…",Organize),Item("Relocate verified originals to recovery files…",ParkOrganizerOriginals),Item("Finalize verified moves / reclaim disk space…",FinalizeOrganizerMoves),Item("Undo last Organizer relinks…",UndoOrganizer),Item("Convert to CBZ…",ConvertArchives),
             Item("Verify archive integrity…",VerifyArchives),Item("Find exact duplicates…",Duplicates),Item("Find / relocate missing comics…",FindMissing),Item("Cancel operation",()=>{active?.Cancel();return Task.CompletedTask;}));
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
-        toolbar.Children.Add(ActionButton("Add folders",Scan));
+        toolbar.Children.Add(ActionButton("Open…",OpenComicFiles));
+        toolbar.Children.Add(ActionButton("Add folders…",Scan));
         toolbar.Children.Add(ActionButton("Rescan",()=>Rescan(false)));
-        toolbar.Children.Add(ActionButton("Read",Read));
-        toolbar.Children.Add(ActionButton("Metadata",Edit));
+        var readButton=ActionButton("Read",Read);
+        readButton.Background=Brush.Parse("#145B9D");readButton.Foreground=Brushes.White;
+        toolbar.Children.Add(readButton);
+        toolbar.Children.Add(ActionButton("Book info",Edit));
         toolbar.Children.Add(ActionButton("Comic Vine",Scrape));
-        toolbar.Children.Add(ActionButton("Covers / stacks",BrowseCovers));
-        toolbar.Children.Add(ActionButton("Data Manager",ManageData));
-        toolbar.Children.Add(ActionButton("Organizer",Organize));
-        toolbar.Children.Add(ActionButton("Cancel",()=>{active?.Cancel();return Task.CompletedTask;}));
+        toolbar.Children.Add(ActionButton("Stop",()=>{active?.Cancel();return Task.CompletedTask;}));
         toolbar.Children.Add(workspaceChoice);ReloadWorkspaces(null);
         workspaceChoice.SelectionChanged+=async(_,_)=>{
             if(!switchingWorkspace&&workspaceChoice.SelectedItem is BrowserWorkspace selected)
@@ -97,7 +97,7 @@ public sealed class MainWindow : Window
         };
         var sidebar = new StackPanel { Spacing = 8, Margin = new Thickness(10) };
         sidebar.Children.Add(new TextBlock { Text = "Library", FontSize = 20 });
-        sidebar.Children.Add(filter);
+        
         sidebar.Children.Add(new TextBlock { Text = "Saved lists" });
         savedLists.ItemTemplate=new FuncDataTemplate<object>((item,_)=>{
             if(item is not SavedComicList saved)return new TextBlock{Text=item?.ToString()??""};
@@ -106,17 +106,25 @@ public sealed class MainWindow : Window
             return label;
         });
         sidebar.Children.Add(savedLists);
-        sidebar.Children.Add(ActionButton("Expand / collapse selected folder",ToggleListFolder));
-        sidebar.Children.Add(ActionButton("Add selected to list", AddToList));
-        sidebar.Children.Add(ActionButton("Remove from list", RemoveFromList));
-        sidebar.Children.Add(ActionButton("Move selected up", () => MoveInList(-1)));
-        sidebar.Children.Add(ActionButton("Move selected down", () => MoveInList(1)));
-        sidebar.Children.Add(ActionButton("Delete saved list", DeleteList));
+        var actions=new ContextMenu();
+        actions.Items.Add(Item("Expand or collapse folder",ToggleListFolder));
+        actions.Items.Add(Item("Add selected comics",AddToList));
+        actions.Items.Add(Item("Remove from list",RemoveFromList));
+        actions.Items.Add(Item("Move up",()=>MoveInList(-1)));
+        actions.Items.Add(Item("Move down",()=>MoveInList(1)));
+        actions.Items.Add(Item("Delete list…",DeleteList));
+        savedLists.ContextMenu=actions;
+        var commands=new WrapPanel();
+        commands.Children.Add(ActionButton("+ List",()=>NewList(false)));
+        commands.Children.Add(ActionButton("+ Smart list",()=>NewList(true)));
+        commands.Children.Add(ActionButton("More…",()=>{actions.Open(savedLists);return Task.CompletedTask;}));
+        sidebar.Children.Add(commands);
+        savedLists.DoubleTapped+=async(_,_)=>{if(savedLists.SelectedItem is SavedComicList {FolderMode:not null})await Guard(ToggleListFolder);};
         ReloadLists();
         savedLists.SelectionChanged += (_, _) => {if(!switchingWorkspace)Refresh();};
         sidebar.Children.Add(new TextBlock { Text = "Details", FontSize = 18 });
-        sidebar.Children.Add(details);
         sidebar.Children.Add(cover);
+        sidebar.Children.Add(details);
         var center=browserLayoutGrid;
         browserSidebar.Content=sidebar;center.Children.Add(browserSidebar);
         var browser=browserMain;
@@ -129,7 +137,7 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(facets,Dock.Top); browser.Children.Add(facets);
         DockPanel.SetDock(columnHeader,Dock.Top);browser.Children.Add(columnHeader);
         RebuildBrowserColumns();
-        browser.Children.Add(list);
+        SetupBrowser();
         center.Children.Add(browser);ApplyPaneLayout(library.BrowserLayout);
         seriesFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
         publisherFilter.SelectionChanged += (_,_) => { if (!rebuildingFacets) Refresh(); };
@@ -153,7 +161,16 @@ public sealed class MainWindow : Window
         var root = new DockPanel { Margin = new Thickness(12), LastChildFill = true };
         DockPanel.SetDock(menu, Dock.Top); root.Children.Add(menu);
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
-        DockPanel.SetDock(search, Dock.Top); root.Children.Add(search);
+        var strip=new DockPanel{Margin=new Thickness(6,5)};
+        var clear=ActionButton("Reset filters",ClearBrowserFilters);
+        DockPanel.SetDock(clear,Dock.Right);strip.Children.Add(clear);
+        filter.MinWidth=110;DockPanel.SetDock(filter,Dock.Left);strip.Children.Add(filter);
+        search.Margin=new Thickness(6,0);strip.Children.Add(search);
+        DockPanel.SetDock(strip,Dock.Top);root.Children.Add(strip);
+        status.Margin=new Thickness(8,6);
+        foreach(var box in new[]{seriesFilter,publisherFilter,sort})box.HorizontalAlignment=HorizontalAlignment.Stretch;
+        browser.Margin=new Thickness(6);
+        browserSidebar.Background=Brush.Parse("#10829ABA");
         DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
         root.Children.Add(center); Content = root;
         searchDelay.Tick+=(_,_)=>{searchDelay.Stop();Refresh();};
@@ -162,15 +179,20 @@ public sealed class MainWindow : Window
         filter.SelectionChanged += (_, _) => {if(!switchingWorkspace)Refresh();};
         list.SelectionChanged += (_, _) => {if(!restoringSelection&&!detailsDeferred){detailsDeferred=true;Dispatcher.UIThread.Post(()=>{detailsDeferred=false;ShowDetails();},DispatcherPriority.Background);}};
         list.DoubleTapped += async (_, _) => await Guard(Read);
-        var bookMenu=new ContextMenu();
-        bookMenu.Items.Add(Item("Read comic",Read));
-        bookMenu.Items.Add(Item("Edit metadata",Edit));
-        bookMenu.Items.Add(Item("Fetch Comic Vine metadata",Scrape));
-        bookMenu.Items.Add(Item("Add selected to list",AddToList));
-        bookMenu.Items.Add(Item("Mark read",()=>Mark(true)));
-        bookMenu.Items.Add(Item("Mark unread",()=>Mark(false)));
-        bookMenu.Items.Add(Item("Remove records…",RemoveSelectedRecords));
-        list.ContextMenu=bookMenu;
+        ContextMenu BookMenu()
+        {
+            var bookMenu=new ContextMenu();
+            bookMenu.Items.Add(Item("Read comic",Read));
+            bookMenu.Items.Add(Item("Edit metadata",Edit));
+            bookMenu.Items.Add(Item("Fetch Comic Vine metadata",Scrape));
+            bookMenu.Items.Add(Item("Add selected to list",AddToList));
+            bookMenu.Items.Add(Item("Mark read",()=>Mark(true)));
+            bookMenu.Items.Add(Item("Mark unread",()=>Mark(false)));
+            bookMenu.Items.Add(Item("Remove records…",RemoveSelectedRecords));
+            return bookMenu;
+        }
+        list.ContextMenu=BookMenu();
+        shelf.ContextMenu=BookMenu();
         KeyDown += async (_,e)=>{if(e.KeyModifiers.HasFlag(KeyModifiers.Control)&&e.Key==Key.F){search.Focus();e.Handled=true;}else if(e.Key==Key.F2){e.Handled=true;await Guard(Edit);}else if(e.Key==Key.F5){e.Handled=true;await Guard(()=>Rescan(false));}};
         RebuildFacets(); Refresh();
     }
@@ -381,7 +403,7 @@ public sealed class MainWindow : Window
     private LibraryBook[] Selected() => list.SelectedItems?.OfType<LibraryBook>().ToArray() ?? [];
     private void Refresh()
     {
-        try{RefreshCore();}catch(System.Text.RegularExpressions.RegexMatchTimeoutException){list.ItemsSource=null;status.Text="Smart-list regular expression timed out. Edit the rule to simplify it.";}catch(InvalidOperationException ex){list.ItemsSource=null;status.Text=ex.Message;}
+        try{RefreshCore();}catch(System.Text.RegularExpressions.RegexMatchTimeoutException){list.ItemsSource=null;RenderBrowser();status.Text="Smart-list regular expression timed out. Edit the rule to simplify it.";}catch(InvalidOperationException ex){list.ItemsSource=null;RenderBrowser();status.Text=ex.Message;}
     }
     private void RefreshCore()
     {
@@ -422,6 +444,8 @@ public sealed class MainWindow : Window
             if(selectedIds.Count>0&&list.SelectedItems!=null)
                 foreach(var item in displayed.Where(x=>selectedIds.Contains(x.Id)))list.SelectedItems.Add(item);
         }finally{restoringSelection=false;}
+        if(selectedIds.Count==0)page=0;
+        RenderBrowser();
         if(lockFailed)status.Text="Library is read-only: another session or lock error. Close other instances and restart.";
         else if (!loadFailed && active == null) status.Text = $"{displayed.Length:N0} shown / {library.Books.Count:N0} comics in library";
         ShowDetails();
@@ -468,7 +492,8 @@ public sealed class MainWindow : Window
     private void ShowDetails()
     {
         var selected = Selected();
-        details.Text = selected.Length == 1 ? selected[0].ToString() + "\n\n" + selected[0].Path +
+        cover.IsVisible=selected.Length==1;
+        details.Text = selected.Length==0?"Select a comic to preview it. Double-click to read.":selected.Length == 1 ? selected[0].ToString() + "\n\n" + selected[0].Path +
             (selected[0].ScanError == null ? "" : "\n\n" + selected[0].ScanError) :
             $"{selected.Length} selected";
         _ = ShowCover(selected.Length == 1 ? selected[0] : null);
@@ -649,7 +674,7 @@ public sealed class MainWindow : Window
         if (old >= 0 && next >= 0 && next < target.BookIds.Count)
         {
             (target.BookIds[old],target.BookIds[next]) = (target.BookIds[next],target.BookIds[old]);
-            Save(); Refresh(); list.SelectedItem = selected[0];
+            Save(); Refresh(); list.SelectedItem = selected[0];RenderBrowser();
         }
         return Task.CompletedTask;
     }
@@ -886,6 +911,7 @@ public sealed class MainWindow : Window
 
     private Task SelectAllVisible()
     {
+        viewChoice.SelectedIndex=1;
         if(list.SelectedItems!=null)
         {
             list.SelectedItems.Clear();
@@ -997,7 +1023,7 @@ public sealed class MainWindow : Window
             list.SelectedItems.Clear();
             foreach(var book in visible.Where(b=>ids.Contains(b.Id)))list.SelectedItems.Add(book);
         }
-        list.ScrollIntoView(group.Cover);
+        RenderBrowser();list.ScrollIntoView(group.Cover);
         status.Text=$"{group.Books.Count} comic(s) selected from {group.Label}.";
     }
 
@@ -1652,6 +1678,7 @@ public sealed class MainWindow : Window
             var ids=group.Books.Select(b=>b.Id).ToHashSet();
             list.SelectedItems?.Clear();
             foreach(var book in selected.Where(b=>ids.Contains(b.Id)))list.SelectedItems?.Add(book);
+            RenderBrowser();
         }
     }
     private Task RefreshScriptList()
@@ -1721,7 +1748,7 @@ public sealed class MainWindow : Window
         RequireWritable();library.Books.AddRange(added);
         try{Save();}catch{foreach(var book in added)library.Books.Remove(book);throw;}
         savedLists.SelectedItem="All library books";search.Text="";filter.SelectedIndex=0;seriesFilter.SelectedIndex=0;publisherFilter.SelectedIndex=0;Refresh();
-        list.SelectedItems?.Clear();foreach(var book in added)list.SelectedItems?.Add(book);
+        list.SelectedItems?.Clear();foreach(var book in added)list.SelectedItems?.Add(book);RenderBrowser();
         status.Text=$"Created {added.Count} fileless records. Select one and use File > Link fileless comic.";
     }
     private async Task LinkFilelessComic()
